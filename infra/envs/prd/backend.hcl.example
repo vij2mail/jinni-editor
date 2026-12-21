@@ -1,2 +1,0 @@
-bucket = "REPLACE-prd-project-id-tfstate"
-prefix = "jinni-editor/prd"

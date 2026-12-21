@@ -31,7 +31,6 @@ renders/
 crash.log
 *.auto.tfvars
 backend.hcl
-!backend.hcl.example
 
 # Secrets and local settings
 .env
@@ -43,3 +42,6 @@ service-account*.json
 .vscode/
 .DS_Store
 Thumbs.db
+
+# google-github-actions/auth credentials
+gha-creds-*.json

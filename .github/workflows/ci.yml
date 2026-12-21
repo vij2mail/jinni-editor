@@ -219,6 +219,49 @@ jobs:
             tflint --chdir="$d" --config "$GITHUB_WORKSPACE/infra/.tflint.hcl"
           done
 
+  terraform-plan:
+    # Read-only plan against the real projects via Workload Identity Federation (M0-07).
+    # Skipped for Dependabot and fork PRs: GitHub gives them no OIDC token.
+    # jinni-ci-plan can only read the state bucket, so the plan runs with -lock=false.
+    name: terraform plan (${{ matrix.env }})
+    needs: [changes, terraform]
+    if: >-
+      (needs.changes.outputs.infra == 'true' || github.event_name != 'pull_request') &&
+      github.actor != 'dependabot[bot]' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - env: dev
+            number: "440028121651"
+          - env: prd
+            number: "323221211432"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: projects/${{ matrix.number }}/locations/global/workloadIdentityPools/github/providers/jinni-editor
+          service_account: jinni-ci-plan@jinni-editor-${{ matrix.env }}.iam.gserviceaccount.com
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: "1.9.8"
+          terraform_wrapper: false
+      - run: terraform -chdir=infra/envs/${{ matrix.env }} init -input=false
+      - name: plan
+        run: |
+          terraform -chdir=infra/envs/${{ matrix.env }} plan -input=false -lock=false -no-color -out=tfplan
+          {
+            echo "### terraform plan: ${{ matrix.env }}"
+            echo '```'
+            terraform -chdir=infra/envs/${{ matrix.env }} show -no-color tfplan | tail -n 300
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
   security:
     name: security (pip-audit)
     runs-on: ubuntu-latest
@@ -234,7 +277,7 @@ jobs:
     # The one required check: green when every job above passed or was skipped by path filters.
     name: ci-ok
     if: always()
-    needs: [changes, lint, test-unit, contracts, media-golden, orchestrator-evals, docker, terraform, security]
+    needs: [changes, lint, test-unit, contracts, media-golden, orchestrator-evals, docker, terraform, terraform-plan, security]
     runs-on: ubuntu-latest
     steps:
       - name: all jobs passed or were skipped
