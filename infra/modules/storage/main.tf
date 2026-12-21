@@ -1,0 +1,61 @@
+locals {
+  buckets = {
+    raw = {
+      versioning  = true
+      delete_days = null
+      purpose     = "originals and manifests, never overwritten"
+    }
+    work = {
+      versioning  = false
+      delete_days = var.work_retention_days
+      purpose     = "proxies, analysis, plans, intermediates"
+    }
+    library = {
+      versioning  = true
+      delete_days = null
+      purpose     = "B-roll, card templates, fonts, presets"
+    }
+    output = {
+      versioning  = true
+      delete_days = null
+      purpose     = "processing and completed renders"
+    }
+  }
+}
+
+resource "google_storage_bucket" "this" {
+  for_each = local.buckets
+
+  project                     = var.project_id
+  name                        = "${var.name_prefix}-shree-${each.key}"
+  location                    = var.region
+  storage_class               = "STANDARD"
+  uniform_bucket_level_access = true
+  public_access_prevention    = "enforced"
+  force_destroy               = false
+
+  labels = {
+    app     = "jinni-editor"
+    purpose = each.key
+  }
+
+  versioning {
+    enabled = each.value.versioning
+  }
+
+  soft_delete_policy {
+    retention_duration_seconds = 604800
+  }
+
+  dynamic "lifecycle_rule" {
+    for_each = each.value.delete_days == null ? [] : [each.value.delete_days]
+    content {
+      condition {
+        age = lifecycle_rule.value
+      }
+      action {
+        type = "Delete"
+      }
+    }
+  }
+}

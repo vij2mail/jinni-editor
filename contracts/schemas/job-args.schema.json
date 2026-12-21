@@ -1,0 +1,78 @@
+{
+  "$defs": {
+    "JobName": {
+      "enum": [
+        "intake",
+        "analyze",
+        "assets",
+        "render",
+        "qc"
+      ],
+      "title": "JobName",
+      "type": "string"
+    },
+    "Phase": {
+      "enum": [
+        "1-intake",
+        "2-analysis",
+        "3-understand",
+        "4-decisions",
+        "5-assets",
+        "6-render",
+        "7-qc"
+      ],
+      "title": "Phase",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Arguments passed to ``job <name>``; inputs and outputs live under gs://shree-work/<video>/<phase>/.",
+  "properties": {
+    "attempt": {
+      "default": 1,
+      "maximum": 10,
+      "minimum": 1,
+      "title": "Attempt",
+      "type": "integer"
+    },
+    "job": {
+      "$ref": "#/$defs/JobName"
+    },
+    "phase": {
+      "$ref": "#/$defs/Phase"
+    },
+    "run_id": {
+      "maxLength": 64,
+      "minLength": 6,
+      "title": "Run Id",
+      "type": "string"
+    },
+    "task_count": {
+      "default": 1,
+      "description": "parallel tasks (render chunks)",
+      "maximum": 64,
+      "minimum": 1,
+      "title": "Task Count",
+      "type": "integer"
+    },
+    "video_id": {
+      "pattern": "^[0-9a-f]{32}$",
+      "title": "Video Id",
+      "type": "string"
+    },
+    "work_prefix": {
+      "pattern": "^gs://[a-z0-9._-]+/.+",
+      "title": "Work Prefix",
+      "type": "string"
+    }
+  },
+  "required": [
+    "job",
+    "video_id",
+    "run_id",
+    "phase",
+    "work_prefix"
+  ],
+  "title": "JobArgs",
+  "type": "object"
+}

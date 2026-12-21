@@ -1,0 +1,25 @@
+version: 2
+updates:
+  - package-ecosystem: "uv"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      python:
+        patterns: ["*"]
+    labels: ["type:chore", "area:ci"]
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    labels: ["type:chore", "area:ci"]
+  - package-ecosystem: "docker"
+    directory: "/jobs"
+    schedule:
+      interval: "weekly"
+    labels: ["type:chore", "area:jobs"]
+  - package-ecosystem: "terraform"
+    directories: ["/infra/envs/dev", "/infra/envs/prd"]
+    schedule:
+      interval: "weekly"
+    labels: ["type:chore", "area:infra"]

@@ -1,0 +1,2 @@
+bucket = "REPLACE-dev-project-id-tfstate"
+prefix = "jinni-editor/dev"

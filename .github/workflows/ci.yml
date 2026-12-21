@@ -1,0 +1,236 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  UV_VERSION: "0.11.32"
+  PYTHON_VERSION: "3.12"
+
+jobs:
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      python: ${{ steps.f.outputs.python }}
+      contracts: ${{ steps.f.outputs.contracts }}
+      media: ${{ steps.f.outputs.media }}
+      orchestrator: ${{ steps.f.outputs.orchestrator }}
+      docker: ${{ steps.f.outputs.docker }}
+      infra: ${{ steps.f.outputs.infra }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: f
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            python:
+              - '**/*.py'
+              - '**/pyproject.toml'
+              - 'uv.lock'
+            contracts:
+              - 'contracts/**'
+            media:
+              - 'media/**'
+              - 'contracts/**'
+              - 'evals/**'
+            orchestrator:
+              - 'orchestrator/**'
+              - 'contracts/**'
+            docker:
+              - 'jobs/**'
+              - 'media/**'
+              - 'contracts/**'
+              - 'uv.lock'
+              - '.dockerignore'
+            infra:
+              - 'infra/**'
+
+  lint:
+    name: lint (pre-commit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      - run: uv python install ${{ env.PYTHON_VERSION }}
+      - run: uv sync --all-packages --frozen
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pre-commit
+          key: pre-commit-${{ hashFiles('.pre-commit-config.yaml') }}
+      - name: pre-commit (all files)
+        env:
+          SKIP: no-commit-to-branch
+        run: uv run pre-commit run --all-files --show-diff-on-failure
+
+  test-unit:
+    name: unit tests
+    needs: changes
+    if: needs.changes.outputs.python == 'true' || github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      - run: uv python install ${{ env.PYTHON_VERSION }}
+      - run: uv sync --all-packages --frozen
+      - run: uv run pytest -m "not golden and not llm" --cov --cov-report=term-missing
+
+  contracts:
+    name: contracts
+    needs: changes
+    if: needs.changes.outputs.contracts == 'true' || github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      - run: uv python install ${{ env.PYTHON_VERSION }}
+      - run: uv sync --all-packages --frozen
+      - name: schemas match models
+        run: uv run python -m shree_contracts.export --check
+      - name: mypy strict
+        run: uv run mypy
+      - name: no breaking schema change against main
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch --depth=1 origin "${{ github.base_ref }}"
+          uv run python scripts/schema_breaking_check.py "origin/${{ github.base_ref }}"
+
+  media-golden:
+    name: media golden checks
+    needs: changes
+    if: needs.changes.outputs.media == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - run: uv python install ${{ env.PYTHON_VERSION }}
+      - run: uv sync --all-packages --frozen
+      # Golden fixtures (60-s clips of the approved Gemini and Cancer edits) arrive with M1-11;
+      # until then this runs the marker and passes when no golden tests exist (exit code 5).
+      - run: uv run pytest -m golden || [ $? -eq 5 ]
+
+  orchestrator-evals:
+    name: orchestrator evals
+    needs: changes
+    if: needs.changes.outputs.orchestrator == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      - run: uv python install ${{ env.PYTHON_VERSION }}
+      - run: uv sync --all-packages --frozen
+      # LLM node evals arrive with M3; offline checks only (no credentials in PRs).
+      - run: uv run pytest orchestrator evals -m "not llm"
+
+  docker:
+    name: docker build (shree-media)
+    needs: changes
+    if: needs.changes.outputs.docker == 'true' || github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: jobs/Dockerfile
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: jobs/Dockerfile
+          push: false
+          load: true
+          tags: shree-media:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: image runs and size budget (2.5 GB)
+        run: |
+          docker run --rm --entrypoint python shree-media:ci -c "import shree_jobs, shree_media, shree_contracts; print('ok')"
+          size=$(docker image inspect shree-media:ci --format '{{.Size}}')
+          echo "image size: $size bytes"
+          test "$size" -lt 2500000000
+      - name: trivy scan (critical, fixable)
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.58.1 \
+            image --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress shree-media:ci
+
+  terraform:
+    name: terraform (fmt, validate, tflint)
+    needs: changes
+    if: needs.changes.outputs.infra == 'true' || github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+      - run: terraform fmt -check -recursive -diff infra
+      - name: validate envs
+        run: |
+          for env in dev prd; do
+            terraform -chdir=infra/envs/$env init -backend=false -input=false
+            terraform -chdir=infra/envs/$env validate
+          done
+      - uses: terraform-linters/setup-tflint@v4
+        with:
+          tflint_version: v0.53.0
+      - name: tflint
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          tflint --init --config "$GITHUB_WORKSPACE/infra/.tflint.hcl"
+          for d in infra/modules/* infra/envs/*; do
+            tflint --chdir="$d" --config "$GITHUB_WORKSPACE/infra/.tflint.hcl"
+          done
+
+  security:
+    name: security (pip-audit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: uv export --all-packages --frozen --no-hashes --no-emit-workspace -o /tmp/req.txt
+      - run: uvx pip-audit -r /tmp/req.txt --strict
+
+  ci-ok:
+    # The one required check: green when every job above passed or was skipped by path filters.
+    name: ci-ok
+    if: always()
+    needs: [changes, lint, test-unit, contracts, media-golden, orchestrator-evals, docker, terraform, security]
+    runs-on: ubuntu-latest
+    steps:
+      - name: all jobs passed or were skipped
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: |
+          echo "$RESULTS"
+          echo "$RESULTS" | grep -Eq '"(failure|cancelled)"' && exit 1 || exit 0

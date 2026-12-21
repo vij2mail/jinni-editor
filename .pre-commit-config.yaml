@@ -1,0 +1,63 @@
+# Hooks that run on every commit. Install once per clone:  uv run pre-commit install
+# CI runs the same hooks on every pull request (job "lint"), plus Terraform and Dockerfile
+# checks that need extra tools (job "terraform" and "docker").
+default_install_hook_types: [pre-commit]
+default_stages: [pre-commit]
+minimum_pre_commit_version: "4.0.0"
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: check-added-large-files
+        args: ["--maxkb=5000"]
+      - id: check-case-conflict
+      - id: check-merge-conflict
+      - id: check-yaml
+      - id: check-json
+      - id: check-toml
+      - id: detect-private-key
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+      - id: mixed-line-ending
+        args: ["--fix=lf"]
+        exclude: '\.ps1$'
+      - id: no-commit-to-branch
+        args: ["--branch", "main"]
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.8
+    hooks:
+      - id: ruff
+        args: ["--fix"]
+      - id: ruff-format
+
+  - repo: https://github.com/astral-sh/uv-pre-commit
+    rev: 0.11.32
+    hooks:
+      - id: uv-lock
+
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.21.2
+    hooks:
+      - id: gitleaks
+
+  - repo: local
+    hooks:
+      - id: no-media-or-keys
+        name: no media files or service-account keys
+        entry: python scripts/check_no_media.py
+        language: python
+        types: [file]
+      - id: mypy-contracts
+        name: mypy (strict) on contracts
+        entry: uv run --frozen mypy
+        language: system
+        pass_filenames: false
+        files: ^contracts/
+      - id: contracts-schema-sync
+        name: contract JSON Schemas are up to date
+        entry: uv run --frozen python -m shree_contracts.export --check
+        language: system
+        pass_filenames: false
+        files: ^contracts/

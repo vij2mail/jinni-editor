@@ -1,0 +1,45 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+dist/
+build/
+*.egg-info/
+
+# Media never goes in git (it lives in Cloud Storage)
+*.mp4
+*.mov
+*.mkv
+*.wav
+*.webm
+*.m4a
+*.zip
+work/
+renders/
+
+# Terraform
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+*.auto.tfvars
+backend.hcl
+!backend.hcl.example
+
+# Secrets and local settings
+.env
+.env.*
+*.pem
+*-key.json
+service-account*.json
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

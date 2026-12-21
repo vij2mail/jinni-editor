@@ -1,0 +1,68 @@
+{
+  "$defs": {
+    "VideoStatus": {
+      "enum": [
+        "queued",
+        "running",
+        "awaiting_approval",
+        "approved",
+        "rejected",
+        "failed"
+      ],
+      "title": "VideoStatus",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+    },
+    "current_run": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Current Run"
+    },
+    "source_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Source Sha256",
+      "type": "string"
+    },
+    "source_uri": {
+      "title": "Source Uri",
+      "type": "string"
+    },
+    "status": {
+      "$ref": "#/$defs/VideoStatus",
+      "default": "queued"
+    },
+    "updated_at": {
+      "format": "date-time",
+      "title": "Updated At",
+      "type": "string"
+    },
+    "video_id": {
+      "pattern": "^[0-9a-f]{32}$",
+      "title": "Video Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "video_id",
+    "source_uri",
+    "source_sha256",
+    "created_at",
+    "updated_at"
+  ],
+  "title": "VideoDoc",
+  "type": "object"
+}

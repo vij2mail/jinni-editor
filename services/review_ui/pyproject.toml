@@ -1,0 +1,13 @@
+[project]
+name = "review-ui"
+version = "0.1.0"
+description = "Approve or reject finished videos, behind IAP (M5)."
+requires-python = ">=3.12"
+dependencies = ["shree-contracts"]
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["review_ui"]

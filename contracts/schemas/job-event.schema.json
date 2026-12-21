@@ -1,0 +1,132 @@
+{
+  "$defs": {
+    "JobName": {
+      "enum": [
+        "intake",
+        "analyze",
+        "assets",
+        "render",
+        "qc"
+      ],
+      "title": "JobName",
+      "type": "string"
+    },
+    "JobStatus": {
+      "enum": [
+        "succeeded",
+        "failed",
+        "skipped"
+      ],
+      "title": "JobStatus",
+      "type": "string"
+    },
+    "OutputFile": {
+      "additionalProperties": false,
+      "properties": {
+        "bytes": {
+          "minimum": 0,
+          "title": "Bytes",
+          "type": "integer"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "uri": {
+          "pattern": "^gs://[a-z0-9._-]+/.+",
+          "title": "Uri",
+          "type": "string"
+        }
+      },
+      "required": [
+        "uri",
+        "sha256",
+        "bytes"
+      ],
+      "title": "OutputFile",
+      "type": "object"
+    },
+    "Phase": {
+      "enum": [
+        "1-intake",
+        "2-analysis",
+        "3-understand",
+        "4-decisions",
+        "5-assets",
+        "6-render",
+        "7-qc"
+      ],
+      "title": "Phase",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Published to Pub/Sub topic ``job-events``; resumes the orchestrator's session.",
+  "properties": {
+    "cost_usd": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Cost Usd",
+      "type": "number"
+    },
+    "error": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Error"
+    },
+    "finished_at": {
+      "format": "date-time",
+      "title": "Finished At",
+      "type": "string"
+    },
+    "job": {
+      "$ref": "#/$defs/JobName"
+    },
+    "outputs": {
+      "items": {
+        "$ref": "#/$defs/OutputFile"
+      },
+      "title": "Outputs",
+      "type": "array"
+    },
+    "phase": {
+      "$ref": "#/$defs/Phase"
+    },
+    "run_id": {
+      "title": "Run Id",
+      "type": "string"
+    },
+    "seconds": {
+      "minimum": 0,
+      "title": "Seconds",
+      "type": "number"
+    },
+    "status": {
+      "$ref": "#/$defs/JobStatus"
+    },
+    "video_id": {
+      "pattern": "^[0-9a-f]{32}$",
+      "title": "Video Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "video_id",
+    "run_id",
+    "phase",
+    "job",
+    "status",
+    "seconds",
+    "finished_at"
+  ],
+  "title": "JobEvent",
+  "type": "object"
+}

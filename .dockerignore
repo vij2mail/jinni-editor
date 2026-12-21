@@ -1,0 +1,9 @@
+.git
+.venv
+**/__pycache__
+**/.pytest_cache
+**/.terraform
+infra
+*.mp4
+*.mov
+*.wav
