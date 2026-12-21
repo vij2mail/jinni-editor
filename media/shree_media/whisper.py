@@ -5,9 +5,12 @@
   detected pauses act as the voice detector. Fed a 30 s silence, Whisper re-decodes it at rising
   temperatures, which on the Gemini reading took >16 min for one chunk and pushed RAM to 3.8 GB.
   Whisper's own VAD stays off: it drops quiet but real speech in these recordings.
-* The speech between those silences is cut into chunks of <= ~2 min at pause middles, so no word
-  is split, and every finished chunk is cached as JSON: a stopped job resumes at the first
-  missing chunk.
+* The speech between those silences is cut into chunks of about 20 s (at most ~30 s, one Whisper
+  window) at pause middles, so no word is split. Longer chunks lose speech: Whisper moves its 30 s
+  window by the timestamps it predicted, and one jump skips what lies between (on the Gemini
+  reading a 100 s chunk gave 178 words, the same audio in 20 s chunks 333; whole 20-30 s
+  stretches of speech had no words at all). Every finished chunk is cached as JSON: a stopped
+  job resumes at the first missing chunk.
 * "Words" that still land deep inside a long pause are dropped.
 * One candidate per temperature retry, and retries only at 0.2 and 0.4: on a hard stretch of the
   Gemini reading the defaults (5 candidates, up to temperature 1.0) peaked at 4.1 GB and took
@@ -30,8 +33,8 @@ from shree_media.audio import ANALYSIS_RATE, load_wav
 
 MODEL_SIZE = "medium"
 COMPUTE_TYPE = "int8"
-CHUNK_TARGET_S = 120.0
-CHUNK_MIN_S = 20.0
+CHUNK_TARGET_S = 20.0  # 10-30 s chunks: one Whisper window each
+CHUNK_MIN_S = 5.0
 SKIP_PAUSE_S = 2.0  # silences at least this long are not transcribed
 PAD_S = 0.2  # speech kept on each side of a skipped silence
 LONG_PAUSE_S = 1.0  # words inside a pause at least this long are hallucinations

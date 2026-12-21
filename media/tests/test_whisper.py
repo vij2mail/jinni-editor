@@ -65,7 +65,10 @@ def test_long_silences_are_not_transcribed() -> None:
     # Gemini-like: intro, a 31.7 s card-shuffling silence, a short 0.5 s pause
     pauses = [(103.7, 135.4), (150.0, 150.5)]
     assert speech_spans(200.0, pauses) == [(0.0, 103.9), (135.2, 200.0)]
-    assert plan_chunks(200.0, pauses) == [(0.0, 103.9), (135.2, 200.0)]
+    chunks = plan_chunks(200.0, pauses)
+    assert not any(a < 120 < b for a, b in chunks)  # nothing of the silence is sent
+    assert chunks[0][0] == 0.0 and chunks[-1][1] == 200.0
+    assert all(b - a <= 30.0 for a, b in chunks)  # one Whisper window each
 
 
 def test_words_inside_long_silences_are_dropped() -> None:
