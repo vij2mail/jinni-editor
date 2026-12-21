@@ -35,6 +35,25 @@ def run_bytes(cmd: Sequence[str]) -> bytes:
     return proc.stdout
 
 
+def run_stderr(cmd: Sequence[str]) -> str:
+    """Run ffmpeg and return its stderr (where filters such as silencedetect report)."""
+    proc = subprocess.run(list(cmd), capture_output=True, check=False)  # noqa: S603
+    err = proc.stderr.decode("utf-8", "replace")
+    if proc.returncode != 0:
+        raise FFmpegError(cmd, proc.returncode, err)
+    return err
+
+
+def audio_align_filter(audio_offset: float, sample_rate: int = SAMPLE_RATE) -> str:
+    """Filter prefix that puts an audio stream on the video clock (shift by its start offset)."""
+    shift = round(audio_offset * sample_rate)
+    if shift > 0:
+        return f"adelay=delays={shift}S:all=1,"
+    if shift < 0:
+        return f"atrim=start_sample={-shift},"
+    return ""
+
+
 def run_tool(cmd: Sequence[str]) -> str:
     """Like run_bytes, decoded as UTF-8 text."""
     return run_bytes(cmd).decode("utf-8", "replace")
@@ -62,13 +81,7 @@ def cut_filtergraph(
     if not ranges:
         raise ValueError("nothing to keep")
     r = _fps_expr(fps)
-    shift = round(audio_offset * sample_rate)
-    if shift > 0:
-        pre = f"adelay=delays={shift}S:all=1,"
-    elif shift < 0:
-        pre = f"atrim=start_sample={-shift},"
-    else:
-        pre = ""
+    pre = audio_align_filter(audio_offset, sample_rate)
     n = len(ranges)
     parts = [
         f"[{video_in}]setpts=N/(({r})*TB)[vclk]",
