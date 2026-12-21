@@ -1,0 +1,128 @@
+# CLAUDE.md: jinni-editor
+
+Context for any Claude Code session working in this repo. Read this first; it is kept short on purpose.
+
+## What this is
+
+`jinni-editor` turns a raw recording from the YouTube channel **TAROT WITH SHREE 111** (presenter: Shree,
+i.e. Seema Vijay) into an approved, branded edit, automatically, on Google Cloud. Owner: Vijay Lucky
+(GitHub `vij2mail`). The editing logic already works as laptop scripts; this repo productionises it.
+
+- Plan (milestones + 52 issues): GitHub milestones M0-M7, and the doc
+  https://claude.ai/artifact/Hd8pJe26iPS2EwcvvWVWrE
+- Architecture whiteboard (pipeline, HLD, LLD pages): https://claude.ai/artifact/YBUes3Dn1Hqx6CEQaNdBQ5
+- Pick work from the lowest open milestone. Issue titles start with their plan id, e.g. `[M1-04]`.
+
+## Working rules (do not break)
+
+- **Never merge PRs.** Vijay merges. Open a PR, get `ci-ok` green, then tell him the PR number, what it
+  changes and that it is ready.
+- `main` is protected (PR required, `ci-ok` required and up to date, linear history, applies to admins).
+  Branch names: `feat/m1-pauses`, `fix/...`, `chore/...`, `docs/...`. Put `Closes #N` in the PR body.
+- Repo settings and branch protection can only be changed from Vijay's machine:
+  `scripts/github/apply-repo-settings.ps1`. Labels/milestones/planned issues: edit
+  `scripts/github/plan.json`, then `uv run python scripts/github/sync.py --repo vij2mail/jinni-editor`.
+- Every issue gets one `type:`, one or more `area:`, one `priority:` label, plus `ai:llm`/`ai:ml` when a
+  model is involved. `status:on-hold` = parked on purpose (e.g. M7-02 Gate 1).
+- Never commit media, keys, Terraform state or files over 5 MB (hooks + CI block them). Media lives in
+  Cloud Storage.
+- A change to `contracts/` must re-export schemas: `uv run python -m shree_contracts.export`.
+  Removing a field or making one required is a breaking change: bump `schemaVersion`.
+- Never overwrite: every Cloud Storage write uses `if-generation-match: 0`; originals are never modified;
+  approved outputs are never replaced.
+
+## Commands
+
+```bash
+uv sync --all-packages                 # all workspace packages + dev tools (Python 3.12)
+uv run pre-commit install              # once per clone
+uv run pytest                          # unit tests (markers: golden, llm)
+uv run pre-commit run --all-files      # same hooks CI runs in "lint"
+uv run mypy                            # strict on shree_contracts
+uv run python -m shree_contracts.export [--check]
+terraform -chdir=infra/envs/dev init -backend=false && terraform -chdir=infra/envs/dev validate
+```
+
+CI (`.github/workflows/ci.yml`): path-filtered jobs `lint`, `unit tests`, `contracts`, `media golden checks`,
+`orchestrator evals`, `docker build (shree-media)`, `terraform`, `security`, all gathered in the one required
+check **`ci-ok`**. Any change under `.github/workflows/` runs every job.
+
+## Layout
+
+| Folder | Package / target | Notes |
+| --- | --- | --- |
+| `contracts/` | `shree_contracts` | Plan (Jinni plan.json), JobArgs, JobEvent, VideoDoc, RunDoc; schemas in `contracts/schemas/`. effects-plan, EDL, analysis files still to add (M0-06) |
+| `media/` | `shree_media` | Port of the laptop scripts (M1). Pure functions, no cloud calls |
+| `jobs/` | `shree_jobs` + `jobs/Dockerfile` (`shree-media` image) | Cloud Run Jobs: intake, analyze, assets, render, qc (M2) |
+| `orchestrator/` | `shree_orchestrator` | ADK app on Agent Runtime (M3) |
+| `services/` | `intake_api`, `callback_api`, `review_ui` | Cloud Run services (M4, M5) |
+| `infra/` | Terraform | `modules/{project_base,storage,core}`, `envs/{dev,prd}`, provider `hashicorp/google ~> 8.12` |
+| `evals/` | `shree_evals` | Golden videos + LLM node evals |
+| `tools/jinni_uploader/` | `jinni_uploader` | Laptop upload to `shree-raw` (M4) |
+
+## Architecture (decided)
+
+- Trigger: Jinni (Vijay's local tool) uploads original + `manifest.json` (written last) to `shree-raw`
+  -> Eventarc -> `intake_api` verifies SHA-256, creates `videos/{id}` in Firestore, starts a run.
+  Cloud Storage replaces Google Drive for delivery.
+- Orchestrator: ADK on Agent Runtime. Phases 1-7 are a fixed workflow in code; the LLM is used only in
+  6 judgment nodes (chapters + sun sign, retakes, card-drawing pauses, card text, B-roll moments, QC of
+  stills), each returning JSON that code validates. Long waits use long-running tools; job events resume.
+- Work: Cloud Run Jobs from one image. Render is split into parallel chunks; keep every task under 1 h
+  (GPU task timeouts are documented as 1 h on one Google page and 12 h on another).
+- Storage: buckets `<project>-shree-{raw,work,library,output}` (work auto-deletes after 30 days),
+  Firestore (`videos`, `runs`), Pub/Sub `job-events` (+ dead letter), Secret Manager
+  (`transcribe-so-api-key`, `kling-api-key`).
+- GCP: two projects (dev, prd), region **us-central1**. CI deploys to dev on merge; prd is manual.
+- Models: Gemini (Pro tier for chapters/retakes/card text, Flash tier for B-roll picks/QC). ASR:
+  **transcribe.so** for the first build behind an ASR adapter; Chirp 3 (`us` endpoint, hi-IN, 20-min chunks
+  with word timestamps) is tested later (M7-01). Whisper (faster-whisper medium) runs inside analyze-job.
+  MediaPipe (Shimmer filter) runs inside render-job. Veo optional later, replacing Kling.
+- Human gate: final approval only (review_ui behind IAP). Gate 1 (transcript review) is on hold.
+
+## Editing rules the code must keep (from the approved edits)
+
+- Channel/brand: on screen she is **Shree**. Never use anything from Bharti Singh / The Divine Tarot
+  (style reference only). Contacts only from the channel reference file in `shree-library`
+  (Instagram @shree_miracle, Facebook Psychic Drishty, WhatsApp +91 90370 59303,
+  Shreespiritual111@gmail.com). No avatars.
+- Protected, effect-free sections: intro, welcome card, DISCLAIMER, THANK YOU end card (incl. its
+  dissolve). No beauty filter, grade or overlay there; found frame-exactly per video.
+- Keep natural pauses during card drawing/shuffling; cut silences, mistakes and confirmed retakes
+  (keep the last take).
+- **Shimmer** beauty preset on the reading only; natural skin tones (grade must not make skin paler).
+- **Narration-synchronized B-roll**: never a fixed duration. Start with the phrase, fade out at or before
+  the sentence end, return to Shree for the next sentence; skip phrases under ~2 s or with unclear
+  boundaries. B-roll: real people aged 20-40, emotion-matched, muted, no watermark.
+- Virtual cameras: eye-anchored crops A 100% / B 110% / C 118% on 1080p (115/125% only for 4K); cuts only
+  inside pauses >= 0.25 s; greeting and card drawing stay wide; a jump cut gets a camera change.
+- Keyword text only for months/years actually spoken; never while a card or B-roll is on screen.
+- Final render from the ORIGINAL recording, original resolution; the proxy is only for previews.
+
+## Hard-won technical lessons (keep them in the port)
+
+- transcribe.so word/cue timestamps drift up to ~25 s. Build an audio-anchored timeline: unprompted
+  Whisper medium word times + silencedetect pauses (-35 dB, >= 0.18 s) + transcript text aligned onto it
+  (monotonic DP over matched words, forced anchors, pause-aware redistribution). Prompted Whisper copies
+  the prompt: do not prompt it.
+- Time video by frame index (`setpts=N/(fps*TB)`), audio by sample count (48 kHz, 1600 samples/frame at
+  30 fps). Intermediates from chunked runs have irregular PTS; using PTS caused 6-18 ms drift per cut.
+- Verify every render: frame count, audio length, cross-correlation A/V lag <= 1 frame at several cut
+  points (target 0 ms), picture alignment on normalised frames by frame index (not `-ss` seeking).
+- The voice chain's `afftdn` delays audio by 1200 samples (25 ms): measure and trim it. Apply the voice
+  chain to the reading only; static gain to -15 LUFS, limiter 0.8.
+- Run two big models at once and the 8 GB box OOMs; run heavy steps sequentially or chunked/resumable.
+- Golden videos: Gemini `fd8bc9bdad744be4b90b29f5220e784a` (reading starts frame 475 = 15.833 s, end card
+  dissolve 853.033 s) and Cancer `806f84b81b9a403ba2d08a430cd56f2c` (retake cut 94.75-99.65 s, end card
+  867.433 s). Their approved v3 packages are the M1-11 fixtures.
+
+## Where the code to port lives (Vijay's laptop)
+
+`C:\SRC\SEEMA VIJAY\claude_Edited_videos\Workshop\`:
+- `Oprations\Proxies\<videoId>\`: `plan_v3.json`, `effects-plan_v3.json`, `effects-plan_pro.json`,
+  `subtitles_v3.srt`, `render_edit_v3.py`, `render_edit_pro.py`, `pro_pass.py`, `assets_v3\`, `EDL_pro.csv`
+- `tools\pro\` (preset_pro.json, director.py, pro_pass.py, textfx.py), `tools\beauty\`
+  (beauty_engine_v2.py, presets incl. Shimmer.json, face_landmarker.task)
+- Library assets (B-roll by emotion, Horoscope emblems, logo, fonts, intro, music) under `Workshop\`;
+  they move to `shree-library` in M4-04.
+Ask Vijay to share the folder (or attach files) before porting; do not guess file contents.
