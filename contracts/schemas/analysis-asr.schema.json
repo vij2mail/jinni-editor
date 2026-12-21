@@ -1,0 +1,128 @@
+{
+  "$defs": {
+    "AsrWord": {
+      "additionalProperties": false,
+      "description": "A word as the ASR returned it. Times are NOT trusted (transcribe.so drifts up to ~25 s).",
+      "properties": {
+        "end": {
+          "minimum": 0,
+          "title": "End",
+          "type": "number"
+        },
+        "punctuation": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Punctuation"
+        },
+        "speaker": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Speaker"
+        },
+        "start": {
+          "minimum": 0,
+          "title": "Start",
+          "type": "number"
+        },
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "start",
+        "end"
+      ],
+      "title": "AsrWord",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "charged_usd": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "what this run paid; 0 when reused",
+      "title": "Charged Usd"
+    },
+    "language": {
+      "title": "Language",
+      "type": "string"
+    },
+    "provider": {
+      "description": "e.g. 'transcribe.so'",
+      "title": "Provider",
+      "type": "string"
+    },
+    "provider_id": {
+      "description": "the provider's transcription id",
+      "title": "Provider Id",
+      "type": "string"
+    },
+    "reused": {
+      "description": "True if an existing transcript was reused instead of paying again",
+      "title": "Reused",
+      "type": "boolean"
+    },
+    "schemaVersion": {
+      "default": 1,
+      "maximum": 1,
+      "minimum": 1,
+      "title": "Schemaversion",
+      "type": "integer"
+    },
+    "sourceSha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Sourcesha256",
+      "type": "string"
+    },
+    "videoId": {
+      "pattern": "^[0-9a-f]{32}$",
+      "title": "Videoid",
+      "type": "string"
+    },
+    "words": {
+      "items": {
+        "$ref": "#/$defs/AsrWord"
+      },
+      "minItems": 1,
+      "title": "Words",
+      "type": "array"
+    }
+  },
+  "required": [
+    "videoId",
+    "sourceSha256",
+    "provider",
+    "provider_id",
+    "language",
+    "reused",
+    "words"
+  ],
+  "title": "AsrTranscript",
+  "type": "object"
+}

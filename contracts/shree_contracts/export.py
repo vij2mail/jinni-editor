@@ -8,6 +8,7 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from shree_contracts import (
+    AsrTranscript,
     Edl,
     EffectsPlan,
     JobArgs,
@@ -27,6 +28,7 @@ MODELS: dict[str, type[BaseModel]] = {
     "plan": Plan,
     "effects-plan": EffectsPlan,
     "edl": Edl,
+    "analysis-asr": AsrTranscript,
     "analysis-pauses": Pauses,
     "analysis-words": Words,
     "analysis-sentences": Sentences,
