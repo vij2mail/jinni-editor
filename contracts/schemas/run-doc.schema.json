@@ -1,0 +1,116 @@
+{
+  "$defs": {
+    "JobStatus": {
+      "enum": [
+        "succeeded",
+        "failed",
+        "skipped"
+      ],
+      "title": "JobStatus",
+      "type": "string"
+    },
+    "Phase": {
+      "enum": [
+        "1-intake",
+        "2-analysis",
+        "3-understand",
+        "4-decisions",
+        "5-assets",
+        "6-render",
+        "7-qc"
+      ],
+      "title": "Phase",
+      "type": "string"
+    },
+    "PhaseState": {
+      "additionalProperties": false,
+      "properties": {
+        "attempts": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Attempts",
+          "type": "integer"
+        },
+        "finished_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Finished At"
+        },
+        "started_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Started At"
+        },
+        "status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/JobStatus"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "PhaseState",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "cost_usd": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Cost Usd",
+      "type": "number"
+    },
+    "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+    },
+    "phases": {
+      "additionalProperties": {
+        "$ref": "#/$defs/PhaseState"
+      },
+      "propertyNames": {
+        "$ref": "#/$defs/Phase"
+      },
+      "title": "Phases",
+      "type": "object"
+    },
+    "run_id": {
+      "title": "Run Id",
+      "type": "string"
+    },
+    "video_id": {
+      "pattern": "^[0-9a-f]{32}$",
+      "title": "Video Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "run_id",
+    "video_id",
+    "created_at"
+  ],
+  "title": "RunDoc",
+  "type": "object"
+}

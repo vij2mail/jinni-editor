@@ -1,0 +1,13 @@
+[project]
+name = "intake-api"
+version = "0.1.0"
+description = "Upload trigger: verify SHA-256 and start a run (M4)."
+requires-python = ">=3.12"
+dependencies = ["shree-contracts"]
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["intake_api"]

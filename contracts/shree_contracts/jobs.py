@@ -1,0 +1,74 @@
+"""How the orchestrator calls a Cloud Run Job, and the event every job publishes when it ends."""
+
+from datetime import datetime
+from enum import StrEnum
+from typing import Annotated
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from shree_contracts.plan import Sha256, VideoId
+
+GcsUri = Annotated[str, Field(pattern=r"^gs://[a-z0-9._-]+/.+")]
+
+
+class Phase(StrEnum):
+    INTAKE = "1-intake"
+    ANALYSIS = "2-analysis"
+    UNDERSTAND = "3-understand"
+    DECISIONS = "4-decisions"
+    ASSETS = "5-assets"
+    RENDER = "6-render"
+    QC = "7-qc"
+
+
+class JobName(StrEnum):
+    INTAKE = "intake"
+    ANALYZE = "analyze"
+    ASSETS = "assets"
+    RENDER = "render"
+    QC = "qc"
+
+
+class JobStatus(StrEnum):
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+    SKIPPED = "skipped"  # outputs already present with matching hashes
+
+
+class JobArgs(BaseModel):
+    """Arguments passed to ``job <name>``; inputs and outputs live under gs://shree-work/<video>/<phase>/."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    job: JobName
+    video_id: VideoId
+    run_id: str = Field(min_length=6, max_length=64)
+    phase: Phase
+    work_prefix: GcsUri
+    attempt: int = Field(default=1, ge=1, le=10)
+    task_count: int = Field(default=1, ge=1, le=64, description="parallel tasks (render chunks)")
+
+
+class OutputFile(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    uri: GcsUri
+    sha256: Sha256
+    bytes: int = Field(ge=0)
+
+
+class JobEvent(BaseModel):
+    """Published to Pub/Sub topic ``job-events``; resumes the orchestrator's session."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    video_id: VideoId
+    run_id: str
+    phase: Phase
+    job: JobName
+    status: JobStatus
+    outputs: list[OutputFile] = Field(default_factory=list)
+    seconds: float = Field(ge=0)
+    cost_usd: float = Field(default=0, ge=0)
+    error: str | None = None
+    finished_at: datetime
