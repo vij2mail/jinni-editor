@@ -176,12 +176,10 @@ jobs:
           size=$(docker image inspect shree-media:ci --format '{{.Size}}')
           echo "image size: $size bytes"
           test "$size" -lt 2500000000
-      - uses: aquasecurity/trivy-action@0.28.0
-        with:
-          image-ref: shree-media:ci
-          severity: CRITICAL
-          ignore-unfixed: true
-          exit-code: "1"
+      - name: trivy scan (critical, fixable)
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.58.1 \
+            image --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress shree-media:ci
 
   terraform:
     name: terraform (fmt, validate, tflint)
