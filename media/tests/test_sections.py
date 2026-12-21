@@ -1,0 +1,92 @@
+import os
+from pathlib import Path
+
+import numpy as np
+import pytest
+from shree_contracts.analysis import SectionKind
+from shree_media.sections import (
+    Boundaries,
+    SectionError,
+    detect,
+    find_end_card,
+    find_opening,
+    signatures,
+    to_contract,
+)
+
+VID = "fd8bc9bdad744be4b90b29f5220e784a"
+RNG = np.random.default_rng(7)
+
+
+def noise(n: int) -> np.ndarray:
+    """n frames of 'reading': a busy picture with small frame-to-frame motion."""
+    base = RNG.uniform(60, 200, (36, 64)).astype(np.float32)
+    return np.stack([base + RNG.normal(0, 0.4, base.shape) for _ in range(n)]).astype(np.float32)
+
+
+def blend(a: np.ndarray, b: np.ndarray, n: int) -> np.ndarray:
+    """Eased transition from a to b (fast at first, settling at the end, like the real ones)."""
+    w = [1 - (1 - (k + 1) / (n + 1)) ** 3 for k in range(n)]
+    return np.stack([a + (b - a) * x for x in w]).astype(np.float32)
+
+
+def opening() -> np.ndarray:
+    """Template opening like Gemini: intro 0-263, welcome 264-339 (swipe from ~338),
+    DISCLAIMER 340-474 incl. swipe and blur, reading from 475."""
+    s = signatures()
+    intro = noise(264)
+    welcome = np.repeat(s["welcome"][None], 74, axis=0)
+    swipe = blend(s["welcome"], s["disclaimer"], 12)  # frames 338-349
+    card = np.repeat(s["disclaimer"][None], 110, axis=0)  # 350-459
+    reading = noise(60)
+    # blur 460-475 ending like the real one: frame changes ... 8.3, 3.3, 1.4 (frame 475), then still
+    dist = float(np.abs(reading[0] - s["disclaimer"]).mean())
+    tail = [8.3 / dist, 3.3 / dist, 1.4 / dist]
+    steps = [(1 - sum(tail)) / 13] * 13 + tail
+    w = np.cumsum(steps)
+    blur = np.stack([s["disclaimer"] + (reading[0] - s["disclaimer"]) * x for x in w]).astype(np.float32)
+    return np.concatenate([intro, welcome, swipe, card, blur, reading[1:]])
+
+
+def test_opening_found_to_the_frame() -> None:
+    w, d, r = find_opening(opening())
+    assert w == 264
+    assert 338 <= d <= 342  # where the swipe has moved away from the welcome card
+    assert r == 475
+
+
+def test_end_card_starts_with_the_dissolve() -> None:
+    s = signatures()
+    reading = noise(200)
+    dissolve = blend(reading[-1], s["thank_you"], 15)
+    card = np.repeat(s["thank_you"][None], 45, axis=0)
+    tail = np.concatenate([reading, dissolve, card])
+    assert find_end_card(tail, base=25391) == 25391 + 200
+
+
+def test_not_a_jinni_recording_is_refused() -> None:
+    with pytest.raises(SectionError, match="no welcome card"):
+        find_opening(noise(300))
+    with pytest.raises(SectionError, match="THANK YOU"):
+        find_end_card(noise(100), base=0)
+
+
+def test_contract_tiles_the_recording() -> None:
+    s = to_contract(Boundaries(264, 340, 475, 25591, 25652), video_id=VID, source_sha256="a" * 64, fps=30)
+    assert [x.kind for x in s.sections] == list(SectionKind)
+    assert s.seconds(SectionKind.READING) == pytest.approx((15.8333, 853.0333), abs=1e-4)
+
+
+PROXIES = os.environ.get("SHREE_PROXIES_DIR")
+GOLDEN = {
+    "fd8bc9bdad744be4b90b29f5220e784a": (264, 340, 475, 25591),  # Gemini
+    "806f84b81b9a403ba2d08a430cd56f2c": (264, 340, 475, 26023),  # Cancer
+}
+
+
+@pytest.mark.golden
+@pytest.mark.skipif(not PROXIES, reason="SHREE_PROXIES_DIR not set (folder of <videoId>/proxy.mp4)")
+@pytest.mark.parametrize(("vid", "want"), GOLDEN.items())
+def test_golden_boundaries(vid: str, want: tuple[int, int, int, int]) -> None:
+    s = detect(Path(str(PROXIES)) / vid / "proxy.mp4", video_id=vid, source_sha256="a" * 64, fps=30)
+    assert tuple(x.start_frame for x in s.sections[1:]) == want

@@ -799,6 +799,17 @@
           "title": "Id",
           "type": "string"
         },
+        "panel": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PanelText"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "source_end": {
           "minimum": 0,
           "title": "Source End",
@@ -1090,6 +1101,32 @@
         "enabled"
       ],
       "title": "Music",
+      "type": "object"
+    },
+    "PanelText": {
+      "additionalProperties": false,
+      "description": "Sun-sign panel content, e.g. 'MITHUN \u2022 GEMINI', '2027 \u2022 Yearly Reading', sign 'gemini'.",
+      "properties": {
+        "sign": {
+          "description": "zodiac sign (English, lower case): picks the emblem in shree-library",
+          "title": "Sign",
+          "type": "string"
+        },
+        "subtitle": {
+          "default": "",
+          "title": "Subtitle",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "sign"
+      ],
+      "title": "PanelText",
       "type": "object"
     },
     "Pro": {

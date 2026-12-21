@@ -1833,6 +1833,7 @@ source = { editable = "media" }
 dependencies = [
     { name = "httpx" },
     { name = "numpy" },
+    { name = "pillow" },
     { name = "shree-contracts" },
 ]
 
