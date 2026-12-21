@@ -1,0 +1,70 @@
+{
+  "$defs": {
+    "Pause": {
+      "additionalProperties": false,
+      "properties": {
+        "end": {
+          "minimum": 0,
+          "title": "End",
+          "type": "number"
+        },
+        "start": {
+          "minimum": 0,
+          "title": "Start",
+          "type": "number"
+        }
+      },
+      "required": [
+        "start",
+        "end"
+      ],
+      "title": "Pause",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "min_duration": {
+      "default": 0.18,
+      "exclusiveMinimum": 0,
+      "title": "Min Duration",
+      "type": "number"
+    },
+    "noise_db": {
+      "default": -35.0,
+      "title": "Noise Db",
+      "type": "number"
+    },
+    "pauses": {
+      "items": {
+        "$ref": "#/$defs/Pause"
+      },
+      "title": "Pauses",
+      "type": "array"
+    },
+    "schemaVersion": {
+      "default": 1,
+      "maximum": 1,
+      "minimum": 1,
+      "title": "Schemaversion",
+      "type": "integer"
+    },
+    "sourceSha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Sourcesha256",
+      "type": "string"
+    },
+    "videoId": {
+      "pattern": "^[0-9a-f]{32}$",
+      "title": "Videoid",
+      "type": "string"
+    }
+  },
+  "required": [
+    "videoId",
+    "sourceSha256",
+    "pauses"
+  ],
+  "title": "Pauses",
+  "type": "object"
+}

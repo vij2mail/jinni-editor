@@ -51,7 +51,7 @@ check **`ci-ok`**. Any change under `.github/workflows/` runs every job.
 
 | Folder | Package / target | Notes |
 | --- | --- | --- |
-| `contracts/` | `shree_contracts` | Plan (Jinni plan.json), JobArgs, JobEvent, VideoDoc, RunDoc; schemas in `contracts/schemas/`. effects-plan, EDL, analysis files still to add (M0-06) |
+| `contracts/` | `shree_contracts` | Manifest, Plan, EffectsPlan (v3 + `pro`), EDL CSV, analysis files (pauses, words, sentences, sections), JobArgs, JobEvent, VideoDoc, RunDoc; schemas in `contracts/schemas/`; real golden packages in `contracts/tests/fixtures/` |
 | `media/` | `shree_media` | Port of the laptop scripts (M1). Pure functions, no cloud calls |
 | `jobs/` | `shree_jobs` + `jobs/Dockerfile` (`shree-media` image) | Cloud Run Jobs: intake, analyze, assets, render, qc (M2) |
 | `orchestrator/` | `shree_orchestrator` | ADK app on Agent Runtime (M3) |

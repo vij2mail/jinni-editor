@@ -1,0 +1,84 @@
+{
+  "schemaVersion": 1,
+  "videoId": "fd8bc9bdad744be4b90b29f5220e784a",
+  "sourceSha256": "165293e3c1851046c196989bd035b0ba7dc0de12c347a056355236a028fb86c3",
+  "keepRanges": [
+    {
+      "start": 0.0,
+      "end": 139.2667
+    },
+    {
+      "start": 140.8333,
+      "end": 152.6667
+    },
+    {
+      "start": 153.1333,
+      "end": 273.9333
+    },
+    {
+      "start": 274.6333,
+      "end": 364.7667
+    },
+    {
+      "start": 366.2667,
+      "end": 376.4333
+    },
+    {
+      "start": 376.9333,
+      "end": 436.4
+    },
+    {
+      "start": 437.5667,
+      "end": 469.2333
+    },
+    {
+      "start": 469.7667,
+      "end": 536.5333
+    },
+    {
+      "start": 536.8667,
+      "end": 539.0667
+    },
+    {
+      "start": 539.7333,
+      "end": 584.4
+    },
+    {
+      "start": 585.0333,
+      "end": 607.2333
+    },
+    {
+      "start": 607.5667,
+      "end": 608.5333
+    },
+    {
+      "start": 609.2,
+      "end": 612.3
+    },
+    {
+      "start": 612.9,
+      "end": 657.4667
+    },
+    {
+      "start": 658.9,
+      "end": 661.8
+    },
+    {
+      "start": 662.3333,
+      "end": 706.0667
+    },
+    {
+      "start": 706.4,
+      "end": 735.9333
+    },
+    {
+      "start": 736.3333,
+      "end": 786.8333
+    },
+    {
+      "start": 787.3667,
+      "end": 855.0667
+    }
+  ],
+  "notes": "Claude edit v1 (Shimmer). Pause-trim: silencedetect -38 dB, pauses >=0.9 s shortened leaving 0.3 s natural pause each side. Protected (kept in full): intro 0-8.8 s, welcome card 8.8-11.33 s, bilingual DISCLAIMER 11.33-15.83 s, THANK YOU end card 853.0333-855.066667 s, and the card shuffling/drawing pauses (103.7-135.4, 232-238.5, 381.5-386.6, 523.5-526.7, 638-642.7, 676.5-682.3, 748.8-754.3, 802-819 s). Retakes: full Hindi transcript reviewed (transcribe.so 104907); no restarted sentences or duplicate takes found, so no content cuts. Reading: Mithun (Gemini) 2027. v2: effect-free sections measured frame-accurately (reading 15.8333-853.0333 s); keepRanges snapped to the 30 fps frame grid; no Shimmer/overlays outside the reading. v3: cards, B-roll and subtitles retimed on an audio-anchored timeline (Whisper medium + pause detection; the transcribe.so timestamps drifted up to 25 s). B-roll is narration-synchronized: each clip starts with its phrase and its fade-out completes at or before the sentence end."
+}

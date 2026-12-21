@@ -1,0 +1,87 @@
+{
+  "$defs": {
+    "FrameSection": {
+      "additionalProperties": false,
+      "properties": {
+        "end_frame": {
+          "description": "exclusive",
+          "exclusiveMinimum": 0,
+          "title": "End Frame",
+          "type": "integer"
+        },
+        "kind": {
+          "$ref": "#/$defs/SectionKind"
+        },
+        "start_frame": {
+          "minimum": 0,
+          "title": "Start Frame",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind",
+        "start_frame",
+        "end_frame"
+      ],
+      "title": "FrameSection",
+      "type": "object"
+    },
+    "SectionKind": {
+      "enum": [
+        "intro",
+        "welcome",
+        "disclaimer",
+        "reading",
+        "end_card"
+      ],
+      "title": "SectionKind",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "fps": {
+      "exclusiveMinimum": 0,
+      "title": "Fps",
+      "type": "number"
+    },
+    "schemaVersion": {
+      "default": 1,
+      "maximum": 1,
+      "minimum": 1,
+      "title": "Schemaversion",
+      "type": "integer"
+    },
+    "sections": {
+      "items": {
+        "$ref": "#/$defs/FrameSection"
+      },
+      "title": "Sections",
+      "type": "array"
+    },
+    "sourceSha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Sourcesha256",
+      "type": "string"
+    },
+    "total_frames": {
+      "exclusiveMinimum": 0,
+      "title": "Total Frames",
+      "type": "integer"
+    },
+    "videoId": {
+      "pattern": "^[0-9a-f]{32}$",
+      "title": "Videoid",
+      "type": "string"
+    }
+  },
+  "required": [
+    "videoId",
+    "sourceSha256",
+    "fps",
+    "total_frames",
+    "sections"
+  ],
+  "title": "Sections",
+  "type": "object"
+}

@@ -1,0 +1,110 @@
+{
+  "$defs": {
+    "Word": {
+      "additionalProperties": false,
+      "properties": {
+        "confidence": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Confidence"
+        },
+        "end": {
+          "minimum": 0,
+          "title": "End",
+          "type": "number"
+        },
+        "source": {
+          "$ref": "#/$defs/WordSource"
+        },
+        "start": {
+          "minimum": 0,
+          "title": "Start",
+          "type": "number"
+        },
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "start",
+        "end",
+        "text",
+        "source"
+      ],
+      "title": "Word",
+      "type": "object"
+    },
+    "WordSource": {
+      "enum": [
+        "whisper",
+        "anchor",
+        "redistributed"
+      ],
+      "title": "WordSource",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "aligner": {
+      "description": "how times were set, e.g. 'whisper-medium unprompted + DP'",
+      "title": "Aligner",
+      "type": "string"
+    },
+    "asr": {
+      "description": "where the text came from, e.g. 'transcribe.so:104907'",
+      "title": "Asr",
+      "type": "string"
+    },
+    "language": {
+      "default": "hi",
+      "title": "Language",
+      "type": "string"
+    },
+    "schemaVersion": {
+      "default": 1,
+      "maximum": 1,
+      "minimum": 1,
+      "title": "Schemaversion",
+      "type": "integer"
+    },
+    "sourceSha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Sourcesha256",
+      "type": "string"
+    },
+    "videoId": {
+      "pattern": "^[0-9a-f]{32}$",
+      "title": "Videoid",
+      "type": "string"
+    },
+    "words": {
+      "items": {
+        "$ref": "#/$defs/Word"
+      },
+      "minItems": 1,
+      "title": "Words",
+      "type": "array"
+    }
+  },
+  "required": [
+    "videoId",
+    "sourceSha256",
+    "asr",
+    "aligner",
+    "words"
+  ],
+  "title": "Words",
+  "type": "object"
+}

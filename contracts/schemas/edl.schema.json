@@ -1,0 +1,108 @@
+{
+  "$defs": {
+    "Camera": {
+      "enum": [
+        "A",
+        "B",
+        "C"
+      ],
+      "title": "Camera",
+      "type": "string"
+    },
+    "EdlRow": {
+      "additionalProperties": false,
+      "properties": {
+        "audio": {
+          "title": "Audio",
+          "type": "string"
+        },
+        "camera": {
+          "$ref": "#/$defs/Camera"
+        },
+        "edit_end": {
+          "exclusiveMinimum": 0,
+          "title": "Edit End",
+          "type": "number"
+        },
+        "edit_start": {
+          "minimum": 0,
+          "title": "Edit Start",
+          "type": "number"
+        },
+        "graphics": {
+          "default": "",
+          "title": "Graphics",
+          "type": "string"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "source_end": {
+          "exclusiveMinimum": 0,
+          "title": "Source End",
+          "type": "number"
+        },
+        "source_start": {
+          "minimum": 0,
+          "title": "Source Start",
+          "type": "number"
+        },
+        "text_overlay": {
+          "default": "",
+          "title": "Text Overlay",
+          "type": "string"
+        },
+        "transition": {
+          "title": "Transition",
+          "type": "string"
+        },
+        "zoom_effect": {
+          "title": "Zoom Effect",
+          "type": "string"
+        },
+        "zoom_from": {
+          "minimum": 1,
+          "title": "Zoom From",
+          "type": "number"
+        },
+        "zoom_to": {
+          "minimum": 1,
+          "title": "Zoom To",
+          "type": "number"
+        }
+      },
+      "required": [
+        "edit_start",
+        "edit_end",
+        "source_start",
+        "source_end",
+        "camera",
+        "zoom_from",
+        "zoom_to",
+        "zoom_effect",
+        "transition",
+        "audio",
+        "reason"
+      ],
+      "title": "EdlRow",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "rows": {
+      "items": {
+        "$ref": "#/$defs/EdlRow"
+      },
+      "minItems": 1,
+      "title": "Rows",
+      "type": "array"
+    }
+  },
+  "required": [
+    "rows"
+  ],
+  "title": "Edl",
+  "type": "object"
+}

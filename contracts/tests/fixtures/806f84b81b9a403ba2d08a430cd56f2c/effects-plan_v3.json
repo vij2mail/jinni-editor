@@ -1,0 +1,816 @@
+{
+ "schemaVersion": 1,
+ "videoId": "806f84b81b9a403ba2d08a430cd56f2c",
+ "sourceFile": "806f84b81b9a403ba2d08a430cd56f2c_video-output-75773417-8219-4491-B4DE-27228D107DDC-1.mov",
+ "sourceSha256": "191b1f584e15524ad2acbf4d1d5ee149d26bf751217fcf863933d8034c29ac3f",
+ "proxySha256": "94c5d7fae0d17acb9ca84ea29db4f3ee67b31a82962ac5f1680fa50786a29845",
+ "fps": 30,
+ "width": 1920,
+ "height": 1080,
+ "coordinates": "overlay x/y authored on 1920x1080 (top-left origin); scale proportionally for other sizes",
+ "timeline": {
+  "source_duration": 869.4,
+  "edited_duration": 842.766,
+  "rule": "edit_t = sum(kept durations before range) + (source_t - range.start)"
+ },
+ "keepRanges": [
+  {
+   "start": 0.0,
+   "end": 94.7333,
+   "edit_start": 0.0,
+   "edit_end": 94.733
+  },
+  {
+   "start": 99.6667,
+   "end": 199.3333,
+   "edit_start": 94.733,
+   "edit_end": 194.4
+  },
+  {
+   "start": 202.0667,
+   "end": 220.4,
+   "edit_start": 194.4,
+   "edit_end": 212.733
+  },
+  {
+   "start": 220.7333,
+   "end": 226.6333,
+   "edit_start": 212.733,
+   "edit_end": 218.633
+  },
+  {
+   "start": 227.2,
+   "end": 246.6,
+   "edit_start": 218.633,
+   "edit_end": 238.033
+  },
+  {
+   "start": 247.7333,
+   "end": 248.3333,
+   "edit_start": 238.033,
+   "edit_end": 238.633
+  },
+  {
+   "start": 248.6667,
+   "end": 258.9,
+   "edit_start": 238.633,
+   "edit_end": 248.866
+  },
+  {
+   "start": 259.4667,
+   "end": 285.2333,
+   "edit_start": 248.866,
+   "edit_end": 274.633
+  },
+  {
+   "start": 286.0667,
+   "end": 305.3,
+   "edit_start": 274.633,
+   "edit_end": 293.866
+  },
+  {
+   "start": 306.4667,
+   "end": 339.1667,
+   "edit_start": 293.866,
+   "edit_end": 326.566
+  },
+  {
+   "start": 341.2333,
+   "end": 399.5333,
+   "edit_start": 326.566,
+   "edit_end": 384.866
+  },
+  {
+   "start": 400.5333,
+   "end": 407.6667,
+   "edit_start": 384.866,
+   "edit_end": 391.999
+  },
+  {
+   "start": 408.6667,
+   "end": 441.0,
+   "edit_start": 392.0,
+   "edit_end": 424.333
+  },
+  {
+   "start": 441.3333,
+   "end": 463.3333,
+   "edit_start": 424.333,
+   "edit_end": 446.333
+  },
+  {
+   "start": 463.7667,
+   "end": 489.9333,
+   "edit_start": 446.333,
+   "edit_end": 472.5
+  },
+  {
+   "start": 490.2667,
+   "end": 532.9333,
+   "edit_start": 472.5,
+   "edit_end": 515.167
+  },
+  {
+   "start": 534.5333,
+   "end": 535.2667,
+   "edit_start": 515.166,
+   "edit_end": 515.899
+  },
+  {
+   "start": 535.6,
+   "end": 634.0667,
+   "edit_start": 515.9,
+   "edit_end": 614.367
+  },
+  {
+   "start": 634.4667,
+   "end": 657.2,
+   "edit_start": 614.366,
+   "edit_end": 637.099
+  },
+  {
+   "start": 657.9333,
+   "end": 663.3,
+   "edit_start": 637.1,
+   "edit_end": 642.467
+  },
+  {
+   "start": 663.6667,
+   "end": 672.0333,
+   "edit_start": 642.466,
+   "edit_end": 650.833
+  },
+  {
+   "start": 673.3,
+   "end": 685.1333,
+   "edit_start": 650.833,
+   "edit_end": 662.666
+  },
+  {
+   "start": 685.6333,
+   "end": 699.6,
+   "edit_start": 662.666,
+   "edit_end": 676.633
+  },
+  {
+   "start": 701.6667,
+   "end": 742.1333,
+   "edit_start": 676.633,
+   "edit_end": 717.1
+  },
+  {
+   "start": 742.6667,
+   "end": 830.3333,
+   "edit_start": 717.1,
+   "edit_end": 804.767
+  },
+  {
+   "start": 830.9,
+   "end": 849.9,
+   "edit_start": 804.766,
+   "edit_end": 823.766
+  },
+  {
+   "start": 850.4,
+   "end": 869.4,
+   "edit_start": 823.766,
+   "edit_end": 842.766
+  }
+ ],
+ "effects_free_sections": [
+  {
+   "start": 0,
+   "end": 8.8,
+   "label": "intro video"
+  },
+  {
+   "start": 8.8,
+   "end": 11.3333,
+   "label": "welcome card"
+  },
+  {
+   "start": 11.3333,
+   "end": 15.8333,
+   "label": "bilingual DISCLAIMER card"
+  },
+  {
+   "start": 867.4333,
+   "end": 869.4,
+   "label": "THANK YOU end card (incl. dissolve)"
+  }
+ ],
+ "protected_sections": [
+  {
+   "start": 0,
+   "end": 15.8333,
+   "label": "intro + welcome + DISCLAIMER (never cut)"
+  },
+  {
+   "start": 867.4333,
+   "end": 869.4,
+   "label": "THANK YOU end card (never cut)"
+  },
+  {
+   "start": 107.5,
+   "end": 163,
+   "label": "card shuffling/drawing + 'please guide' chant - natural pauses kept"
+  },
+  {
+   "start": 576,
+   "end": 600,
+   "label": "no-contact card draw"
+  },
+  {
+   "start": 626,
+   "end": 630,
+   "label": "card drawing pauses"
+  },
+  {
+   "start": 729.8,
+   "end": 732.6,
+   "label": "card drawing pauses"
+  },
+  {
+   "start": 780.5,
+   "end": 785.5,
+   "label": "card drawing pauses"
+  }
+ ],
+ "beauty": {
+  "enabled": true,
+  "preset": "Shimmer",
+  "engine": "../../../tools/beauty/beauty_engine_v2.py",
+  "preset_file": "../../../tools/beauty/presets/Shimmer.json",
+  "ranges": [
+   [
+    15.8333,
+    867.4
+   ]
+  ],
+  "overrides": [],
+  "parameters": {
+   "skin_smoothing": {
+    "enabled": true,
+    "strength": 40
+   },
+   "texture_preservation": {
+    "enabled": true,
+    "strength": 65
+   },
+   "face_brightness": {
+    "enabled": true,
+    "strength": 35
+   },
+   "skin_tone": {
+    "enabled": true,
+    "strength": 15
+   },
+   "glow": {
+    "enabled": true,
+    "strength": 65
+   },
+   "lipstick": {
+    "enabled": true,
+    "strength": 40,
+    "color": "#E05A8A",
+    "color_name": "Glossy Rose Pink"
+   },
+   "lip_gloss": {
+    "enabled": true,
+    "strength": 50
+   },
+   "blush": {
+    "enabled": true,
+    "strength": 35,
+    "color": "#F28CA0"
+   },
+   "eyes": {
+    "enabled": true,
+    "strength": 45
+   },
+   "eyebrows": {
+    "enabled": true,
+    "strength": 25
+   },
+   "eyeshadow": {
+    "enabled": true,
+    "strength": 60,
+    "color": "#D9A07A"
+   },
+   "eyeliner": {
+    "enabled": true,
+    "strength": 20,
+    "color": "#2A1818"
+   },
+   "highlights": {
+    "enabled": true,
+    "strength": 45,
+    "color": "#FFF1E6"
+   },
+   "shimmer": {
+    "enabled": true,
+    "strength": 40,
+    "color": "#FFE7C7"
+   },
+   "facial_reshaping": {
+    "enabled": false
+   },
+   "color_grade": {
+    "enabled": true,
+    "strength": 15,
+    "warmth": 50,
+    "pink": 50
+   },
+   "tracking": {
+    "smoothing": 70,
+    "hold_frames": 15,
+    "min_confidence": 0.4,
+    "gpu": false
+   }
+  },
+  "order": "applied first, on the presenter footage only, before any overlay; never on B-roll, cards, intro or end card"
+ },
+ "broll": [
+  {
+   "id": "broll_01",
+   "file": "assets_v3/broll_01_Awake_at_night_with_a_big_dream.mp4",
+   "library_file": "Workshop\\b-role-videos\\Claude\\Neutral\\Awake at night with a big dream.mp4",
+   "emotion": "Neutral",
+   "moment": "overthinking about past / future",
+   "phrase": "या बहुत ज़्यादा चैटरिंग चलती थी माइंड में, या तो पास्ट को लेके या फ्यूचर को लेके … ओवरथिंकिंग अगर थी",
+   "audio": "muted",
+   "full_frame": true,
+   "x": 0,
+   "y": 0,
+   "source_start": 171.0,
+   "source_end": 176.6667,
+   "edit_start": 166.067,
+   "edit_end": 171.733,
+   "duration": 5.6667,
+   "fade": 0.5,
+   "sentence_start": 168.42,
+   "sentence_end": 176.68,
+   "timing_rule": "narration-synchronized: starts with the phrase, fade-out completes at or before the sentence end",
+   "transition": "alpha cross-fade in/out 0.5 s over the presenter; her voice continues"
+  },
+  {
+   "id": "broll_02",
+   "file": "assets_v3/broll_02_New_job_good_package_increment.mp4",
+   "library_file": "Workshop\\b-role-videos\\Claude\\Happiness\\New job, good package, increment.mp4",
+   "emotion": "Happiness",
+   "moment": "job seekers: a creative job",
+   "phrase": "कुछ क्रिएटिव जॉब हो सकती है … टीमवर्क भी दिख रहा है … जॉब मिलता दिख रहा है",
+   "audio": "muted",
+   "full_frame": true,
+   "x": 0,
+   "y": 0,
+   "source_start": 202.4,
+   "source_end": 207.4,
+   "edit_start": 194.733,
+   "edit_end": 199.733,
+   "duration": 5.0,
+   "fade": 0.5,
+   "sentence_start": 202.36,
+   "sentence_end": 208.07,
+   "timing_rule": "narration-synchronized: starts with the phrase, fade-out completes at or before the sentence end",
+   "transition": "alpha cross-fade in/out 0.5 s over the presenter; her voice continues"
+  },
+  {
+   "id": "broll_03",
+   "file": "assets_v3/broll_03_Detached_and_unmotivated_at_work.mp4",
+   "library_file": "Workshop\\b-role-videos\\Claude\\Neutral\\Detached and unmotivated at work.mp4",
+   "emotion": "Neutral",
+   "moment": "in a job: office politics",
+   "phrase": "office politics वगैरह ज़्यादा दिख रहा है, मतलब बहुत ज़्यादा उलझोगे इन चीज़ों में",
+   "audio": "muted",
+   "full_frame": true,
+   "x": 0,
+   "y": 0,
+   "source_start": 227.6,
+   "source_end": 231.3,
+   "edit_start": 219.033,
+   "edit_end": 222.733,
+   "duration": 3.7,
+   "fade": 0.35,
+   "sentence_start": 227.6,
+   "sentence_end": 231.32,
+   "timing_rule": "narration-synchronized: starts with the phrase, fade-out completes at or before the sentence end",
+   "transition": "alpha cross-fade in/out 0.35 s over the presenter; her voice continues"
+  },
+  {
+   "id": "broll_04",
+   "file": "assets_v3/broll_04_Choosing_between_two_paths.mp4",
+   "library_file": "Workshop\\b-role-videos\\Claude\\Neutral\\Choosing between two paths.mp4",
+   "emotion": "Neutral",
+   "moment": "business: sudden change of direction",
+   "phrase": "जो भी आप बिज़नेस कर रहे हो उसको आप सडनली पूरा चेंज कर दो, या जो तरीका है उसको चेंज करो",
+   "audio": "muted",
+   "full_frame": true,
+   "x": 0,
+   "y": 0,
+   "source_start": 239.4667,
+   "source_end": 245.4333,
+   "edit_start": 230.9,
+   "edit_end": 236.867,
+   "duration": 5.9666,
+   "fade": 0.5,
+   "sentence_start": 236.43,
+   "sentence_end": 245.47,
+   "timing_rule": "narration-synchronized: starts with the phrase, fade-out completes at or before the sentence end",
+   "transition": "alpha cross-fade in/out 0.5 s over the presenter; her voice continues"
+  },
+  {
+   "id": "broll_05",
+   "file": "assets_v3/broll_05_Distracted_student_preparation_not_enough.mp4",
+   "library_file": "Workshop\\b-role-videos\\Claude\\Neutral\\Distracted student, preparation not enough.mp4",
+   "emotion": "Neutral",
+   "moment": "students: focus on studies",
+   "phrase": "अगर स्टूडेंट्स हैं आप, तो बहुत ज़रूरी है कि आप पढ़ाई पे ध्यान दें",
+   "audio": "muted",
+   "full_frame": true,
+   "x": 0,
+   "y": 0,
+   "source_start": 261.9667,
+   "source_end": 265.1333,
+   "edit_start": 251.366,
+   "edit_end": 254.533,
+   "duration": 3.1666,
+   "fade": 0.35,
+   "sentence_start": 261.91,
+   "sentence_end": 265.19,
+   "timing_rule": "narration-synchronized: starts with the phrase, fade-out completes at or before the sentence end",
+   "transition": "alpha cross-fade in/out 0.35 s over the presenter; her voice continues"
+  },
+  {
+   "id": "broll_06",
+   "file": "assets_v3/broll_06_Couple_in_harmony_at_sunset.mp4",
+   "library_file": "Workshop\\b-role-videos\\Claude\\Love\\Couple in harmony at sunset.mp4",
+   "emotion": "Love",
+   "moment": "married: partner building harmony",
+   "phrase": "पर आपके हस्बैंड और वाइफ … आपके टुवर्ड्स एक्शन लेते दिख रहे हैं, हार्मनी क्रिएट करते दिख रहे हैं",
+   "audio": "muted",
+   "full_frame": true,
+   "x": 0,
+   "y": 0,
+   "source_start": 521.3,
+   "source_end": 527.2333,
+   "edit_start": 503.533,
+   "edit_end": 509.466,
+   "duration": 5.9333,
+   "fade": 0.5,
+   "sentence_start": 521.22,
+   "sentence_end": 527.28,
+   "timing_rule": "narration-synchronized: starts with the phrase, fade-out completes at or before the sentence end",
+   "transition": "alpha cross-fade in/out 0.5 s over the presenter; her voice continues"
+  },
+  {
+   "id": "broll_07",
+   "file": "assets_v3/broll_07_Reconciliation_with_partner.mp4",
+   "library_file": "Workshop\\b-role-videos\\Claude\\Love\\Reconciliation with partner.mp4",
+   "emotion": "Love",
+   "moment": "no contact: they want reconciliation",
+   "phrase": "इस साल सिक्स ऑफ कप्स की एनर्जी है, मतलब ये इंसान चाहते हैं आपके साथ रिकंसीलिएशन …",
+   "audio": "muted",
+   "full_frame": true,
+   "x": 0,
+   "y": 0,
+   "source_start": 641.6,
+   "source_end": 647.1,
+   "edit_start": 621.5,
+   "edit_end": 627.0,
+   "duration": 5.5,
+   "fade": 0.5,
+   "sentence_start": 641.53,
+   "sentence_end": 647.13,
+   "timing_rule": "narration-synchronized: starts with the phrase, fade-out completes at or before the sentence end",
+   "transition": "alpha cross-fade in/out 0.5 s over the presenter; her voice continues"
+  },
+  {
+   "id": "broll_08",
+   "file": "assets_v3/broll_08_Manifesting_dreams_in_a_journal.mp4",
+   "library_file": "Workshop\\b-role-videos\\Claude\\Happiness\\Manifesting dreams in a journal.mp4",
+   "emotion": "Happiness",
+   "moment": "guidance: self-reflection",
+   "phrase": "सेल्फ रिफ्लेक्शन — आप क्या हैं, क्यों हैं, आपकी possibilities क्या हैं",
+   "audio": "muted",
+   "full_frame": true,
+   "x": 0,
+   "y": 0,
+   "source_start": 812.7667,
+   "source_end": 817.5,
+   "edit_start": 787.2,
+   "edit_end": 791.933,
+   "duration": 4.7333,
+   "fade": 0.5,
+   "sentence_start": 812.74,
+   "sentence_end": 817.52,
+   "timing_rule": "narration-synchronized: starts with the phrase, fade-out completes at or before the sentence end",
+   "transition": "alpha cross-fade in/out 0.5 s over the presenter; her voice continues"
+  }
+ ],
+ "graphics": [
+  {
+   "id": "ca_ov",
+   "type": "info_card",
+   "file": "assets_v3/card_ca_ov.webm",
+   "x": 1209,
+   "y": 610,
+   "width": 701,
+   "height": 400,
+   "source_start": 152.5,
+   "source_end": 162.5,
+   "edit_start": 147.567,
+   "edit_end": 157.567,
+   "duration": 10.0,
+   "animation": "slide-in ease-out-back 0.5s, gold shimmer sweep on title, lines rise one by one, fade out 0.4s (baked into the webm)",
+   "text": {
+    "title": "OVERALL ENERGY 2027",
+    "lines": [
+     "Peace is missing • Overthinking",
+     "You will calm your mind",
+     "Seeking inner peace & sukoon"
+    ]
+   }
+  },
+  {
+   "id": "ca_car",
+   "type": "info_card",
+   "file": "assets_v3/card_ca_car.webm",
+   "x": 1098,
+   "y": 610,
+   "width": 812,
+   "height": 400,
+   "source_start": 194.3,
+   "source_end": 204.3,
+   "edit_start": 189.367,
+   "edit_end": 196.633,
+   "duration": 10.0,
+   "animation": "slide-in ease-out-back 0.5s, gold shimmer sweep on title, lines rise one by one, fade out 0.4s (baked into the webm)",
+   "text": {
+    "title": "CAREER",
+    "lines": [
+     "Job seekers: a creative job • Teamwork",
+     "In a job: office politics • Exhaustion",
+     "High competition • Prove yourself"
+    ]
+   }
+  },
+  {
+   "id": "ca_bus",
+   "type": "info_card",
+   "file": "assets_v3/card_ca_bus.webm",
+   "x": 1156,
+   "y": 610,
+   "width": 754,
+   "height": 400,
+   "source_start": 232.8,
+   "source_end": 242.8,
+   "edit_start": 224.233,
+   "edit_end": 234.233,
+   "duration": 10.0,
+   "animation": "slide-in ease-out-back 0.5s, gold shimmer sweep on title, lines rise one by one, fade out 0.4s (baked into the webm)",
+   "text": {
+    "title": "BUSINESS & STUDIES",
+    "lines": [
+     "High competition • Sudden change",
+     "Import / export possible",
+     "Students: prepare much better"
+    ]
+   }
+  },
+  {
+   "id": "ca_hl",
+   "type": "info_card",
+   "file": "assets_v3/card_ca_hl.webm",
+   "x": 1223,
+   "y": 672,
+   "width": 687,
+   "height": 338,
+   "source_start": 298.95,
+   "source_end": 307.95,
+   "edit_start": 287.516,
+   "edit_end": 295.35,
+   "duration": 9.0,
+   "animation": "slide-in ease-out-back 0.5s, gold shimmer sweep on title, lines rise one by one, fade out 0.4s (baked into the webm)",
+   "text": {
+    "title": "HEALTH",
+    "lines": [
+     "Anxiety • Panic attacks",
+     "Take care – seek help if needed"
+    ]
+   }
+  },
+  {
+   "id": "ca_ob",
+   "type": "info_card",
+   "file": "assets_v3/card_ca_ob.webm",
+   "x": 1128,
+   "y": 610,
+   "width": 782,
+   "height": 400,
+   "source_start": 342.1,
+   "source_end": 352.1,
+   "edit_start": 327.433,
+   "edit_end": 337.433,
+   "duration": 10.0,
+   "animation": "slide-in ease-out-back 0.5s, gold shimmer sweep on title, lines rise one by one, fade out 0.4s (baked into the webm)",
+   "text": {
+    "title": "OBSTACLES",
+    "lines": [
+     "Comparing yourself with others",
+     "Wanting more – harmony & stability",
+     "Over-protecting your energy"
+    ]
+   }
+  },
+  {
+   "id": "ca_mr",
+   "type": "info_card",
+   "file": "assets_v3/card_ca_mr.webm",
+   "x": 1270,
+   "y": 610,
+   "width": 640,
+   "height": 400,
+   "source_start": 484.3,
+   "source_end": 494.3,
+   "edit_start": 466.866,
+   "edit_end": 476.533,
+   "duration": 10.0,
+   "animation": "slide-in ease-out-back 0.5s, gold shimmer sweep on title, lines rise one by one, fade out 0.4s (baked into the webm)",
+   "text": {
+    "title": "LOVE • MARRIED",
+    "lines": [
+     "Partner is building harmony",
+     "You wait and demand",
+     "Partner takes action for you"
+    ]
+   }
+  },
+  {
+   "id": "ca_nc",
+   "type": "info_card",
+   "file": "assets_v3/card_ca_nc.webm",
+   "x": 1302,
+   "y": 610,
+   "width": 608,
+   "height": 400,
+   "source_start": 555.5,
+   "source_end": 564.5,
+   "edit_start": 535.8,
+   "edit_end": 544.8,
+   "duration": 9.0,
+   "animation": "slide-in ease-out-back 0.5s, gold shimmer sweep on title, lines rise one by one, fade out 0.4s (baked into the webm)",
+   "text": {
+    "title": "NO CONTACT",
+    "lines": [
+     "They do come towards you",
+     "On-and-off energy",
+     "Come and go at will"
+    ]
+   }
+  },
+  {
+   "id": "ca_nd",
+   "type": "info_card",
+   "file": "assets_v3/card_ca_nd.webm",
+   "x": 1156,
+   "y": 610,
+   "width": 754,
+   "height": 400,
+   "source_start": 588.0,
+   "source_end": 598.0,
+   "edit_start": 568.3,
+   "edit_end": 578.3,
+   "duration": 10.0,
+   "animation": "slide-in ease-out-back 0.5s, gold shimmer sweep on title, lines rise one by one, fade out 0.4s (baked into the webm)",
+   "text": {
+    "title": "NO CONTACT • DETAILED",
+    "lines": [
+     "Want happiness, not the effort",
+     "May want to come back",
+     "Knight of Pentacles – very slow"
+    ]
+   }
+  },
+  {
+   "id": "ca_oc",
+   "type": "info_card",
+   "file": "assets_v3/card_ca_oc.webm",
+   "x": 1129,
+   "y": 610,
+   "width": 781,
+   "height": 400,
+   "source_start": 703.3,
+   "source_end": 713.3,
+   "edit_start": 678.266,
+   "edit_end": 688.266,
+   "duration": 10.0,
+   "animation": "slide-in ease-out-back 0.5s, gold shimmer sweep on title, lines rise one by one, fade out 0.4s (baked into the webm)",
+   "text": {
+    "title": "NO CONTACT • OUTCOME",
+    "lines": [
+     "Contact after March",
+     "Mentally chasing you • One more try",
+     "Give a chance only after thinking"
+    ]
+   }
+  },
+  {
+   "id": "ca_gd",
+   "type": "info_card",
+   "file": "assets_v3/card_ca_gd.webm",
+   "x": 1105,
+   "y": 610,
+   "width": 805,
+   "height": 400,
+   "source_start": 820.7,
+   "source_end": 830.7,
+   "edit_start": 795.133,
+   "edit_end": 804.766,
+   "duration": 10.0,
+   "animation": "slide-in ease-out-back 0.5s, gold shimmer sweep on title, lines rise one by one, fade out 0.4s (baked into the webm)",
+   "text": {
+    "title": "GUIDANCE 2027",
+    "lines": [
+     "Awakening • Rebirth",
+     "Discomfort leads to your highest good",
+     "Balance • Be practical with finances"
+    ]
+   }
+  },
+  {
+   "id": "p_can",
+   "type": "sun_sign_panel",
+   "file": "assets_v3/p_can.webm",
+   "x": 1420,
+   "y": 200,
+   "width": 460,
+   "height": 560,
+   "source_start": 85.5,
+   "source_end": 94.0,
+   "edit_start": 85.5,
+   "edit_end": 94.0,
+   "duration": 8.5,
+   "animation": "baked into the webm (alpha)"
+  },
+  {
+   "id": "subs2",
+   "type": "subscribe_button",
+   "file": "assets_v3/subs2.webm",
+   "x": 30,
+   "y": 900,
+   "width": 420,
+   "height": 140,
+   "source_start": 857.8,
+   "source_end": 867.3,
+   "edit_start": 831.166,
+   "edit_end": 840.666,
+   "duration": 9.5,
+   "animation": "baked into the webm (alpha)"
+  }
+ ],
+ "static_layers": [
+  {
+   "id": "branding",
+   "file": "assets_v3/static_nologo.png",
+   "content": "Instagram @shree_miracle pill top-left, (c) TAROT WITH SHREE 111 bottom-right",
+   "enable": "between(t,15.8333,867.4)",
+   "ranges": [
+    [
+     15.8333,
+     867.4
+    ]
+   ]
+  },
+  {
+   "id": "logo",
+   "file": "assets_v3/logo_only.png",
+   "content": "Shree lotus logo top-right ~72% opacity",
+   "enable": "between(t,15.8333,867.4)",
+   "ranges": [
+    [
+     15.8333,
+     867.4
+    ]
+   ]
+  }
+ ],
+ "transitions": {
+  "cuts": "hard cuts at shortened pauses (0.3 s natural pause kept each side)",
+  "broll": "0.5 s alpha fade in/out",
+  "cards": "animated in/out (baked)",
+  "intro_disclaimer_endcard": "kept exactly as recorded"
+ },
+ "audio": {
+  "source": "original audio, trimmed with the same keepRanges",
+  "music": "none added (recording has its own)",
+  "processing": "none"
+ },
+ "render": {
+  "script": "render_edit_v3.py",
+  "final": "python .\\render_edit_v3.py --source ..\\..\\Queue\\<original>.mov  (output: Oprations\\Processing\\<VideoId>\\<stem>_edited_v1.mp4)",
+  "video": "libx264 preset slow crf 16, yuv420p, 30 fps, original resolution",
+  "audio": "AAC 256k 48 kHz"
+ },
+ "notes": "Claude edit v1 (Shimmer). Pause-trim: silencedetect -38 dB, pauses >=0.9 s shortened leaving 0.3 s natural pause each side. Protected (kept in full): intro 0-8.8 s, welcome card 8.8-11.33 s, bilingual DISCLAIMER 11.33-15.83 s, THANK YOU end card 867.4333-869.4 s, card shuffling/drawing (107.5-163, 576-600, 626-630, 729.8-732.6, 780.5-785.5 s). Retakes: full Hindi transcript reviewed (transcribe.so 104921); no confirmed retakes. One possible stumble around 95-105 s ('singles... crush... singles...') sits inside a long transcript cue and was NOT cut - review if desired. Reading: Kark (Cancer) 2027. v2: effect-free sections measured frame-accurately (reading 15.8333-867.4333 s); keepRanges snapped to the 30 fps frame grid; no Shimmer/overlays outside the reading. v3: confirmed retake removed (source 94.75-99.65 s: 'singles … crush ke liye dekh rahe hain to kya hoga' restarted as 'singles hain to kya hoga, crush hain to …'; the last take is kept). Cards, B-roll and subtitles retimed on an audio-anchored timeline (Whisper medium + pause detection; transcribe.so timestamps drifted up to 25 s). B-roll is narration-synchronized: each clip starts with its phrase and its fade-out completes at or before the sentence end."
+}

@@ -1,0 +1,1691 @@
+{
+ "schemaVersion": 1,
+ "videoId": "fd8bc9bdad744be4b90b29f5220e784a",
+ "sourceFile": "fd8bc9bdad744be4b90b29f5220e784a_video-output-7BB60CEF-8361-4455-AB5B-B689AF1501AB-1.mov",
+ "sourceSha256": "165293e3c1851046c196989bd035b0ba7dc0de12c347a056355236a028fb86c3",
+ "proxySha256": "474ecae301cbe3817a3e2ac6256ad204a32b7c0a961bf67d59764abfd21862b2",
+ "fps": 30,
+ "width": 1920,
+ "height": 1080,
+ "coordinates": "overlay x/y authored on 1920x1080 (top-left origin); scale proportionally for other sizes",
+ "timeline": {
+  "source_duration": 855.066667,
+  "edited_duration": 842.167,
+  "rule": "edit_t = sum(kept durations before range) + (source_t - range.start)"
+ },
+ "keepRanges": [
+  {
+   "start": 0.0,
+   "end": 139.2667,
+   "edit_start": 0.0,
+   "edit_end": 139.267
+  },
+  {
+   "start": 140.8333,
+   "end": 152.6667,
+   "edit_start": 139.267,
+   "edit_end": 151.1
+  },
+  {
+   "start": 153.1333,
+   "end": 273.9333,
+   "edit_start": 151.1,
+   "edit_end": 271.9
+  },
+  {
+   "start": 274.6333,
+   "end": 364.7667,
+   "edit_start": 271.9,
+   "edit_end": 362.033
+  },
+  {
+   "start": 366.2667,
+   "end": 376.4333,
+   "edit_start": 362.033,
+   "edit_end": 372.2
+  },
+  {
+   "start": 376.9333,
+   "end": 436.4,
+   "edit_start": 372.2,
+   "edit_end": 431.667
+  },
+  {
+   "start": 437.5667,
+   "end": 469.2333,
+   "edit_start": 431.667,
+   "edit_end": 463.334
+  },
+  {
+   "start": 469.7667,
+   "end": 536.5333,
+   "edit_start": 463.333,
+   "edit_end": 530.1
+  },
+  {
+   "start": 536.8667,
+   "end": 539.0667,
+   "edit_start": 530.1,
+   "edit_end": 532.3
+  },
+  {
+   "start": 539.7333,
+   "end": 584.4,
+   "edit_start": 532.3,
+   "edit_end": 576.967
+  },
+  {
+   "start": 585.0333,
+   "end": 607.2333,
+   "edit_start": 576.967,
+   "edit_end": 599.167
+  },
+  {
+   "start": 607.5667,
+   "end": 608.5333,
+   "edit_start": 599.167,
+   "edit_end": 600.134
+  },
+  {
+   "start": 609.2,
+   "end": 612.3,
+   "edit_start": 600.133,
+   "edit_end": 603.233
+  },
+  {
+   "start": 612.9,
+   "end": 657.4667,
+   "edit_start": 603.233,
+   "edit_end": 647.8
+  },
+  {
+   "start": 658.9,
+   "end": 661.8,
+   "edit_start": 647.8,
+   "edit_end": 650.7
+  },
+  {
+   "start": 662.3333,
+   "end": 706.0667,
+   "edit_start": 650.7,
+   "edit_end": 694.433
+  },
+  {
+   "start": 706.4,
+   "end": 735.9333,
+   "edit_start": 694.433,
+   "edit_end": 723.966
+  },
+  {
+   "start": 736.3333,
+   "end": 786.8333,
+   "edit_start": 723.967,
+   "edit_end": 774.467
+  },
+  {
+   "start": 787.3667,
+   "end": 855.0667,
+   "edit_start": 774.467,
+   "edit_end": 842.167
+  }
+ ],
+ "effects_free_sections": [
+  {
+   "start": 0,
+   "end": 8.8,
+   "label": "intro video"
+  },
+  {
+   "start": 8.8,
+   "end": 11.3333,
+   "label": "welcome card"
+  },
+  {
+   "start": 11.3333,
+   "end": 15.8333,
+   "label": "bilingual DISCLAIMER card"
+  },
+  {
+   "start": 853.0333,
+   "end": 855.066667,
+   "label": "THANK YOU end card (incl. dissolve)"
+  }
+ ],
+ "protected_sections": [
+  {
+   "start": 0,
+   "end": 15.8333,
+   "label": "intro + welcome + DISCLAIMER (never cut)"
+  },
+  {
+   "start": 853.0333,
+   "end": 855.066667,
+   "label": "THANK YOU end card (never cut)"
+  },
+  {
+   "start": 103.7,
+   "end": 135.4,
+   "label": "card shuffling/drawing - natural pauses kept"
+  },
+  {
+   "start": 232,
+   "end": 238.5,
+   "label": "card drawing pauses"
+  },
+  {
+   "start": 381.5,
+   "end": 386.6,
+   "label": "card drawing pauses"
+  },
+  {
+   "start": 523.5,
+   "end": 526.7,
+   "label": "card drawing pauses"
+  },
+  {
+   "start": 638,
+   "end": 642.7,
+   "label": "card drawing pauses"
+  },
+  {
+   "start": 676.5,
+   "end": 682.3,
+   "label": "card drawing pauses"
+  },
+  {
+   "start": 748.8,
+   "end": 754.3,
+   "label": "card drawing pauses"
+  },
+  {
+   "start": 802,
+   "end": 819,
+   "label": "guidance card draw"
+  }
+ ],
+ "beauty": {
+  "enabled": true,
+  "preset": "Shimmer",
+  "engine": "../../../tools/beauty/beauty_engine_v2.py",
+  "preset_file": "../../../tools/beauty/presets/Shimmer.json",
+  "ranges": [
+   [
+    15.8333,
+    853.0
+   ]
+  ],
+  "overrides": [],
+  "parameters": {
+   "skin_smoothing": {
+    "enabled": true,
+    "strength": 40
+   },
+   "texture_preservation": {
+    "enabled": true,
+    "strength": 65
+   },
+   "face_brightness": {
+    "enabled": true,
+    "strength": 35
+   },
+   "skin_tone": {
+    "enabled": true,
+    "strength": 15
+   },
+   "glow": {
+    "enabled": true,
+    "strength": 65
+   },
+   "lipstick": {
+    "enabled": true,
+    "strength": 40,
+    "color": "#E05A8A",
+    "color_name": "Glossy Rose Pink"
+   },
+   "lip_gloss": {
+    "enabled": true,
+    "strength": 50
+   },
+   "blush": {
+    "enabled": true,
+    "strength": 35,
+    "color": "#F28CA0"
+   },
+   "eyes": {
+    "enabled": true,
+    "strength": 45
+   },
+   "eyebrows": {
+    "enabled": true,
+    "strength": 25
+   },
+   "eyeshadow": {
+    "enabled": true,
+    "strength": 60,
+    "color": "#D9A07A"
+   },
+   "eyeliner": {
+    "enabled": true,
+    "strength": 20,
+    "color": "#2A1818"
+   },
+   "highlights": {
+    "enabled": true,
+    "strength": 45,
+    "color": "#FFF1E6"
+   },
+   "shimmer": {
+    "enabled": true,
+    "strength": 40,
+    "color": "#FFE7C7"
+   },
+   "facial_reshaping": {
+    "enabled": false
+   },
+   "color_grade": {
+    "enabled": true,
+    "strength": 15,
+    "warmth": 50,
+    "pink": 50
+   },
+   "tracking": {
+    "smoothing": 70,
+    "hold_frames": 15,
+    "min_confidence": 0.4,
+    "gpu": false
+   }
+  },
+  "order": "applied first, on the presenter footage only, before any overlay; never on B-roll, cards, intro or end card"
+ },
+ "broll": [
+  {
+   "id": "broll_01",
+   "file": "assets_v3/broll_01_Crush_proposing_with_a_rose.mp4",
+   "library_file": "Workshop\\b-role-videos\\Claude\\Love\\Crush proposing with a rose.mp4",
+   "emotion": "Love",
+   "moment": "new love / proposal",
+   "phrase": "कुछ लोगों के लिए ये न्यू लव हो सकता है … प्रपोज करना चाहते हैं",
+   "audio": "muted",
+   "full_frame": true,
+   "x": 0,
+   "y": 0,
+   "source_start": 201.3,
+   "source_end": 205.4333,
+   "edit_start": 199.267,
+   "edit_end": 203.4,
+   "duration": 4.1333,
+   "fade": 0.5,
+   "sentence_start": 201.26,
+   "sentence_end": 205.46,
+   "timing_rule": "narration-synchronized: starts with the phrase, fade-out completes at or before the sentence end",
+   "transition": "alpha cross-fade in/out 0.5 s over the presenter; her voice continues"
+  },
+  {
+   "id": "broll_02",
+   "file": "assets_v3/broll_02_Working_hard_never_giving_up.mp4",
+   "library_file": "Workshop\\b-role-videos\\Claude\\Determination\\Working hard, never giving up.mp4",
+   "emotion": "Determination",
+   "moment": "job: exhaustion and overtime",
+   "phrase": "बहुत ज़्यादा एक्सास्शन होगा जॉब में, बहुत ओवरटाइम … एक्सास्ट हो जाओगे",
+   "audio": "muted",
+   "full_frame": true,
+   "x": 0,
+   "y": 0,
+   "source_start": 218.3,
+   "source_end": 224.2,
+   "edit_start": 216.267,
+   "edit_end": 222.167,
+   "duration": 5.9,
+   "fade": 0.5,
+   "sentence_start": 217.89,
+   "sentence_end": 224.35,
+   "timing_rule": "narration-synchronized: starts with the phrase, fade-out completes at or before the sentence end",
+   "transition": "alpha cross-fade in/out 0.5 s over the presenter; her voice continues"
+  },
+  {
+   "id": "broll_03",
+   "file": "assets_v3/broll_03_Travel_abroad_airplane_window.mp4",
+   "library_file": "Workshop\\b-role-videos\\Claude\\Happiness\\Travel abroad, airplane window.mp4",
+   "emotion": "Happiness",
+   "moment": "client site / settle abroad",
+   "phrase": "क्लाइंट साइट जाने का मौका मिले और आप अब्राड सेटल हो सके …",
+   "audio": "muted",
+   "full_frame": true,
+   "x": 0,
+   "y": 0,
+   "source_start": 258.9,
+   "source_end": 264.5,
+   "edit_start": 256.867,
+   "edit_end": 262.467,
+   "duration": 5.6,
+   "fade": 0.5,
+   "sentence_start": 258.42,
+   "sentence_end": 264.52,
+   "timing_rule": "narration-synchronized: starts with the phrase, fade-out completes at or before the sentence end",
+   "transition": "alpha cross-fade in/out 0.5 s over the presenter; her voice continues"
+  },
+  {
+   "id": "broll_04",
+   "file": "assets_v3/broll_04_Creative_work_brings_success.mp4",
+   "library_file": "Workshop\\b-role-videos\\Claude\\Happiness\\Creative work brings success.mp4",
+   "emotion": "Happiness",
+   "moment": "business: collaboration, creative",
+   "phrase": "कोई कोलैबोरेशन कर सकते हो या बहुत क्रिएटिव हो सकते हो बिजनेस को लेके",
+   "audio": "muted",
+   "full_frame": true,
+   "x": 0,
+   "y": 0,
+   "source_start": 291.4,
+   "source_end": 296.3667,
+   "edit_start": 288.667,
+   "edit_end": 293.633,
+   "duration": 4.9667,
+   "fade": 0.5,
+   "sentence_start": 291.36,
+   "sentence_end": 296.38,
+   "timing_rule": "narration-synchronized: starts with the phrase, fade-out completes at or before the sentence end",
+   "transition": "alpha cross-fade in/out 0.5 s over the presenter; her voice continues"
+  },
+  {
+   "id": "broll_05",
+   "file": "assets_v3/broll_05_Distracted_student_preparation_not_enough.mp4",
+   "library_file": "Workshop\\b-role-videos\\Claude\\Neutral\\Distracted student, preparation not enough.mp4",
+   "emotion": "Neutral",
+   "moment": "students: preparation not enough",
+   "phrase": "वो preparation आपको success नहीं दिलाएगा … prepare करना होगा exams के लिए",
+   "audio": "muted",
+   "full_frame": true,
+   "x": 0,
+   "y": 0,
+   "source_start": 333.6,
+   "source_end": 338.7,
+   "edit_start": 330.867,
+   "edit_end": 335.967,
+   "duration": 5.1,
+   "fade": 0.5,
+   "sentence_start": 333.55,
+   "sentence_end": 338.76,
+   "timing_rule": "narration-synchronized: starts with the phrase, fade-out completes at or before the sentence end",
+   "transition": "alpha cross-fade in/out 0.5 s over the presenter; her voice continues"
+  },
+  {
+   "id": "broll_06",
+   "file": "assets_v3/broll_06_Reconciliation_with_partner.mp4",
+   "library_file": "Workshop\\b-role-videos\\Claude\\Love\\Reconciliation with partner.mp4",
+   "emotion": "Love",
+   "moment": "singles: someone from the past returns",
+   "phrase": "उनके life में past के कोई इंसान आते हुए दिख रहे हैं, जिनके साथ एक और effort …",
+   "audio": "muted",
+   "full_frame": true,
+   "x": 0,
+   "y": 0,
+   "source_start": 454.9,
+   "source_end": 459.0,
+   "edit_start": 449.0,
+   "edit_end": 453.1,
+   "duration": 4.1,
+   "fade": 0.5,
+   "sentence_start": 454.89,
+   "sentence_end": 459.01,
+   "timing_rule": "narration-synchronized: starts with the phrase, fade-out completes at or before the sentence end",
+   "transition": "alpha cross-fade in/out 0.5 s over the presenter; her voice continues"
+  },
+  {
+   "id": "broll_07",
+   "file": "assets_v3/broll_07_Married_couple_arguing_at_home.mp4",
+   "library_file": "Workshop\\b-role-videos\\Claude\\Anger\\Married couple arguing at home.mp4",
+   "emotion": "Anger",
+   "moment": "married: arguments, juggling",
+   "phrase": "बहुत आरगुमेंट्स वगैरह दिख रहे हैं और कंफ्यूज … जगलिंग करते दिख रहे हो",
+   "audio": "muted",
+   "full_frame": true,
+   "x": 0,
+   "y": 0,
+   "source_start": 540.5667,
+   "source_end": 544.9,
+   "edit_start": 533.133,
+   "edit_end": 537.467,
+   "duration": 4.3333,
+   "fade": 0.5,
+   "sentence_start": 540.53,
+   "sentence_end": 544.93,
+   "timing_rule": "narration-synchronized: starts with the phrase, fade-out completes at or before the sentence end",
+   "transition": "alpha cross-fade in/out 0.5 s over the presenter; her voice continues"
+  },
+  {
+   "id": "broll_08",
+   "file": "assets_v3/broll_08_Meditation_third-eye_glow.mp4",
+   "library_file": "Workshop\\b-role-videos\\Claude\\Neutral-calm\\Meditation, third-eye glow.mp4",
+   "emotion": "Neutral-calm",
+   "moment": "guidance: inner strength",
+   "phrase": "स्ट्रेंथ में आने की जरूरत है … अंदर की शक्ति, इनर स्ट्रेंथ वो यहाँ पे जरूरी होगा",
+   "audio": "muted",
+   "full_frame": true,
+   "x": 0,
+   "y": 0,
+   "source_start": 819.0,
+   "source_end": 825.0,
+   "edit_start": 806.1,
+   "edit_end": 812.1,
+   "duration": 6.0,
+   "fade": 0.5,
+   "sentence_start": 818.92,
+   "sentence_end": 825.04,
+   "timing_rule": "narration-synchronized: starts with the phrase, fade-out completes at or before the sentence end",
+   "transition": "alpha cross-fade in/out 0.5 s over the presenter; her voice continues"
+  }
+ ],
+ "graphics": [
+  {
+   "id": "ge_ov",
+   "type": "info_card",
+   "file": "assets_v3/card_ge_ov.webm",
+   "x": 1214,
+   "y": 610,
+   "width": 696,
+   "height": 400,
+   "source_start": 141.6,
+   "source_end": 151.6,
+   "edit_start": 140.033,
+   "edit_end": 150.033,
+   "duration": 10.0,
+   "animation": "slide-in ease-out-back 0.5s, gold shimmer sweep on title, lines rise one by one, fade out 0.4s (baked into the webm)",
+   "text": {
+    "title": "OVERALL ENERGY 2027",
+    "lines": [
+     "Creative energy",
+     "Express what's in your heart",
+     "New love • A proposal"
+    ]
+   }
+  },
+  {
+   "id": "ge_car",
+   "type": "info_card",
+   "file": "assets_v3/card_ge_car.webm",
+   "x": 1046,
+   "y": 610,
+   "width": 864,
+   "height": 400,
+   "source_start": 211.0,
+   "source_end": 221.0,
+   "edit_start": 208.967,
+   "edit_end": 218.967,
+   "duration": 10.0,
+   "animation": "slide-in ease-out-back 0.5s, gold shimmer sweep on title, lines rise one by one, fade out 0.4s (baked into the webm)",
+   "text": {
+    "title": "CAREER",
+    "lines": [
+     "Job seekers: delays & overtime till August",
+     "Better opportunities after August",
+     "In a job: client site / abroad • Visa sorted"
+    ]
+   }
+  },
+  {
+   "id": "ge_bus",
+   "type": "info_card",
+   "file": "assets_v3/card_ge_bus.webm",
+   "x": 1288,
+   "y": 610,
+   "width": 622,
+   "height": 400,
+   "source_start": 287.7,
+   "source_end": 296.7,
+   "edit_start": 284.967,
+   "edit_end": 293.967,
+   "duration": 9.0,
+   "animation": "slide-in ease-out-back 0.5s, gold shimmer sweep on title, lines rise one by one, fade out 0.4s (baked into the webm)",
+   "text": {
+    "title": "BUSINESS",
+    "lines": [
+     "Creative ideas",
+     "New association / additions",
+     "Business expansion"
+    ]
+   }
+  },
+  {
+   "id": "ge_stu",
+   "type": "info_card",
+   "file": "assets_v3/card_ge_stu.webm",
+   "x": 1288,
+   "y": 610,
+   "width": 622,
+   "height": 400,
+   "source_start": 313.0,
+   "source_end": 322.0,
+   "edit_start": 310.267,
+   "edit_end": 319.267,
+   "duration": 9.0,
+   "animation": "slide-in ease-out-back 0.5s, gold shimmer sweep on title, lines rise one by one, fade out 0.4s (baked into the webm)",
+   "text": {
+    "title": "STUDENTS",
+    "lines": [
+     "Preparation not enough yet",
+     "Increase your pace",
+     "Avoid distractions"
+    ]
+   }
+  },
+  {
+   "id": "ge_hl",
+   "type": "info_card",
+   "file": "assets_v3/card_ge_hl.webm",
+   "x": 1021,
+   "y": 610,
+   "width": 889,
+   "height": 400,
+   "source_start": 344.5,
+   "source_end": 354.5,
+   "edit_start": 341.767,
+   "edit_end": 351.767,
+   "duration": 10.0,
+   "animation": "slide-in ease-out-back 0.5s, gold shimmer sweep on title, lines rise one by one, fade out 0.4s (baked into the webm)",
+   "text": {
+    "title": "HEALTH",
+    "lines": [
+     "Existing issues may increase – see a doctor",
+     "Knee / leg pain",
+     "Stomach • Liver • Digestion"
+    ]
+   }
+  },
+  {
+   "id": "ge_ob",
+   "type": "info_card",
+   "file": "assets_v3/card_ge_ob.webm",
+   "x": 1330,
+   "y": 610,
+   "width": 580,
+   "height": 400,
+   "source_start": 386.4,
+   "source_end": 395.4,
+   "edit_start": 381.667,
+   "edit_end": 390.667,
+   "duration": 9.0,
+   "animation": "slide-in ease-out-back 0.5s, gold shimmer sweep on title, lines rise one by one, fade out 0.4s (baked into the webm)",
+   "text": {
+    "title": "OBSTACLES",
+    "lines": [
+     "Effort without results",
+     "Efforts not returned",
+     "Disappointment"
+    ]
+   }
+  },
+  {
+   "id": "ge_sg",
+   "type": "info_card",
+   "file": "assets_v3/card_ge_sg.webm",
+   "x": 1222,
+   "y": 672,
+   "width": 688,
+   "height": 338,
+   "source_start": 433.2,
+   "source_end": 442.2,
+   "edit_start": 428.467,
+   "edit_end": 436.3,
+   "duration": 9.0,
+   "animation": "slide-in ease-out-back 0.5s, gold shimmer sweep on title, lines rise one by one, fade out 0.4s (baked into the webm)",
+   "text": {
+    "title": "LOVE • SINGLES",
+    "lines": [
+     "Someone from the past returns",
+     "One more try"
+    ]
+   }
+  },
+  {
+   "id": "ge_cr",
+   "type": "info_card",
+   "file": "assets_v3/card_ge_cr.webm",
+   "x": 1186,
+   "y": 672,
+   "width": 724,
+   "height": 338,
+   "source_start": 479.7,
+   "source_end": 488.7,
+   "edit_start": 473.267,
+   "edit_end": 482.267,
+   "duration": 9.0,
+   "animation": "slide-in ease-out-back 0.5s, gold shimmer sweep on title, lines rise one by one, fade out 0.4s (baked into the webm)",
+   "text": {
+    "title": "LOVE • CRUSH",
+    "lines": [
+     "They may propose",
+     "Short-lived • Stay focused on you"
+    ]
+   }
+  },
+  {
+   "id": "ge_ct",
+   "type": "info_card",
+   "file": "assets_v3/card_ge_ct.webm",
+   "x": 1273,
+   "y": 610,
+   "width": 637,
+   "height": 400,
+   "source_start": 504.7,
+   "source_end": 513.7,
+   "edit_start": 498.267,
+   "edit_end": 507.267,
+   "duration": 9.0,
+   "animation": "slide-in ease-out-back 0.5s, gold shimmer sweep on title, lines rise one by one, fade out 0.4s (baked into the webm)",
+   "text": {
+    "title": "LOVE • IN CONTACT",
+    "lines": [
+     "You try hard to keep balance",
+     "Partner may trigger you",
+     "Your efforts are more"
+    ]
+   }
+  },
+  {
+   "id": "ge_mr",
+   "type": "info_card",
+   "file": "assets_v3/card_ge_mr.webm",
+   "x": 1217,
+   "y": 610,
+   "width": 693,
+   "height": 400,
+   "source_start": 537.3,
+   "source_end": 547.3,
+   "edit_start": 530.533,
+   "edit_end": 539.867,
+   "duration": 10.0,
+   "animation": "slide-in ease-out-back 0.5s, gold shimmer sweep on title, lines rise one by one, fade out 0.4s (baked into the webm)",
+   "text": {
+    "title": "LOVE • MARRIED",
+    "lines": [
+     "Arguments • Work-life juggling",
+     "Blame game • Victim mindset",
+     "Third-party interference"
+    ]
+   }
+  },
+  {
+   "id": "ge_nc",
+   "type": "info_card",
+   "file": "assets_v3/card_ge_nc.webm",
+   "x": 1250,
+   "y": 610,
+   "width": 660,
+   "height": 400,
+   "source_start": 609.5,
+   "source_end": 619.5,
+   "edit_start": 600.433,
+   "edit_end": 609.833,
+   "duration": 10.0,
+   "animation": "slide-in ease-out-back 0.5s, gold shimmer sweep on title, lines rise one by one, fade out 0.4s (baked into the webm)",
+   "text": {
+    "title": "NO CONTACT",
+    "lines": [
+     "Ego & protective energy",
+     "Controlling • Karmic triggers",
+     "Frustration taken out on you"
+    ]
+   }
+  },
+  {
+   "id": "ge_oc",
+   "type": "info_card",
+   "file": "assets_v3/card_ge_oc.webm",
+   "x": 1152,
+   "y": 610,
+   "width": 758,
+   "height": 400,
+   "source_start": 685.1,
+   "source_end": 695.1,
+   "edit_start": 673.467,
+   "edit_end": 683.467,
+   "duration": 10.0,
+   "animation": "slide-in ease-out-back 0.5s, gold shimmer sweep on title, lines rise one by one, fade out 0.4s (baked into the webm)",
+   "text": {
+    "title": "NO CONTACT • OUTCOME",
+    "lines": [
+     "Slowly coming towards you",
+     "Wants to win you back",
+     "Contact from their side"
+    ]
+   }
+  },
+  {
+   "id": "ge_gd",
+   "type": "info_card",
+   "file": "assets_v3/card_ge_gd.webm",
+   "x": 1161,
+   "y": 610,
+   "width": 749,
+   "height": 400,
+   "source_start": 818.5,
+   "source_end": 828.5,
+   "edit_start": 805.6,
+   "edit_end": 815.6,
+   "duration": 10.0,
+   "animation": "slide-in ease-out-back 0.5s, gold shimmer sweep on title, lines rise one by one, fade out 0.4s (baked into the webm)",
+   "text": {
+    "title": "GUIDANCE 2027",
+    "lines": [
+     "Strength • Inner power",
+     "New beginning • New start",
+     "Leading you to your higher version"
+    ]
+   }
+  },
+  {
+   "id": "p_gem",
+   "type": "sun_sign_panel",
+   "file": "assets_v3/p_gem.webm",
+   "x": 1420,
+   "y": 200,
+   "width": 460,
+   "height": 560,
+   "source_start": 106.6,
+   "source_end": 115.1,
+   "edit_start": 106.6,
+   "edit_end": 115.1,
+   "duration": 8.5,
+   "animation": "baked into the webm (alpha)"
+  },
+  {
+   "id": "subs2",
+   "type": "subscribe_button",
+   "file": "assets_v3/subs2.webm",
+   "x": 30,
+   "y": 900,
+   "width": 420,
+   "height": 140,
+   "source_start": 834.4,
+   "source_end": 843.9,
+   "edit_start": 821.5,
+   "edit_end": 831.0,
+   "duration": 9.5,
+   "animation": "baked into the webm (alpha)"
+  }
+ ],
+ "static_layers": [
+  {
+   "id": "branding",
+   "file": "assets_v3/static_nologo.png",
+   "content": "Instagram @shree_miracle pill top-left, (c) TAROT WITH SHREE 111 bottom-right",
+   "enable": "between(t,15.8333,853.0)",
+   "ranges": [
+    [
+     15.8333,
+     853.0
+    ]
+   ]
+  },
+  {
+   "id": "logo",
+   "file": "assets_v3/logo_only.png",
+   "content": "Shree lotus logo top-right ~72% opacity",
+   "enable": "between(t,15.8333,853.0)",
+   "ranges": [
+    [
+     15.8333,
+     853.0
+    ]
+   ]
+  }
+ ],
+ "transitions": {
+  "cuts": "hard cuts at shortened pauses (0.3 s natural pause kept each side)",
+  "broll": "0.5 s alpha fade in/out",
+  "cards": "animated in/out (baked)",
+  "intro_disclaimer_endcard": "kept exactly as recorded"
+ },
+ "audio": {
+  "source": "original audio, trimmed with the same keepRanges",
+  "music": "none added (recording has its own)",
+  "processing": "none"
+ },
+ "render": {
+  "script": "render_edit.py",
+  "final": "python .\\render_edit.py --source ..\\..\\Queue\\<original>.mov  (output: Oprations\\Processing\\<VideoId>\\<stem>_edited_v1.mp4)",
+  "video": "libx264 preset slow crf 16, yuv420p, 30 fps, original resolution",
+  "audio": "AAC 256k 48 kHz"
+ },
+ "notes": "Claude edit v1 (Shimmer). Pause-trim: silencedetect -38 dB, pauses >=0.9 s shortened leaving 0.3 s natural pause each side. Protected (kept in full): intro 0-8.8 s, welcome card 8.8-11.33 s, bilingual DISCLAIMER 11.33-15.83 s, THANK YOU end card 853.0333-855.066667 s, and the card shuffling/drawing pauses (103.7-135.4, 232-238.5, 381.5-386.6, 523.5-526.7, 638-642.7, 676.5-682.3, 748.8-754.3, 802-819 s). Retakes: full Hindi transcript reviewed (transcribe.so 104907); no restarted sentences or duplicate takes found, so no content cuts. Reading: Mithun (Gemini) 2027. v2: effect-free sections measured frame-accurately (reading 15.8333-853.0333 s); keepRanges snapped to the 30 fps frame grid; no Shimmer/overlays outside the reading. v3: cards, B-roll and subtitles retimed on an audio-anchored timeline (Whisper medium + pause detection; the transcribe.so timestamps drifted up to 25 s). B-roll is narration-synchronized: each clip starts with its phrase and its fade-out completes at or before the sentence end.",
+ "pro": {
+  "preset": "TAROT WITH SHREE 111 - Pro talking-head preset",
+  "preset_version": 1,
+  "analysis": {
+   "phrases": 308,
+   "pauses_used": 360,
+   "method": "phrases split at silences >= 0.25 s; score = loudness z-score (80th pct of 50 ms frames vs. rolling median) + emphasis words/numbers"
+  },
+  "camera": {
+   "enabled": true,
+   "anchor": {
+    "x": 927.1,
+    "y": 340.8,
+    "chin_y": 520.4,
+    "forehead_y": 242.6,
+    "samples": 21
+   },
+   "scales": {
+    "A": 1.0,
+    "B": 1.1,
+    "C": 1.18
+   },
+   "range": [
+    15.8333,
+    853.0
+   ],
+   "shots": [
+    {
+     "start": 15.8333,
+     "end": 53.2333,
+     "camera": "A",
+     "zoom_from": 1.0,
+     "zoom_to": 1.0,
+     "ease": "none",
+     "effect": "wide",
+     "reason": "introduction - wide",
+     "speech": "नमस्ते स्त्रीकाल सलाम एंड हेलो टू माय ब्यूटीफुल पीपल आउट देर नव वर्ष की हार्दिक शुभकामनाएं"
+    },
+    {
+     "start": 53.2333,
+     "end": 75.2,
+     "camera": "B",
+     "zoom_from": 1.1,
+     "zoom_to": 1.1,
+     "ease": "none",
+     "effect": "instant zoom cut",
+     "reason": "importance score 0.70",
+     "speech": "हम ये देखेंगे विद गाइडेंस एंड रेमेडीज़ कैसे दिखना है आपको अपनी राशि को अपने नाम के अकॉर्डि"
+    },
+    {
+     "start": 75.2,
+     "end": 91.8,
+     "camera": "C",
+     "zoom_from": 1.18,
+     "zoom_to": 1.18,
+     "ease": "none",
+     "effect": "instant zoom cut",
+     "reason": "importance score 1.15",
+     "speech": "हैं और देखें कि क्या कुछ अनफोल्ड होगा 2027 में सो नाउ बिटवीसिंग टाइम लेट्स गेट इनटू द रीडि"
+    },
+    {
+     "start": 91.8,
+     "end": 162.6667,
+     "camera": "A",
+     "zoom_from": 1.0,
+     "zoom_to": 1.0,
+     "ease": "none",
+     "effect": "wide",
+     "reason": "card drawing - hands visible, kept wide",
+     "speech": " क्या अनफोल्ड होगा आपके लिए 2027 में आपके बिजनेस करियर फाइनेंस रिलेशनशिप हेल्थ कैसे रहेंगी"
+    },
+    {
+     "start": 162.6667,
+     "end": 180.2333,
+     "camera": "B",
+     "zoom_from": 1.1,
+     "zoom_to": 1.1,
+     "ease": "none",
+     "effect": "instant zoom cut",
+     "reason": "importance score 0.58",
+     "speech": "के लिए कोई फीलिंग्स हो सकती है या फिर कोई पर्सन आपको अगर हर्ट कर रहा तो उसको भी सह लेना चु"
+    },
+    {
+     "start": 180.2333,
+     "end": 187.1333,
+     "camera": "C",
+     "zoom_from": 1.18,
+     "zoom_to": 1.18,
+     "ease": "none",
+     "effect": "instant zoom cut",
+     "reason": "importance score 0.93",
+     "speech": "मुझे मेन जो एनर्जी आपकी दिख रही है 2027 के लिए वो ऐसा है कि किसी के लिए मन में कुछ है"
+    },
+    {
+     "start": 187.1333,
+     "end": 193.8,
+     "camera": "B",
+     "zoom_from": 1.1,
+     "zoom_to": 1.1,
+     "ease": "none",
+     "effect": "instant zoom cut",
+     "reason": "importance score 0.77",
+     "speech": "कोई फीलिंग्स उनको आप बोलना चाहते हो बोल नहीं पा रहे हो ना चाहिए पर मुझे ऐसा दिख रहा है क्य"
+    },
+    {
+     "start": 193.8,
+     "end": 201.1667,
+     "camera": "A",
+     "zoom_from": 1.0,
+     "zoom_to": 1.0,
+     "ease": "none",
+     "effect": "wide",
+     "reason": "importance score -0.03",
+     "speech": "मन की बात को एक्सप्रेस करोगे ऐसा दिख रहा है मुझे सो रिलेशनशिप दिख रहा है मुझे जहाँ पे आप ख"
+    },
+    {
+     "start": 201.1667,
+     "end": 208.0667,
+     "camera": "C",
+     "zoom_from": 1.18,
+     "zoom_to": 1.18,
+     "ease": "none",
+     "effect": "instant zoom cut",
+     "reason": "importance score 1.00",
+     "speech": "लोगों के लिए ये न्यू लव हो सकता है जहाँ पे आप प्रपोजल देना चाहते हैं प्रपोज करना चाहते मुझ"
+    },
+    {
+     "start": 208.0667,
+     "end": 214.1,
+     "camera": "A",
+     "zoom_from": 1.0,
+     "zoom_to": 1.0,
+     "ease": "none",
+     "effect": "wide",
+     "reason": "importance score -0.63",
+     "speech": "मुझे ऐसा दिख रहा है ठीक है सो जॉब अगर आप सर्च कर रहे हैं तो जॉब"
+    },
+    {
+     "start": 214.1,
+     "end": 224.5,
+     "camera": "C",
+     "zoom_from": 1.18,
+     "zoom_to": 1.18,
+     "ease": "none",
+     "effect": "instant zoom cut",
+     "reason": "importance score 0.98",
+     "speech": "मिलने में थोड़ी सी दिक्कत हो सकती है और अगर मिल भी गई जॉब बाय चांस तो बहुत ज़्यादा एक्सास्"
+    },
+    {
+     "start": 224.5,
+     "end": 274.6333,
+     "camera": "A",
+     "zoom_from": 1.0,
+     "zoom_to": 1.0,
+     "ease": "none",
+     "effect": "wide",
+     "reason": "card drawing - hands visible, kept wide",
+     "speech": "ठीक है सो अगर कहीं जॉब भी गई आपको इस टाइम पे तो  इतना फ्रूटफुल नहीं होगा आपके लिए मुझे ऐसा"
+    },
+    {
+     "start": 274.6333,
+     "end": 282.0,
+     "camera": "B",
+     "zoom_from": 1.1,
+     "zoom_to": 1.1,
+     "ease": "none",
+     "effect": "instant zoom cut",
+     "reason": "importance score 0.42",
+     "speech": " है एक फुलफिलमेंट वाली एनर्जी रहेगी जहाँ पे आपको लगेगा वाह क्या जॉब मिला ऐसी ना चाहिए या फ"
+    },
+    {
+     "start": 282.0,
+     "end": 291.1667,
+     "camera": "A",
+     "zoom_from": 1.0,
+     "zoom_to": 1.0,
+     "ease": "none",
+     "effect": "wide",
+     "reason": "importance score -0.91",
+     "speech": "वाली एनर्जी है    ओके ओके बिजनेसमैन अगर आप हैं"
+    },
+    {
+     "start": 291.1667,
+     "end": 353.0667,
+     "camera": "B",
+     "zoom_from": 1.1,
+     "zoom_to": 1.1,
+     "ease": "none",
+     "effect": "instant zoom cut",
+     "reason": "importance score 0.75",
+     "speech": "तो इस टाइम कोई कोलैबोरेशन वगैरह कर सकते हो आप या फिर बहुत क्रिएटिव हो सकते हो बिजनेस को ले"
+    },
+    {
+     "start": 353.0667,
+     "end": 360.1667,
+     "camera": "C",
+     "zoom_from": 1.18,
+     "zoom_to": 1.18,
+     "ease": "none",
+     "effect": "instant zoom cut",
+     "reason": "importance score 1.14",
+     "speech": "तो ज़रूर consult करें doctor से, मुझे यहाँ पे knee pain दिख रहा है, मतलब पैर से related को"
+    },
+    {
+     "start": 360.1667,
+     "end": 366.2667,
+     "camera": "A",
+     "zoom_from": 1.0,
+     "zoom_to": 1.0,
+     "ease": "none",
+     "effect": "wide",
+     "reason": "importance score 0.10",
+     "speech": "पेट से related कोई problem हो सकती है, stomach से related ऐसा दिख रहा है, liver"
+    },
+    {
+     "start": 366.2667,
+     "end": 374.4667,
+     "camera": "B",
+     "zoom_from": 1.1,
+     "zoom_to": 1.1,
+     "ease": "none",
+     "effect": "instant zoom cut",
+     "reason": "camera change hides the jump cut",
+     "speech": "के कुछ issues दिख रहे हैं मुझे यहाँ पे कुछ लोगों के लिए, so अगर है problem, digestion में "
+    },
+    {
+     "start": 374.4667,
+     "end": 403.1333,
+     "camera": "A",
+     "zoom_from": 1.0,
+     "zoom_to": 1.0,
+     "ease": "none",
+     "effect": "wide",
+     "reason": "card drawing - hands visible, kept wide",
+     "speech": "ज़रूर consult करें doctors के, तो ज़रूर तो ज़रूर consult करें doctors से, ठीक है? Obstacle"
+    },
+    {
+     "start": 403.1333,
+     "end": 411.6333,
+     "camera": "C",
+     "zoom_from": 1.18,
+     "zoom_to": 1.18,
+     "ease": "none",
+     "effect": "instant zoom cut",
+     "reason": "importance score 1.23",
+     "speech": "result हैं, वो आपको इतने satisfied नहीं करेंगे इस time पे, मुझे ऐसा दिख रहा है, relationsh"
+    },
+    {
+     "start": 411.6333,
+     "end": 419.6667,
+     "camera": "A",
+     "zoom_from": 1.0,
+     "zoom_to": 1.0,
+     "ease": "none",
+     "effect": "wide",
+     "reason": "importance score 0.11",
+     "speech": "हूँ, या you know लगाओगे आप, और आपको लगेगा कि जो effort आपकी है, आपको सामने से वो effort नह"
+    },
+    {
+     "start": 419.6667,
+     "end": 428.0333,
+     "camera": "B",
+     "zoom_from": 1.1,
+     "zoom_to": 1.1,
+     "ease": "none",
+     "effect": "instant zoom cut",
+     "reason": "importance score 0.54",
+     "speech": "मुझे ऐसा दिख रहा है, so आपको ऐसा लगे आप कोई भी इंसान आपकी life में ऐसे नहीं है, जो कि आपके"
+    },
+    {
+     "start": 428.0333,
+     "end": 444.7333,
+     "camera": "A",
+     "zoom_from": 1.0,
+     "zoom_to": 1.05,
+     "ease": "inOutSine",
+     "effect": "smooth push-in 100->105%",
+     "reason": "importance score -0.40",
+     "speech": "और energy को justice करते हैं, आपको ऐसा feel होगा इस time, ठीक है? so singles अगर आप हैं, "
+    },
+    {
+     "start": 444.7333,
+     "end": 459.4,
+     "camera": "B",
+     "zoom_from": 1.1,
+     "zoom_to": 1.1,
+     "ease": "none",
+     "effect": "instant zoom cut",
+     "reason": "importance score 0.71",
+     "speech": "कि एक और try करके देखते हैं क्या होता है, मुझे ऐसा दिख रहा है, so singles के life में जो ल"
+    },
+    {
+     "start": 459.4,
+     "end": 473.6333,
+     "camera": "C",
+     "zoom_from": 1.18,
+     "zoom_to": 1.18,
+     "ease": "none",
+     "effect": "instant zoom cut",
+     "reason": "importance score 1.37",
+     "speech": "मुझे कुछ लोगों के लिए ऐसी भी energy feel हो रही है, जहाँ पे आपने बहुत सारे relationship बन"
+    },
+    {
+     "start": 473.6333,
+     "end": 499.7667,
+     "camera": "B",
+     "zoom_from": 1.1,
+     "zoom_to": 1.1,
+     "ease": "none",
+     "effect": "instant zoom cut",
+     "reason": "importance score 0.89",
+     "speech": "हैं, वैसी energy आपकी हो गई थी, but फिर से आप अपने आप को एक दूसरा मौका देना चाहते हैं, मुझ"
+    },
+    {
+     "start": 499.7667,
+     "end": 545.2667,
+     "camera": "A",
+     "zoom_from": 1.0,
+     "zoom_to": 1.05,
+     "ease": "inOutSine",
+     "effect": "smooth push-in 100->105%",
+     "reason": "importance score 1.32",
+     "speech": "क्यों ही मैंने इस इंसान के साथ कोई कनेक्शन बनाया है ऐसी ना जी ठीक है कांटैक्ट में अगर आप ह"
+    },
+    {
+     "start": 545.2667,
+     "end": 552.5,
+     "camera": "B",
+     "zoom_from": 1.1,
+     "zoom_to": 1.1,
+     "ease": "none",
+     "effect": "instant zoom cut",
+     "reason": "importance score 0.49",
+     "speech": "सकता है कि जॉब आप करते हैं और पर्सनल और प्रोफेशनल लाइफ में बैलेंस नहीं क्रिएट कर पा रहे हो"
+    },
+    {
+     "start": 552.5,
+     "end": 561.3,
+     "camera": "A",
+     "zoom_from": 1.0,
+     "zoom_to": 1.05,
+     "ease": "inOutSine",
+     "effect": "smooth push-in 100->105%",
+     "reason": "importance score 0.15",
+     "speech": "फिर आप कहीं ना कहीं विक्टिम माइंडसेट में आ रहे हो मुझे ऐसा दिख रहा है जहाँ पे आपको लग रहा "
+    },
+    {
+     "start": 561.3,
+     "end": 567.6333,
+     "camera": "C",
+     "zoom_from": 1.18,
+     "zoom_to": 1.18,
+     "ease": "none",
+     "effect": "instant zoom cut",
+     "reason": "importance score 0.90",
+     "speech": "कहीं ना कहीं विक्टिम माइंडसेट में आ रहे हो और आरगुमेंट वगैरह बढ़ते दिख रहे हैं मुझे आपके प"
+    },
+    {
+     "start": 567.6333,
+     "end": 575.0333,
+     "camera": "A",
+     "zoom_from": 1.0,
+     "zoom_to": 1.0,
+     "ease": "none",
+     "effect": "wide",
+     "reason": "importance score -0.11",
+     "speech": "यू नो कुछ ब्लेम गेम खेले या फिर जस्टिस नहीं करे आपके साथ लेके थोड़ा सा उलझ सकते हैं मुझे ऐ"
+    },
+    {
+     "start": 575.0333,
+     "end": 589.6333,
+     "camera": "B",
+     "zoom_from": 1.1,
+     "zoom_to": 1.1,
+     "ease": "none",
+     "effect": "instant zoom cut",
+     "reason": "importance score 0.86",
+     "speech": "है आपके ना जी जस्टिस के ना जी रहेगी जहाँ पे आपको लगेगा कि मैं जो डिजर्व करती हूँ मुझे चाहि"
+    },
+    {
+     "start": 589.6333,
+     "end": 595.8,
+     "camera": "A",
+     "zoom_from": 1.0,
+     "zoom_to": 1.0,
+     "ease": "none",
+     "effect": "wide",
+     "reason": "importance score 0.21",
+     "speech": "जहाँ बहुत कंट्रोलिंग इश्यूज़ हैं ये मत करो वो मत करो इससे बात मत करो वहाँ मत जाओ यहाँ मत ब"
+    },
+    {
+     "start": 595.8,
+     "end": 602.2333,
+     "camera": "C",
+     "zoom_from": 1.18,
+     "zoom_to": 1.18,
+     "ease": "none",
+     "effect": "instant zoom cut",
+     "reason": "importance score 1.18",
+     "speech": "जिसको लेके भी आप बहुत एक्साइज़ होंगे किसी और का बहुत बीच में घुसना या फिर बहुत ज़्यादा इन्"
+    },
+    {
+     "start": 602.2333,
+     "end": 609.2,
+     "camera": "A",
+     "zoom_from": 1.0,
+     "zoom_to": 1.0,
+     "ease": "none",
+     "effect": "wide",
+     "reason": "importance score -0.87",
+     "speech": "रहना जिससे कि आप परेशान हो सकते हैं इस टाइम ऐसा दिख रहा है नो"
+    },
+    {
+     "start": 609.2,
+     "end": 616.0,
+     "camera": "B",
+     "zoom_from": 1.1,
+     "zoom_to": 1.1,
+     "ease": "none",
+     "effect": "instant zoom cut",
+     "reason": "chapter start",
+     "speech": "कांटैक्ट में अगर आप हैं तो आपके पार्टनर यहाँ पे एक इगो वाली एनर्जी दिख रही है इगो में भी र"
+    },
+    {
+     "start": 616.0,
+     "end": 658.9,
+     "camera": "A",
+     "zoom_from": 1.0,
+     "zoom_to": 1.05,
+     "ease": "inOutSine",
+     "effect": "smooth push-in 100->105%",
+     "reason": "importance score 0.22",
+     "speech": "इंसान प्रोटेक्ट करने की कोशिश भी करेंगे कंट्रोलिंग भी रहेंगे बहुत कंट्रोल करना चाहेंगे आपक"
+    },
+    {
+     "start": 658.9,
+     "end": 675.7,
+     "camera": "C",
+     "zoom_from": 1.18,
+     "zoom_to": 1.18,
+     "ease": "none",
+     "effect": "instant zoom cut",
+     "reason": "importance score 1.95",
+     "speech": "होंगे कंट्रोलिंग भी होंगे डोमिनेंस भी होंगे लाइक आपको बहुत कंट्रोल करने की कोशिश करेंगे इन"
+    },
+    {
+     "start": 675.7,
+     "end": 705.2333,
+     "camera": "A",
+     "zoom_from": 1.0,
+     "zoom_to": 1.0,
+     "ease": "none",
+     "effect": "wide",
+     "reason": "card drawing - hands visible, kept wide",
+     "speech": "एनर्जी ठीक है यस इनकी लाइफ में बहुत कार्मिक लोग हैं जिसका फ्रस्टेशन उनके अंदर है और वो फ्र"
+    },
+    {
+     "start": 705.2333,
+     "end": 711.4333,
+     "camera": "B",
+     "zoom_from": 1.1,
+     "zoom_to": 1.1,
+     "ease": "none",
+     "effect": "instant zoom cut",
+     "reason": "importance score 0.69",
+     "speech": " बट ऐसा दिख रहा है जैसे कि अभी सरेंडर किया इस रिश्ते को इस पर्सन ने"
+    },
+    {
+     "start": 711.4333,
+     "end": 718.6333,
+     "camera": "C",
+     "zoom_from": 1.18,
+     "zoom_to": 1.18,
+     "ease": "none",
+     "effect": "instant zoom cut",
+     "reason": "importance score 1.52",
+     "speech": "इनको लगता है कि जैसा यूनिवर्स चाहेंगे वैसा होगा इनको बहुत एफोर्ट लेने की ज़रूरत नहीं है और"
+    },
+    {
+     "start": 718.6333,
+     "end": 733.1667,
+     "camera": "A",
+     "zoom_from": 1.0,
+     "zoom_to": 1.05,
+     "ease": "inOutSine",
+     "effect": "smooth push-in 100->105%",
+     "reason": "importance score -0.23",
+     "speech": "तो ये इंसान एफोर्ट लेंगे मुझे ऐसा दिख रहा है तो अभी तो ये इंसान सरेंडर वाले मोड में हैं आप"
+    },
+    {
+     "start": 733.1667,
+     "end": 739.4333,
+     "camera": "B",
+     "zoom_from": 1.1,
+     "zoom_to": 1.1,
+     "ease": "none",
+     "effect": "instant zoom cut",
+     "reason": "importance score 0.51",
+     "speech": "बट इनको ऐसा लग रहा है कि आपने इनको ब्लॉक करके अपने लिए अलग-अलग लोगों को आप सेलेक्ट कर रहे "
+    },
+    {
+     "start": 739.4333,
+     "end": 770.0,
+     "camera": "A",
+     "zoom_from": 1.0,
+     "zoom_to": 1.0,
+     "ease": "none",
+     "effect": "wide",
+     "reason": "card drawing - hands visible, kept wide",
+     "speech": "जो कि आप के साथ अच्छे अच्छे टर्म्स में हैं मैं भी फ्रेंड्स बना रहे हो आप लोगों को या फिर ब"
+    },
+    {
+     "start": 770.0,
+     "end": 776.9,
+     "camera": "B",
+     "zoom_from": 1.1,
+     "zoom_to": 1.1,
+     "ease": "none",
+     "effect": "instant zoom cut",
+     "reason": "importance score 0.45",
+     "speech": "ऐसा लग रहा है ना कि आपके भी ऐसे ही हैं लाइक आप भी बहुत कुछ बोलते हो करते नहीं हूँ सो आप लो"
+    },
+    {
+     "start": 776.9,
+     "end": 783.6333,
+     "camera": "A",
+     "zoom_from": 1.0,
+     "zoom_to": 1.0,
+     "ease": "none",
+     "effect": "wide",
+     "reason": "importance score 0.09",
+     "speech": "और एक्शन मैच नहीं करते हैं इनको ऐसा लग रहा है ये इंसान आपकी तरफ बढ़ते हुए दिख रहे हैं बढ़े"
+    },
+    {
+     "start": 783.6333,
+     "end": 792.8333,
+     "camera": "C",
+     "zoom_from": 1.18,
+     "zoom_to": 1.18,
+     "ease": "none",
+     "effect": "instant zoom cut",
+     "reason": "importance score 1.96",
+     "speech": "सो एक न्यू बिगनिंग एक न्यू स्टार्ट जरूर दिख रहा है मुझे बहुत लोगों के लिए मुझे ऐसा दिख रहा"
+    },
+    {
+     "start": 792.8333,
+     "end": 825.4,
+     "camera": "A",
+     "zoom_from": 1.0,
+     "zoom_to": 1.0,
+     "ease": "none",
+     "effect": "wide",
+     "reason": "card drawing - hands visible, kept wide",
+     "speech": "आप दोनों की या फिर फिफ्टीन सिक्सटीन तक में आप दोनों की बातचीत होनी चाहिए मुझे ऐसा दिख रहा "
+    },
+    {
+     "start": 825.4,
+     "end": 831.7,
+     "camera": "C",
+     "zoom_from": 1.18,
+     "zoom_to": 1.18,
+     "ease": "none",
+     "effect": "instant zoom cut",
+     "reason": "importance score 1.50",
+     "speech": "एक न्यू बिगनिंग के एनर्जी है सो एक न्यू बिगनिंग होता दिख रहा है मुझे एक न्यू स्टार्ट होता "
+    },
+    {
+     "start": 831.7,
+     "end": 853.0,
+     "camera": "B",
+     "zoom_from": 1.1,
+     "zoom_to": 1.1,
+     "ease": "none",
+     "effect": "instant zoom cut",
+     "reason": "importance score 0.87",
+     "speech": "खराब हो रही हैं वो आपके हाईएस गुड के लिए है ऐसी एनर्जी है सो जो भी हो रहा है बिगड़ रहा है "
+    }
+   ],
+   "share": {
+    "A": 0.564,
+    "B": 0.289,
+    "C": 0.147
+   },
+   "how": "eye-anchored digital crop: output = scale z about the eye point (sub-pixel warp), applied to the reading only, under all overlays"
+  },
+  "keyword_text": {
+   "enabled": true,
+   "items": [
+    {
+     "id": "kw_01",
+     "type": "keyword_text",
+     "pre": "",
+     "word": "2027",
+     "spoken": "है 2027 में आप",
+     "source_start": 37.8,
+     "source_end": 40.4,
+     "x": 120,
+     "y": 820,
+     "width": 207,
+     "height": 134,
+     "file": "assets_pro/kw_01.png"
+    },
+    {
+     "id": "kw_02",
+     "type": "keyword_text",
+     "pre": "After",
+     "word": "AUGUST",
+     "spoken": "आफ्टर अगस्त अगर आपको",
+     "source_start": 238.4,
+     "source_end": 241.0,
+     "x": 120,
+     "y": 820,
+     "width": 313,
+     "height": 178,
+     "file": "assets_pro/kw_02.png"
+    },
+    {
+     "id": "kw_03",
+     "type": "keyword_text",
+     "pre": "Till",
+     "word": "JANUARY",
+     "spoken": "कि जनवरी तक में",
+     "source_start": 789.2667,
+     "source_end": 791.8667,
+     "x": 120,
+     "y": 820,
+     "width": 351,
+     "height": 178,
+     "file": "assets_pro/kw_03.png"
+    }
+   ],
+   "style": {
+    "font": "Poppins-SemiBold.ttf",
+    "size": 64,
+    "primary": "#FFFFFF",
+    "highlight": "#F2C14E",
+    "secondary": "#D9D9D9",
+    "shadow": true,
+    "plate": "#14081E",
+    "plate_opacity": 0.55
+   },
+   "animation": {
+    "fade_in_s": 0.35,
+    "slide_px": 40,
+    "fade_out_s": 0.35
+   }
+  },
+  "chapters": {
+   "enabled": true,
+   "items": [
+    {
+     "title": "OVERALL ENERGY 2027",
+     "source_start": 141.6,
+     "edit_start": 140.033,
+     "shown_as": "info card title (chapter intro skipped - the card already announces it)"
+    },
+    {
+     "title": "CAREER",
+     "source_start": 211.0,
+     "edit_start": 208.967,
+     "shown_as": "info card title (chapter intro skipped - the card already announces it)"
+    },
+    {
+     "title": "BUSINESS",
+     "source_start": 287.7,
+     "edit_start": 284.967,
+     "shown_as": "info card title (chapter intro skipped - the card already announces it)"
+    },
+    {
+     "title": "STUDENTS",
+     "source_start": 313.0,
+     "edit_start": 310.267,
+     "shown_as": "info card title (chapter intro skipped - the card already announces it)"
+    },
+    {
+     "title": "HEALTH",
+     "source_start": 344.5,
+     "edit_start": 341.767,
+     "shown_as": "info card title (chapter intro skipped - the card already announces it)"
+    },
+    {
+     "title": "OBSTACLES",
+     "source_start": 386.4,
+     "edit_start": 381.667,
+     "shown_as": "info card title (chapter intro skipped - the card already announces it)"
+    },
+    {
+     "title": "LOVE • SINGLES",
+     "source_start": 433.2,
+     "edit_start": 428.467,
+     "shown_as": "info card title (chapter intro skipped - the card already announces it)"
+    },
+    {
+     "title": "LOVE • CRUSH",
+     "source_start": 479.7,
+     "edit_start": 473.267,
+     "shown_as": "info card title (chapter intro skipped - the card already announces it)"
+    },
+    {
+     "title": "LOVE • IN CONTACT",
+     "source_start": 504.7,
+     "edit_start": 498.267,
+     "shown_as": "info card title (chapter intro skipped - the card already announces it)"
+    },
+    {
+     "title": "LOVE • MARRIED",
+     "source_start": 537.3,
+     "edit_start": 530.533,
+     "shown_as": "info card title (chapter intro skipped - the card already announces it)"
+    },
+    {
+     "title": "NO CONTACT",
+     "source_start": 609.5,
+     "edit_start": 600.433,
+     "shown_as": "info card title (chapter intro skipped - the card already announces it)"
+    },
+    {
+     "title": "NO CONTACT • OUTCOME",
+     "source_start": 685.1,
+     "edit_start": 673.467,
+     "shown_as": "info card title (chapter intro skipped - the card already announces it)"
+    },
+    {
+     "title": "GUIDANCE 2027",
+     "source_start": 818.5,
+     "edit_start": 805.6,
+     "shown_as": "info card title (chapter intro skipped - the card already announces it)"
+    }
+   ],
+   "style": {
+    "font": "Poppins-SemiBold.ttf",
+    "size": 44,
+    "primary": "#FFFFFF",
+    "highlight": "#F2C14E"
+   }
+  },
+  "transitions": {
+   "enabled": true,
+   "camera_switch": "hard cut",
+   "dissolves": [
+    {
+     "edit_t": 139.267,
+     "out_source": 139.2667,
+     "in_source": 140.8333,
+     "duration": 0.4,
+     "why": "major topic change (next chapter starts within 8 s)"
+    },
+    {
+     "edit_t": 530.1,
+     "out_source": 536.5333,
+     "in_source": 536.8667,
+     "duration": 0.333,
+     "why": "major topic change (next chapter starts within 8 s)"
+    },
+    {
+     "edit_t": 599.167,
+     "out_source": 607.2333,
+     "in_source": 607.5667,
+     "duration": 0.333,
+     "why": "major topic change (next chapter starts within 8 s)"
+    }
+   ],
+   "audio_micro_crossfade_ms": 6
+  },
+  "grade": {
+   "enabled": true,
+   "params": {
+    "enabled": true,
+    "white_balance": {
+     "auto": true,
+     "strength": 0.5,
+     "max_shift": 0.03,
+     "reference": "neutral grey pixels only (skin never used)"
+    },
+    "exposure": {
+     "auto": true,
+     "target_mean": 0.47,
+     "max_gamma_change": 0.06,
+     "deadband": 0.06
+    },
+    "contrast": 1.04,
+    "saturation": 1.03,
+    "highlight_rolloff": true,
+    "sharpen": {
+     "amount": 0.25
+    },
+    "never_on": [
+     "effect-free sections",
+     "cards",
+     "B-roll"
+    ]
+   },
+   "range": [
+    15.8333,
+    853.0
+   ]
+  },
+  "audio": {
+   "enabled": true,
+   "params": {
+    "enabled": true,
+    "highpass_hz": 75,
+    "noise_reduction_db": 8,
+    "eq": [
+     {
+      "f": 220,
+      "width": 1.0,
+      "gain": -1.5
+     },
+     {
+      "f": 3500,
+      "width": 1.2,
+      "gain": 2.0
+     },
+     {
+      "f": 9000,
+      "width": 1.5,
+      "gain": 0.8
+     }
+    ],
+    "compressor": {
+     "threshold_db": -21,
+     "ratio": 2.5,
+     "attack_ms": 12,
+     "release_ms": 180,
+     "makeup_db": 2
+    },
+    "loudness": {
+     "I": -15,
+     "TP": -1.5,
+     "LRA": 9
+    },
+    "limiter": 0.84,
+    "music": {
+     "enabled": false,
+     "comment": "the recordings already contain their own intro music; licensed bed music can be added later at -26 dB with ducking"
+    }
+   }
+  }
+ }
+}
