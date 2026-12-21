@@ -20,7 +20,6 @@ reference. These rules reproduce the approved Gemini and Cancer boundaries exact
 """
 
 import json
-import subprocess
 from dataclasses import dataclass
 from fractions import Fraction
 from functools import cache
@@ -32,6 +31,7 @@ from shree_contracts import Sections
 from shree_contracts.analysis import FrameSection, SectionKind
 
 from shree_media.ffmpeg import run_bytes
+from shree_media.probe import count_frames
 
 W, H = 64, 36
 OPENING_S = 30.0  # the template opening is 15.8 s; look this far
@@ -65,16 +65,6 @@ def thumbnails(path: str | Path, *, first_s: float | None = None, last_s: float 
         cmd += ["-t", str(first_s)]
     cmd += ["-vf", f"scale={W}:{H}:flags=area,format=gray", "-fps_mode", "passthrough", "-f", "rawvideo", "-"]
     return np.frombuffer(run_bytes(cmd), np.uint8).reshape(-1, H, W).astype(np.float32)
-
-
-def count_frames(path: str | Path) -> int:
-    """Exact number of video frames (packets), without decoding."""
-    out = subprocess.run(  # noqa: S603 - argument list
-        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-count_packets",  # noqa: S607
-         "-show_entries", "stream=nb_read_packets", "-of", "csv=p=0", str(path)],
-        capture_output=True, text=True, check=True,
-    ).stdout  # fmt: skip
-    return int(out.strip().split(",")[0])
 
 
 def _dist(frames: np.ndarray, ref: np.ndarray) -> np.ndarray:

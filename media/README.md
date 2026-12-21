@@ -15,6 +15,7 @@ no cloud SDKs, so every step runs the same on a laptop, in CI and inside a Cloud
 | `align` | transcript text (transcribe.so) on Whisper times: coarse map, monotonic weighted chain of anchors, pause-aware spreading -> `words.json` |
 | `sections` | frame-exact intro / welcome / DISCLAIMER / reading / THANK YOU boundaries from 64x36 thumbnails -> `sections.json` |
 | `graphics` | info cards, sun-sign panel, subscribe button (VP9-alpha WebM), keyword text (PNG), branding/logo layers, from contract inputs |
+| `beauty` | Shimmer engine (unchanged port of tools/beauty) + chunked, resumable runner; presets and face model from shree-library; needs the `beauty` extra |
 | `plan` | plan builder + director: keep ranges, narration-synced B-roll, card/panel/button placement, virtual cameras, keyword text, subtitles -> `plan.json`, effects-plan (v3 + `pro`), EDL, SRT |
 | `ffmpeg` | `run_tool` with readable errors, and `cut`: frame- and sample-exact trimming |
 
@@ -63,6 +64,23 @@ On the Gemini reading, against the approved v3 subtitles (cue starts):
 | aligned | 0.09 s | 0.90 s | 4.1 s |
 
 `media/tests/test_align_golden.py` repeats this check when `SHREE_GOLDEN_DIR` holds the transcripts.
+
+## Beauty (Shimmer)
+
+`shree_media.beauty`: the laptop's `tools/beauty/beauty_engine_v2.py` (face tracking, colour grade,
+face effects) ported **unchanged** - on the Gemini reading it gives byte-identical frames (0 difference
+on 390 frames checked) - plus a runner for the cloud:
+
+- `load_preset("Shimmer", preset_dir, overrides)`: presets (with `extends`) from `shree-library`.
+- `Job(src, work_dir, cfg, model_path, ..., only=frame_ranges)`: Shimmer only inside `only`
+  (the reading); effect-free sections pass through untouched.
+- `run(job)` / `run_chunk(job, chunk)`: 60 s frame-exact chunks; each finished chunk is renamed into
+  place with a sidecar (preset hash, range, source), so a stopped job redoes only missing chunks and
+  chunks can run as parallel Cloud Run tasks. Frames are picked by frame number from the last keyframe
+  before the chunk (keyframe positions from the packet list), never by timestamp spacing.
+- `concat(chunks, out, expected_frames=...)`: joins without re-encoding, checks the frame count.
+
+Measured on the Gemini proxy (2 CPUs): ~9 frames/s, 330 MB peak; a 60 s chunk takes ~3.5 min.
 
 ## Section boundaries
 
