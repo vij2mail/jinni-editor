@@ -1853,6 +1853,7 @@ requires-dist = [
     { name = "mediapipe", marker = "extra == 'beauty'", specifier = ">=0.10.20" },
     { name = "numpy", specifier = ">=2.1" },
     { name = "opencv-python-headless", marker = "extra == 'beauty'", specifier = ">=4.10" },
+    { name = "pillow", specifier = ">=11" },
     { name = "shree-contracts", editable = "contracts" },
 ]
 provides-extras = ["whisper", "beauty"]

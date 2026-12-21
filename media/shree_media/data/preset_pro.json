@@ -1,0 +1,204 @@
+{
+  "name": "TAROT WITH SHREE 111 - Pro talking-head preset",
+  "version": 1,
+  "notes": "Every module has 'enabled'. Turn one off and the renderer behaves exactly as before for that feature. All timing decisions come from speech analysis (pauses, loudness, words) - never from fixed intervals.",
+  "camera": {
+    "enabled": true,
+    "anchor": "eyes",
+    "comment": "Virtual cameras = digital crops anchored on the eye point, so the eyes stay at the same screen position in every shot.",
+    "scales_1080p": {
+      "A": 1.0,
+      "B": 1.1,
+      "C": 1.18
+    },
+    "scales_4k": {
+      "A": 1.0,
+      "B": 1.15,
+      "C": 1.25
+    },
+    "max_upscale_1080p_note": "A 1080p source cannot give a clean 125% crop (it would be a 1536x864 upscale). C is capped at 118% for 1080p; 4K sources get the full 115/125%.",
+    "target_share": {
+      "A": 0.55,
+      "B": 0.3,
+      "C": 0.15
+    }
+  },
+  "switching": {
+    "enabled": true,
+    "cut_only_in_pauses_min_s": 0.25,
+    "min_shot_s": 6.0,
+    "max_shot_s": 28.0,
+    "change_camera_on_jump_cuts": true,
+    "chapter_start_camera": "B",
+    "hold_wide_during": [
+      "card drawing",
+      "card shuffling",
+      "protected"
+    ],
+    "emphasis_words": [
+      "ज़रूरी",
+      "जरूरी",
+      "ध्यान",
+      "ज़रूर",
+      "जरूर",
+      "डेफिनेटली",
+      "बिल्कुल",
+      "सावधान",
+      "वार्निंग",
+      "इंपॉर्टेंट",
+      "important",
+      "warning",
+      "definitely",
+      "never",
+      "always",
+      "कभी",
+      "बहुत",
+      "गाइडेंस",
+      "रिजल्ट",
+      "सक्सेस",
+      "समझिए",
+      "याद रखिए"
+    ],
+    "loudness_weight": 1.0,
+    "lexical_weight": 0.6,
+    "intro_wide_s": 25
+  },
+  "zoom": {
+    "enabled": true,
+    "instant_zoom_cut": true,
+    "push_in": {
+      "enabled": true,
+      "from": 1.0,
+      "to": 1.05,
+      "min_shot_s": 8.0,
+      "max_share_of_A": 0.35,
+      "ease": "inOutSine"
+    },
+    "never_zoom_during": [
+      "B-roll",
+      "effect-free sections"
+    ]
+  },
+  "keyword_text": {
+    "enabled": true,
+    "kinds": [
+      "year",
+      "month",
+      "number_with_unit"
+    ],
+    "max_per_minute": 1.2,
+    "min_gap_s": 20,
+    "duration_s": 2.6,
+    "skip_when_card_or_broll_visible": true,
+    "position": {
+      "x": 120,
+      "y": 820
+    },
+    "style": {
+      "font": "Poppins-SemiBold.ttf",
+      "size": 64,
+      "primary": "#FFFFFF",
+      "highlight": "#F2C14E",
+      "secondary": "#D9D9D9",
+      "shadow": true,
+      "plate": "#14081E",
+      "plate_opacity": 0.55
+    },
+    "animation": {
+      "fade_in_s": 0.35,
+      "slide_px": 40,
+      "fade_out_s": 0.35
+    }
+  },
+  "chapters": {
+    "enabled": true,
+    "source": "info cards (topic changes) or detected topic words",
+    "skip_if_card_title_shown": true,
+    "duration_s": 2.4,
+    "position": {
+      "x": 120,
+      "y": 150
+    },
+    "style": {
+      "font": "Poppins-SemiBold.ttf",
+      "size": 44,
+      "primary": "#FFFFFF",
+      "highlight": "#F2C14E"
+    }
+  },
+  "transitions": {
+    "enabled": true,
+    "camera_switch": "hard cut",
+    "chapter_cut": {
+      "type": "dissolve",
+      "duration_s": 0.4,
+      "comment": "timing-neutral: the outgoing shot's handle dissolves over the first 0.5 s of the next shot"
+    },
+    "audio_micro_crossfade_ms": 6
+  },
+  "grade": {
+    "enabled": true,
+    "white_balance": {
+      "auto": true,
+      "strength": 0.5,
+      "max_shift": 0.03,
+      "reference": "neutral grey pixels only (skin never used)"
+    },
+    "exposure": {
+      "auto": true,
+      "target_mean": 0.47,
+      "max_gamma_change": 0.06,
+      "deadband": 0.06
+    },
+    "contrast": 1.04,
+    "saturation": 1.03,
+    "highlight_rolloff": true,
+    "sharpen": {
+      "amount": 0.25
+    },
+    "never_on": [
+      "effect-free sections",
+      "cards",
+      "B-roll"
+    ]
+  },
+  "audio": {
+    "enabled": true,
+    "highpass_hz": 75,
+    "noise_reduction_db": 8,
+    "eq": [
+      {
+        "f": 220,
+        "width": 1.0,
+        "gain": -1.5
+      },
+      {
+        "f": 3500,
+        "width": 1.2,
+        "gain": 2.0
+      },
+      {
+        "f": 9000,
+        "width": 1.5,
+        "gain": 0.8
+      }
+    ],
+    "compressor": {
+      "threshold_db": -21,
+      "ratio": 2.5,
+      "attack_ms": 12,
+      "release_ms": 180,
+      "makeup_db": 2
+    },
+    "loudness": {
+      "I": -15,
+      "TP": -1.5,
+      "LRA": 9
+    },
+    "limiter": 0.8,
+    "music": {
+      "enabled": false,
+      "comment": "the recordings already contain their own intro music; licensed bed music can be added later at -26 dB with ducking"
+    }
+  }
+}

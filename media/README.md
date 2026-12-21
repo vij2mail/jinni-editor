@@ -13,7 +13,10 @@ no cloud SDKs, so every step runs the same on a laptop, in CI and inside a Cloud
 | `asr` | `AsrProvider` interface + `TranscribeSo` client: reuses an earlier transcript of the same recording, per-video spend cap, raw words -> `asr.json` contract |
 | `whisper` | faster-whisper medium, unprompted, chunked at pauses and resumable (per-chunk cache), words in long silences dropped -> `whisper.json`; needs the `whisper` extra |
 | `align` | transcript text (transcribe.so) on Whisper times: coarse map, monotonic weighted chain of anchors, pause-aware spreading -> `words.json` |
+| `sections` | frame-exact intro / welcome / DISCLAIMER / reading / THANK YOU boundaries from 64x36 thumbnails -> `sections.json` |
+| `graphics` | info cards, sun-sign panel, subscribe button (VP9-alpha WebM), keyword text (PNG), branding/logo layers, from contract inputs |
 | `beauty` | Shimmer engine (unchanged port of tools/beauty) + chunked, resumable runner; presets and face model from shree-library; needs the `beauty` extra |
+| `plan` | plan builder + director: keep ranges, narration-synced B-roll, card/panel/button placement, virtual cameras, keyword text, subtitles -> `plan.json`, effects-plan (v3 + `pro`), EDL, SRT |
 | `ffmpeg` | `run_tool` with readable errors, and `cut`: frame- and sample-exact trimming |
 
 Timing rule (from the approved edits): video is clocked by frame index (`setpts=N/(fps*TB)`) and
@@ -78,3 +81,59 @@ on 390 frames checked) - plus a runner for the cloud:
 - `concat(chunks, out, expected_frames=...)`: joins without re-encoding, checks the frame count.
 
 Measured on the Gemini proxy (2 CPUs): ~9 frames/s, 330 MB peak; a 60 s chunk takes ~3.5 min.
+
+## Section boundaries
+
+`detect_sections(path, video_id=..., source_sha256=..., fps=...)` -> `Sections`. Every Jinni recording
+opens with the same template and ends with a transition into the THANK YOU card; these parts are
+effect-free and never cut. Thumbnails of the welcome and DISCLAIMER cards (`data/section_signatures.json`,
+numbers only) find the opening; each video's own last frame is the THANK YOU reference, because that
+card has changed between template versions. Exact on the golden videos:
+
+| video | welcome | DISCLAIMER | reading | THANK YOU |
+| --- | --- | --- | --- | --- |
+| Gemini | 264 | 340 | 475 (15.833 s) | 25591 (853.033 s) |
+| Cancer | 264 | 340 | 475 | 26023 (867.433 s) |
+
+A recording without the template raises `SectionError` instead of being edited wrongly. Takes 5-10 s.
+`test_sections.py::test_golden_boundaries` re-checks this when `SHREE_PROXIES_DIR` points at
+`<videoId>/proxy.mp4` folders.
+
+## Graphics
+
+`render_graphic(graphic, out, emblem=...)` writes one effects-plan graphic as a VP9 WebM with alpha;
+`render_keyword(item, style, out)` writes a keyword PNG; `branding_layer(...)` / `logo_layer(...)` give
+the full-frame static layers. Fonts (Playfair Display, Cinzel, Poppins; SIL OFL) are packaged in
+`data/fonts`, so every render uses the same glyphs.
+
+The laptop kept only the keyword-text code (`tools/pro/textfx.py`, ported as is); the cards, panel and
+button were rebuilt from the approved Gemini v3 assets, with layout, fonts and timing measured on them:
+
+| check against the approved assets | result |
+| --- | --- |
+| card widths (from the longest line / title) | Gemini 12/13 and Cancer 10/10 within 1 px; heights exact |
+| CAREER card, mean pixel difference (0-255) | 3.5 entering, about 10.5 fully shown (anti-aliasing at text edges) |
+| card timing | fade 0.3 s; slide +120 px ease-out-back (overshoot -12 px at 0.3 s); lines at 0.70 / 1.17 / 1.57 s; title shimmer 0.85-1.15 s; exit 0.43 s |
+| subscribe pulse | 1 +/- 6 %, period 1.2 s (fit error 0.28 px) |
+| keyword PNG sizes | heights exact, widths within 7 px (the laptop had another Poppins build) |
+
+## Plan builder (M1-09)
+
+`build(Inputs(...))` -> `Edit(plan, effects, edl, srt, skipped)`. Inputs are the analysis contracts
+(sections, pauses, words), `decisions.json` (what the LLM nodes decide: retakes, card-drawing spans,
+card text, B-roll moments, sign panel, subscribe moment) and the presets. Every timing rule is code:
+
+| rule | from the approved edits |
+| --- | --- |
+| pause trim | silencedetect -38 dB; pauses >= 0.9 s shortened, 0.3 s kept each side; nothing cut in intro/welcome/DISCLAIMER/THANK YOU or card drawing; retakes removed (last take kept); snapped to frames |
+| B-roll | starts at the phrase; ends at the pause where the sentence the model marked ends (or that word boundary), never past it, never across a cut, never longer than the clip; skipped under 2 s or with no clear end; 0.5 s fades |
+| cards / panel / button | cards 10 s (9 s for 2 lines) unless the node gives a length, bottom-right at (1910 - w, 1010 - h); sun-sign panel 8.5 s at (1420, 200); subscribe 9.5 s at (30, 900) |
+| beauty, branding, logo | reading start to one frame before the THANK YOU card |
+| director (`plan/director.py`) | laptop `tools/pro/director.py` copied unchanged: shots from phrases between 0.25 s pauses, cameras A/B/C by loudness + emphasis words, first 25 s and card drawing wide, a jump cut forces a camera change, push-ins, keyword text for spoken months/years (never over a card or B-roll), chapters, dissolves, grade and voice chain from `data/preset_pro.json` |
+| subtitles | one line, <= 9 words and <= 48 characters, on the edit timeline |
+
+Checked on Gemini (`test_plan_golden.py`, needs `SHREE_GOLDEN_DIR`): 19/19 keep ranges within one
+frame of the approved plan; 8/8 B-roll clips start exactly and end within 4 frames of the
+hand-rounded approved ends; camera share A 0.566 / B 0.290 / C 0.144 (approved 0.564 / 0.289 / 0.147);
+the same three keyword texts. On identical inputs the port gives a byte-identical `pro` block and EDL
+to the laptop script.

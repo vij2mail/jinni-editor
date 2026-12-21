@@ -1,0 +1,244 @@
+{
+  "$defs": {
+    "BrollDecision": {
+      "additionalProperties": false,
+      "description": "A B-roll moment: starts with the phrase; the builder ends it where the sentence ends.\n\n``sentence_end`` is the model's reading of where the narration it illustrates stops (end of\nthe sentence's last word); the builder moves it to the pause that follows, or skips the clip\nwhen there is no clear boundary there.",
+      "properties": {
+        "clip": {
+          "description": "library path of the chosen clip",
+          "title": "Clip",
+          "type": "string"
+        },
+        "clip_duration": {
+          "exclusiveMinimum": 0,
+          "title": "Clip Duration",
+          "type": "number"
+        },
+        "emotion": {
+          "title": "Emotion",
+          "type": "string"
+        },
+        "moment": {
+          "title": "Moment",
+          "type": "string"
+        },
+        "phrase": {
+          "default": "",
+          "title": "Phrase",
+          "type": "string"
+        },
+        "phrase_start": {
+          "minimum": 0,
+          "title": "Phrase Start",
+          "type": "number"
+        },
+        "sentence_end": {
+          "minimum": 0,
+          "title": "Sentence End",
+          "type": "number"
+        }
+      },
+      "required": [
+        "phrase_start",
+        "sentence_end",
+        "emotion",
+        "moment",
+        "clip",
+        "clip_duration"
+      ],
+      "title": "BrollDecision",
+      "type": "object"
+    },
+    "CardDecision": {
+      "additionalProperties": false,
+      "description": "An info card: shown from the start of the phrase that opens the topic.",
+      "properties": {
+        "duration": {
+          "anyOf": [
+            {
+              "maximum": 12,
+              "minimum": 6,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "seconds on screen while she talks about it; default 10 s (3 lines) / 9 s",
+          "title": "Duration"
+        },
+        "lines": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 3,
+          "minItems": 1,
+          "title": "Lines",
+          "type": "array"
+        },
+        "start": {
+          "minimum": 0,
+          "title": "Start",
+          "type": "number"
+        },
+        "title": {
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "start",
+        "title",
+        "lines"
+      ],
+      "title": "CardDecision",
+      "type": "object"
+    },
+    "PanelDecision": {
+      "additionalProperties": false,
+      "properties": {
+        "sign": {
+          "title": "Sign",
+          "type": "string"
+        },
+        "start": {
+          "minimum": 0,
+          "title": "Start",
+          "type": "number"
+        },
+        "subtitle": {
+          "default": "",
+          "title": "Subtitle",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "start",
+        "title",
+        "sign"
+      ],
+      "title": "PanelDecision",
+      "type": "object"
+    },
+    "TimeSpan": {
+      "additionalProperties": false,
+      "properties": {
+        "end": {
+          "minimum": 0,
+          "title": "End",
+          "type": "number"
+        },
+        "reason": {
+          "default": "",
+          "title": "Reason",
+          "type": "string"
+        },
+        "start": {
+          "minimum": 0,
+          "title": "Start",
+          "type": "number"
+        }
+      },
+      "required": [
+        "start",
+        "end"
+      ],
+      "title": "TimeSpan",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "broll": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/BrollDecision"
+      },
+      "title": "Broll",
+      "type": "array"
+    },
+    "card_drawing": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/TimeSpan"
+      },
+      "title": "Card Drawing",
+      "type": "array"
+    },
+    "cards": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/CardDecision"
+      },
+      "title": "Cards",
+      "type": "array"
+    },
+    "reading": {
+      "default": "",
+      "description": "e.g. 'Mithun (Gemini) 2027', for the notes",
+      "title": "Reading",
+      "type": "string"
+    },
+    "retakes": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/TimeSpan"
+      },
+      "title": "Retakes",
+      "type": "array"
+    },
+    "schemaVersion": {
+      "default": 1,
+      "maximum": 1,
+      "minimum": 1,
+      "title": "Schemaversion",
+      "type": "integer"
+    },
+    "sign_panel": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PanelDecision"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "sourceSha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Sourcesha256",
+      "type": "string"
+    },
+    "subscribe_at": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Subscribe At"
+    },
+    "videoId": {
+      "pattern": "^[0-9a-f]{32}$",
+      "title": "Videoid",
+      "type": "string"
+    }
+  },
+  "required": [
+    "videoId",
+    "sourceSha256"
+  ],
+  "title": "EditDecisions",
+  "type": "object"
+}
