@@ -5,18 +5,32 @@ Change a model, then run ``uv run python -m shree_contracts.export`` so the JSON
 in ``contracts/schemas`` match (a pre-commit hook and CI both check this).
 """
 
+from shree_contracts.analysis import Pauses, Sections, Sentences, Words
+from shree_contracts.edl import Edl, EdlRow, read_edl_csv, write_edl_csv
+from shree_contracts.effects_plan import EffectsPlan
 from shree_contracts.firestore import RunDoc, VideoDoc
 from shree_contracts.jobs import JobArgs, JobEvent, JobName, JobStatus, Phase
+from shree_contracts.manifest import Manifest
 from shree_contracts.plan import KeepRange, Plan
 
 __all__ = [
+    "Edl",
+    "EdlRow",
+    "EffectsPlan",
     "JobArgs",
     "JobEvent",
     "JobName",
     "JobStatus",
     "KeepRange",
+    "Manifest",
+    "Pauses",
     "Phase",
     "Plan",
     "RunDoc",
+    "Sections",
+    "Sentences",
     "VideoDoc",
+    "Words",
+    "read_edl_csv",
+    "write_edl_csv",
 ]

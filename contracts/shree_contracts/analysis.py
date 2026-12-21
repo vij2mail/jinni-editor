@@ -1,0 +1,153 @@
+"""Analysis files written by analyze-job under gs://<work>/<video>/2-analysis/.
+
+These are new (the laptop kept them in memory); they carry the audio-anchored timeline
+that replaced the drifting transcribe.so timestamps:
+
+* ``pauses.json``    silencedetect pauses (-35 dB, >= 0.18 s)
+* ``words.json``     every word on the audio-anchored timeline
+* ``sentences.json`` sentences built from the words (B-roll and cards time against these)
+* ``sections.json``  frame-exact intro / welcome / disclaimer / reading / end-card bounds
+
+All times are seconds on the ORIGINAL recording.
+"""
+
+from enum import StrEnum
+from itertools import pairwise
+from typing import Annotated, Self
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from shree_contracts.plan import Sha256, VideoId
+
+Seconds = Annotated[float, Field(ge=0)]
+
+
+class _Model(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class _Header(_Model):
+    schemaVersion: int = Field(default=1, ge=1, le=1)  # noqa: N815
+    videoId: VideoId  # noqa: N815
+    sourceSha256: Sha256  # noqa: N815
+
+
+class _Span(_Model):
+    start: Seconds
+    end: Seconds
+
+    @model_validator(mode="after")
+    def _ordered(self) -> Self:
+        if self.end <= self.start:
+            raise ValueError(f"end ({self.end}) must be after start ({self.start})")
+        return self
+
+
+def _check_sorted(spans: list[_Span], what: str, allow_touch: bool = True) -> None:
+    for a, b in pairwise(spans):
+        if b.start < a.end if allow_touch else b.start <= a.end:
+            raise ValueError(f"{what} overlap or are out of order at {a.end} / {b.start}")
+
+
+# --------------------------------------------------------------------------- pauses
+
+
+class Pause(_Span):
+    pass
+
+
+class Pauses(_Header):
+    noise_db: float = -35.0
+    min_duration: float = Field(default=0.18, gt=0)
+    pauses: list[Pause]
+
+    @model_validator(mode="after")
+    def _sorted(self) -> Self:
+        _check_sorted(list(self.pauses), "pauses", allow_touch=False)
+        return self
+
+
+# --------------------------------------------------------------------------- words
+
+
+class WordSource(StrEnum):
+    WHISPER = "whisper"  # time taken from an unprompted Whisper word that matched
+    ANCHOR = "anchor"  # forced anchor (e.g. a pause edge)
+    REDISTRIBUTED = "redistributed"  # transcript word placed between matches, pause-aware
+
+
+class Word(_Span):
+    text: str = Field(min_length=1)
+    source: WordSource
+    confidence: float | None = Field(default=None, ge=0, le=1)
+
+
+class Words(_Header):
+    asr: str = Field(description="where the text came from, e.g. 'transcribe.so:104907'")
+    aligner: str = Field(description="how times were set, e.g. 'whisper-medium unprompted + DP'")
+    language: str = "hi"
+    words: list[Word] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _monotonic(self) -> Self:
+        _check_sorted(list(self.words), "words")
+        return self
+
+
+# --------------------------------------------------------------------------- sentences
+
+
+class Sentence(_Span):
+    text: str = Field(min_length=1)
+    first_word: int = Field(ge=0)
+    last_word: int = Field(ge=0)
+
+
+class Sentences(_Header):
+    sentences: list[Sentence]
+
+    @model_validator(mode="after")
+    def _sorted(self) -> Self:
+        _check_sorted(list(self.sentences), "sentences")
+        return self
+
+
+# --------------------------------------------------------------------------- sections
+
+
+class SectionKind(StrEnum):
+    INTRO = "intro"
+    WELCOME = "welcome"
+    DISCLAIMER = "disclaimer"
+    READING = "reading"
+    END_CARD = "end_card"
+
+
+class FrameSection(_Model):
+    kind: SectionKind
+    start_frame: int = Field(ge=0)
+    end_frame: int = Field(gt=0, description="exclusive")
+
+
+class Sections(_Header):
+    fps: float = Field(gt=0)
+    total_frames: int = Field(gt=0)
+    sections: list[FrameSection]
+
+    @model_validator(mode="after")
+    def _cover_in_order(self) -> Self:
+        kinds = [s.kind for s in self.sections]
+        if kinds != list(SectionKind):
+            raise ValueError(f"sections must be {[k.value for k in SectionKind]} in order, got {kinds}")
+        pos = 0
+        for s in self.sections:
+            if s.start_frame != pos or s.end_frame <= s.start_frame:
+                raise ValueError(f"section {s.kind} must start at frame {pos} and be non-empty")
+            pos = s.end_frame
+        if pos != self.total_frames:
+            raise ValueError(f"sections end at frame {pos}, recording has {self.total_frames}")
+        return self
+
+    def seconds(self, kind: SectionKind) -> tuple[float, float]:
+        s = next(x for x in self.sections if x.kind == kind)
+        return s.start_frame / self.fps, s.end_frame / self.fps

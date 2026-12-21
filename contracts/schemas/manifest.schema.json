@@ -1,0 +1,214 @@
+{
+  "$defs": {
+    "StreamInfo": {
+      "additionalProperties": false,
+      "description": "ffprobe summary of one media file (the original or its proxy).",
+      "properties": {
+        "audio": {
+          "title": "Audio",
+          "type": "boolean"
+        },
+        "audioDuration": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Audioduration"
+        },
+        "audioIndex": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Audioindex"
+        },
+        "dolbyVision": {
+          "default": false,
+          "title": "Dolbyvision",
+          "type": "boolean"
+        },
+        "duration": {
+          "minimum": 0,
+          "title": "Duration",
+          "type": "number"
+        },
+        "height": {
+          "exclusiveMinimum": 0,
+          "title": "Height",
+          "type": "integer"
+        },
+        "pixelFormat": {
+          "title": "Pixelformat",
+          "type": "string"
+        },
+        "primaries": {
+          "title": "Primaries",
+          "type": "string"
+        },
+        "range": {
+          "title": "Range",
+          "type": "string"
+        },
+        "rotation": {
+          "default": 0,
+          "title": "Rotation",
+          "type": "integer"
+        },
+        "space": {
+          "title": "Space",
+          "type": "string"
+        },
+        "transfer": {
+          "title": "Transfer",
+          "type": "string"
+        },
+        "videoIndex": {
+          "minimum": 0,
+          "title": "Videoindex",
+          "type": "integer"
+        },
+        "width": {
+          "exclusiveMinimum": 0,
+          "title": "Width",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "duration",
+        "width",
+        "height",
+        "audio",
+        "videoIndex",
+        "transfer",
+        "primaries",
+        "space",
+        "range",
+        "pixelFormat"
+      ],
+      "title": "StreamInfo",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Jinni manifest.json (schema version 1).",
+  "properties": {
+    "proxy": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/StreamInfo"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "proxyBytes": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Proxybytes"
+    },
+    "proxyFile": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Proxyfile"
+    },
+    "proxySha256": {
+      "anyOf": [
+        {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Proxysha256"
+    },
+    "schemaVersion": {
+      "default": 1,
+      "maximum": 1,
+      "minimum": 1,
+      "title": "Schemaversion",
+      "type": "integer"
+    },
+    "sizeLimitBytes": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Sizelimitbytes"
+    },
+    "source": {
+      "$ref": "#/$defs/StreamInfo"
+    },
+    "sourceBytes": {
+      "exclusiveMinimum": 0,
+      "title": "Sourcebytes",
+      "type": "integer"
+    },
+    "sourceFile": {
+      "minLength": 1,
+      "title": "Sourcefile",
+      "type": "string"
+    },
+    "sourceSha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Sourcesha256",
+      "type": "string"
+    },
+    "timeline": {
+      "default": "",
+      "title": "Timeline",
+      "type": "string"
+    },
+    "videoId": {
+      "pattern": "^[0-9a-f]{32}$",
+      "title": "Videoid",
+      "type": "string"
+    }
+  },
+  "required": [
+    "videoId",
+    "sourceFile",
+    "sourceBytes",
+    "sourceSha256",
+    "source"
+  ],
+  "title": "Manifest",
+  "type": "object"
+}

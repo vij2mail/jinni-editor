@@ -1,0 +1,116 @@
+{
+  "schemaVersion": 1,
+  "videoId": "806f84b81b9a403ba2d08a430cd56f2c",
+  "sourceSha256": "191b1f584e15524ad2acbf4d1d5ee149d26bf751217fcf863933d8034c29ac3f",
+  "keepRanges": [
+    {
+      "start": 0.0,
+      "end": 94.7333
+    },
+    {
+      "start": 99.6667,
+      "end": 199.3333
+    },
+    {
+      "start": 202.0667,
+      "end": 220.4
+    },
+    {
+      "start": 220.7333,
+      "end": 226.6333
+    },
+    {
+      "start": 227.2,
+      "end": 246.6
+    },
+    {
+      "start": 247.7333,
+      "end": 248.3333
+    },
+    {
+      "start": 248.6667,
+      "end": 258.9
+    },
+    {
+      "start": 259.4667,
+      "end": 285.2333
+    },
+    {
+      "start": 286.0667,
+      "end": 305.3
+    },
+    {
+      "start": 306.4667,
+      "end": 339.1667
+    },
+    {
+      "start": 341.2333,
+      "end": 399.5333
+    },
+    {
+      "start": 400.5333,
+      "end": 407.6667
+    },
+    {
+      "start": 408.6667,
+      "end": 441.0
+    },
+    {
+      "start": 441.3333,
+      "end": 463.3333
+    },
+    {
+      "start": 463.7667,
+      "end": 489.9333
+    },
+    {
+      "start": 490.2667,
+      "end": 532.9333
+    },
+    {
+      "start": 534.5333,
+      "end": 535.2667
+    },
+    {
+      "start": 535.6,
+      "end": 634.0667
+    },
+    {
+      "start": 634.4667,
+      "end": 657.2
+    },
+    {
+      "start": 657.9333,
+      "end": 663.3
+    },
+    {
+      "start": 663.6667,
+      "end": 672.0333
+    },
+    {
+      "start": 673.3,
+      "end": 685.1333
+    },
+    {
+      "start": 685.6333,
+      "end": 699.6
+    },
+    {
+      "start": 701.6667,
+      "end": 742.1333
+    },
+    {
+      "start": 742.6667,
+      "end": 830.3333
+    },
+    {
+      "start": 830.9,
+      "end": 849.9
+    },
+    {
+      "start": 850.4,
+      "end": 869.4
+    }
+  ],
+  "notes": "Claude edit v1 (Shimmer). Pause-trim: silencedetect -38 dB, pauses >=0.9 s shortened leaving 0.3 s natural pause each side. Protected (kept in full): intro 0-8.8 s, welcome card 8.8-11.33 s, bilingual DISCLAIMER 11.33-15.83 s, THANK YOU end card 867.4333-869.4 s, card shuffling/drawing (107.5-163, 576-600, 626-630, 729.8-732.6, 780.5-785.5 s). Retakes: full Hindi transcript reviewed (transcribe.so 104921); no confirmed retakes. One possible stumble around 95-105 s ('singles... crush... singles...') sits inside a long transcript cue and was NOT cut - review if desired. Reading: Kark (Cancer) 2027. v2: effect-free sections measured frame-accurately (reading 15.8333-867.4333 s); keepRanges snapped to the 30 fps frame grid; no Shimmer/overlays outside the reading. v3: confirmed retake removed (source 94.75-99.65 s: 'singles … crush ke liye dekh rahe hain to kya hoga' restarted as 'singles hain to kya hoga, crush hain to …'; the last take is kept). Cards, B-roll and subtitles retimed on an audio-anchored timeline (Whisper medium + pause detection; transcribe.so timestamps drifted up to 25 s). B-roll is narration-synchronized: each clip starts with its phrase and its fade-out completes at or before the sentence end."
+}

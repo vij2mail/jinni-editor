@@ -7,10 +7,30 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
-from shree_contracts import JobArgs, JobEvent, Plan, RunDoc, VideoDoc
+from shree_contracts import (
+    Edl,
+    EffectsPlan,
+    JobArgs,
+    JobEvent,
+    Manifest,
+    Pauses,
+    Plan,
+    RunDoc,
+    Sections,
+    Sentences,
+    VideoDoc,
+    Words,
+)
 
 MODELS: dict[str, type[BaseModel]] = {
+    "manifest": Manifest,
     "plan": Plan,
+    "effects-plan": EffectsPlan,
+    "edl": Edl,
+    "analysis-pauses": Pauses,
+    "analysis-words": Words,
+    "analysis-sentences": Sentences,
+    "analysis-sections": Sections,
     "job-args": JobArgs,
     "job-event": JobEvent,
     "video-doc": VideoDoc,
