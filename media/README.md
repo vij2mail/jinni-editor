@@ -17,6 +17,7 @@ no cloud SDKs, so every step runs the same on a laptop, in CI and inside a Cloud
 | `graphics` | info cards, sun-sign panel, subscribe button (VP9-alpha WebM), keyword text (PNG), branding/logo layers, from contract inputs |
 | `beauty` | Shimmer engine (unchanged port of tools/beauty) + chunked, resumable runner; presets and face model from shree-library; needs the `beauty` extra |
 | `plan` | plan builder + director: keep ranges, narration-synced B-roll, card/panel/button placement, virtual cameras, keyword text, subtitles -> `plan.json`, effects-plan (v3 + `pro`), EDL, SRT |
+| `render` | renderer + verify: Shimmer -> pro pass (grade + virtual cameras) -> one ffmpeg pass (overlays + frame/sample-exact trim) -> verify report; publishes only a passing render, never overwrites |
 | `ffmpeg` | `run_tool` with readable errors, and `cut`: frame- and sample-exact trimming |
 
 Timing rule (from the approved edits): video is clocked by frame index (`setpts=N/(fps*TB)`) and
@@ -137,3 +138,25 @@ frame of the approved plan; 8/8 B-roll clips start exactly and end within 4 fram
 hand-rounded approved ends; camera share A 0.566 / B 0.290 / C 0.144 (approved 0.564 / 0.289 / 0.147);
 the same three keyword texts. On identical inputs the port gives a byte-identical `pro` block and EDL
 to the laptop script.
+
+## Renderer + verify (M1-10)
+
+`render(plan_path, source, out, asset_root=..., opts=Options(beauty_cfg, face_model))` is the laptop
+`render_edit_pro.py`; `render.graph`, `render.pro_pass`, `render.verify` and `render.audio` are its
+functions ported unchanged (only paths, logging and exceptions differ). Safety rules kept: SHA-256 of
+the ORIGINAL (a proxy only in reference mode, output name must contain "reference"), plan validated
+against the effect-free sections, a fresh work folder per run, output never overwritten and never in
+`Completed`, and the render is published only if verify passes (frame count, A/V length, audio sync
+<= 1 frame at several cut points, picture on the planned frame by frame index).
+
+New for the cloud: Shimmer runs through the chunked beauty runner, and the pro pass can run on any
+frame range (`pro_pass.run(..., frames=FrameRange(a, b))`) with the grade measured once
+(`pro_pass.prepare`), so M2 can split long videos into parallel tasks under 1 h.
+
+| check | result |
+| --- | --- |
+| filter graph, Gemini v3 plan (no pro section) | identical to `render_edit_v3.py` (inputs, frame ranges, every filter line) |
+| filter graph, Gemini pro plan | identical to `render_edit_pro.py` |
+| first 60 s of Gemini (proxy, reference mode), port vs laptop script | identical graph, pro intermediate frame-for-frame identical, audio identical (MD5), same verify report (A/V lag 0 ms) |
+| final video, port vs laptop | 44.25 dB PSNR - the same as two runs of the laptop script against each other (x264 with VBV is not bit-reproducible run to run) |
+| synthetic render in CI | passes verify; a one-frame slip is caught; wrong SHA-256 / existing output / `Completed` / non-"reference" proxy output refused |
