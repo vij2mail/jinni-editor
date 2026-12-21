@@ -20,8 +20,9 @@ Projects: `jinni-editor-dev` (440028121651) and `jinni-editor-prd` (323221211432
 
 `bootstrap/bootstrap.ps1` (run once on the owner's laptop, safe to re-run) creates, in both projects, the
 APIs Terraform needs, the versioned state bucket `<project>-tfstate`, Workload Identity Federation
-(pool `github`, provider `jinni-editor`, trusting only GitHub repository id `1505127248`) and the
-read-only service account `jinni-ci-plan` that CI impersonates:
+(pool `github`, provider `jinni-editor`, trusting only GitHub repository id `1505127248`, and only for
+`pull_request` runs or runs on `refs/heads/main`) and the read-only service account `jinni-ci-plan`
+(Viewer, Security Reviewer, Object Viewer on the state bucket) that CI impersonates:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File infra\bootstrap\bootstrap.ps1
@@ -37,4 +38,4 @@ terraform -chdir=infra/envs/dev apply            # only from your laptop
 ```
 
 CI runs `terraform fmt -check`, `validate` and `tflint` on every PR that touches `infra/`, then a read-only
-`terraform plan` for dev and prd (output in the job summary). CI never applies.
+`terraform plan -lock=false` for dev and prd (output in the job summary). CI never applies.

@@ -6,9 +6,10 @@
 #   1. enables the APIs Terraform and Workload Identity Federation need
 #   2. creates the Terraform state bucket <project>-tfstate (versioned, private, us-central1)
 #   3. creates Workload Identity pool "github" + provider "jinni-editor", trusting ONLY GitHub
-#      repository id 1505127248 (vij2mail/jinni-editor; a renamed or re-created repo is not trusted)
-#   4. creates service account jinni-ci-plan (read-only: Viewer + Security Reviewer, plus
-#      object access on the state bucket for the plan lock) that CI impersonates to run `terraform plan`
+#      repository id 1505127248 (vij2mail/jinni-editor; a renamed or re-created repo is not trusted),
+#      and only for pull_request runs or runs on refs/heads/main
+#   4. creates service account jinni-ci-plan, read-only: Viewer + Security Reviewer, and Object
+#      Viewer on the state bucket (CI plans with -lock=false, so it never writes state or locks)
 # Nothing here can create, change or delete your app resources; `terraform apply` stays on your laptop.
 
 param(
@@ -62,7 +63,9 @@ foreach ($p in $Projects) {
     $mapping = "google.subject=assertion.sub,attribute.repository=assertion.repository," +
         "attribute.repository_id=assertion.repository_id,attribute.ref=assertion.ref," +
         "attribute.event_name=assertion.event_name"
-    $condition = "assertion.repository_id=='$RepoId'"
+    # Contains spaces, so PowerShell quotes it and cmd (gcloud.cmd) leaves && and || alone.
+    $condition = "assertion.repository_id=='$RepoId' && " +
+        "(assertion.event_name=='pull_request' || assertion.ref=='refs/heads/main')"
     $providerArgs = @("--location", "global", "--project", $p, "--workload-identity-pool", $pool,
         "--attribute-mapping", $mapping, "--attribute-condition", $condition)
     if (Test-Gcloud iam workload-identity-pools providers describe $provider --workload-identity-pool $pool --location global --project $p) {
@@ -84,7 +87,12 @@ foreach ($p in $Projects) {
             --condition None --quiet --format none
     }
     Invoke-Gcloud storage buckets add-iam-policy-binding $bucket --member "serviceAccount:$sa" `
-        --role "roles/storage.objectAdmin" --format none
+        --role "roles/storage.objectViewer" --format none
+    # Earlier versions of this script granted objectAdmin; take it away if it is there.
+    if (Test-Gcloud storage buckets remove-iam-policy-binding $bucket --member "serviceAccount:$sa" `
+            --role "roles/storage.objectAdmin" --format none) {
+        Write-Host "    removed old objectAdmin binding on $bucket"
+    }
     $principal = "principalSet://iam.googleapis.com/projects/$num/locations/global/workloadIdentityPools/$pool/attribute.repository_id/$RepoId"
     Invoke-Gcloud iam service-accounts add-iam-policy-binding $sa --project $p `
         --role "roles/iam.workloadIdentityUser" --member $principal --format none

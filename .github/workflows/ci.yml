@@ -222,6 +222,7 @@ jobs:
   terraform-plan:
     # Read-only plan against the real projects via Workload Identity Federation (M0-07).
     # Skipped for Dependabot and fork PRs: GitHub gives them no OIDC token.
+    # jinni-ci-plan can only read the state bucket, so the plan runs with -lock=false.
     name: terraform plan (${{ matrix.env }})
     needs: [changes, terraform]
     if: >-
@@ -253,7 +254,7 @@ jobs:
       - run: terraform -chdir=infra/envs/${{ matrix.env }} init -input=false
       - name: plan
         run: |
-          terraform -chdir=infra/envs/${{ matrix.env }} plan -input=false -lock-timeout=120s -no-color -out=tfplan
+          terraform -chdir=infra/envs/${{ matrix.env }} plan -input=false -lock=false -no-color -out=tfplan
           {
             echo "### terraform plan: ${{ matrix.env }}"
             echo '```'
