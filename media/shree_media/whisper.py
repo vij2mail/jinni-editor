@@ -12,6 +12,11 @@
   stretches of speech had no words at all). Every finished chunk is cached as JSON: a stopped
   job resumes at the first missing chunk.
 * "Words" that still land deep inside a long pause are dropped.
+* Repetition loops (the same word 3+ times in a row, e.g. "आपका आपका आपका आपका") are dropped.
+* A chunk that comes back with far fewer words than its speech time implies (< 1 word/s) is run
+  again with plain beam search (temperature 0 only, deterministic). Whisper's fallback samples at
+  temperature 0.2/0.4 at random: on the Gemini reading one 20 s chunk once gave 3 words and 57
+  on the next try. The fuller result is kept unless it is implausibly dense (a repetition loop).
 * One candidate per temperature retry, and retries only at 0.2 and 0.4: on a hard stretch of the
   Gemini reading the defaults (5 candidates, up to temperature 1.0) peaked at 4.1 GB and took
   409 s per minute of audio; these settings found as many words (149 vs 144) in 121 s at 3.0 GB.
@@ -37,9 +42,11 @@ CHUNK_TARGET_S = 20.0  # 10-30 s chunks: one Whisper window each
 CHUNK_MIN_S = 5.0
 SKIP_PAUSE_S = 2.0  # silences at least this long are not transcribed
 PAD_S = 0.2  # speech kept on each side of a skipped silence
+MIN_WPS = 1.0  # fewer words per second of speech than this: retry the chunk
+MAX_WPS = 6.0  # more than this: a repetition loop, not speech
 LONG_PAUSE_S = 1.0  # words inside a pause at least this long are hallucinations
 EDGE_S = 0.15  # ...unless they touch its edges (pause edges are approximate)
-CACHE_VERSION = 1
+CACHE_VERSION = 2  # 2: repetition loops dropped, sparse chunks retried
 
 
 class _WhisperWord(Protocol):
@@ -155,10 +162,38 @@ def drop_words_in_pauses(
     return kept, len(words) - len(kept)
 
 
+def _speech_seconds(a: float, b: float, pauses: Sequence[tuple[float, float]]) -> float:
+    return (b - a) - sum(max(0.0, min(q, b) - max(p, a)) for p, q in pauses)
+
+
 def _chunk_words(
-    model: WhisperLike, audio: np.ndarray, start: float, settings: WhisperSettings
+    model: WhisperLike, audio: np.ndarray, start: float, settings: WhisperSettings, speech_s: float
 ) -> list[AsrWord]:
-    segments, _ = model.transcribe(audio, **settings.kwargs())
+    got = _decode(model, audio, start, settings.kwargs())
+    if speech_s >= 5.0 and len(got) < MIN_WPS * speech_s:
+        retry = _decode(model, audio, start, {**settings.kwargs(), "temperature": [0.0]})
+        if len(got) < len(retry) <= MAX_WPS * speech_s:
+            got = retry
+    return got
+
+
+def drop_repeats(words: list[AsrWord], run: int = 3) -> list[AsrWord]:
+    """Remove runs of ``run`` or more identical consecutive words (Whisper repetition loops)."""
+    out: list[AsrWord] = []
+    k = 0
+    while k < len(words):
+        m = k
+        key = words[k].text.strip(".,!?।").lower()
+        while m + 1 < len(words) and words[m + 1].text.strip(".,!?।").lower() == key:
+            m += 1
+        if m - k + 1 < run:
+            out += words[k : m + 1]
+        k = m + 1
+    return out
+
+
+def _decode(model: WhisperLike, audio: np.ndarray, start: float, kwargs: dict[str, Any]) -> list[AsrWord]:
+    segments, _ = model.transcribe(audio, **kwargs)
     out: list[AsrWord] = []
     for seg in segments:
         for w in seg.words or []:
@@ -172,7 +207,7 @@ def _chunk_words(
                         probability=round(min(1.0, max(0.0, w.probability)), 4),
                     )
                 )
-    return out
+    return drop_repeats(out)
 
 
 def _write_atomic(path: Path, data: dict[str, Any]) -> None:
@@ -213,7 +248,7 @@ def transcribe_words(
                 continue
         if model is None:
             model = model_factory(settings)  # loaded only if something is left to do
-        got = _chunk_words(model, x[int(a * sr) : int(b * sr)], a, settings)
+        got = _chunk_words(model, x[int(a * sr) : int(b * sr)], a, settings, _speech_seconds(a, b, pauses))
         _write_atomic(
             f, {"v": CACHE_VERSION, "settings": settings.label, "words": [w.model_dump() for w in got]}
         )

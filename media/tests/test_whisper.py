@@ -9,6 +9,7 @@ import pytest
 from shree_contracts.analysis import AsrWord
 from shree_media.whisper import (
     WhisperSettings,
+    drop_repeats,
     drop_words_in_pauses,
     plan_chunks,
     speech_spans,
@@ -155,3 +156,45 @@ def test_rejects_wrong_sample_rate(tmp_path: Path) -> None:
         transcribe_words(
             p, [], video_id=VID, source_sha256=SHA, cache_dir=tmp_path, model_factory=lambda s: FakeModel()
         )
+
+
+class Flaky(FakeModel):
+    """First call per chunk returns almost nothing (an unlucky temperature sample)."""
+
+    def transcribe(self, audio: np.ndarray, **kw: Any) -> tuple[list[Seg], None]:
+        segs, _ = super().transcribe(audio, **kw)
+        if kw["temperature"] != [0.0]:
+            return [Seg(segs[0].words[:1])], None
+        return segs, None
+
+
+def test_sparse_chunk_is_retried_deterministically(tmp_path: Path) -> None:
+    audio = wav(tmp_path / "a16.wav", 20)
+    model = Flaky()
+    r = transcribe_words(
+        audio, [], video_id=VID, source_sha256=SHA, cache_dir=tmp_path / "c", model_factory=lambda s: model
+    )
+    assert [kw["temperature"] for _, kw in model.calls] == [[0.0, 0.2, 0.4], [0.0]]
+    assert len(r.words) == 20
+
+
+class Looping(FakeModel):
+    def transcribe(self, audio: np.ndarray, **kw: Any) -> tuple[list[Seg], None]:
+        if kw["temperature"] != [0.0]:
+            return [Seg([W(0.1, 0.2, "x")])], None
+        return [Seg([W(k * 0.01, k * 0.01 + 0.005, "ha") for k in range(1500)])], None
+
+
+def test_repetition_loop_on_retry_is_rejected(tmp_path: Path) -> None:
+    audio = wav(tmp_path / "a16.wav", 20)
+    r = transcribe_words(audio, [], video_id=VID, source_sha256=SHA, cache_dir=tmp_path / "c",
+                         model_factory=lambda s: Looping())  # fmt: skip
+    assert [w.text for w in r.words] == ["x"]
+
+
+def test_repetition_loops_dropped() -> None:
+    w = [
+        AsrWord(text=t, start=k, end=k + 0.5)
+        for k, t in enumerate(["मेरा", "आपका", "आपका", "आपका", "आपका", "नाम", "नाम", "है"])
+    ]
+    assert [x.text for x in drop_repeats(w)] == ["मेरा", "नाम", "नाम", "है"]
