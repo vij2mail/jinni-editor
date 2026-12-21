@@ -197,11 +197,14 @@ class ProAnalysis(_Model):
 
 
 class EyeAnchor(_Model):
+    """Median eye point of the reading; samples = 0 means no face scan (frame-centre default)."""
+
     x: float
     y: float
-    chin_y: float
-    forehead_y: float
-    samples: int = Field(ge=1)
+    chin_y: float | None = None
+    forehead_y: float | None = None
+    samples: int = Field(ge=0)
+    note: str = ""
 
 
 class Camera(StrEnum):

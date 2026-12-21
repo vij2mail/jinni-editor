@@ -646,17 +646,39 @@
     },
     "EyeAnchor": {
       "additionalProperties": false,
+      "description": "Median eye point of the reading; samples = 0 means no face scan (frame-centre default).",
       "properties": {
         "chin_y": {
-          "title": "Chin Y",
-          "type": "number"
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Chin Y"
         },
         "forehead_y": {
-          "title": "Forehead Y",
-          "type": "number"
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Forehead Y"
+        },
+        "note": {
+          "default": "",
+          "title": "Note",
+          "type": "string"
         },
         "samples": {
-          "minimum": 1,
+          "minimum": 0,
           "title": "Samples",
           "type": "integer"
         },
@@ -672,8 +694,6 @@
       "required": [
         "x",
         "y",
-        "chin_y",
-        "forehead_y",
         "samples"
       ],
       "title": "EyeAnchor",

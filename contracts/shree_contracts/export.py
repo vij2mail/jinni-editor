@@ -9,6 +9,7 @@ from pydantic import BaseModel
 
 from shree_contracts import (
     AsrTranscript,
+    EditDecisions,
     Edl,
     EffectsPlan,
     JobArgs,
@@ -28,6 +29,7 @@ MODELS: dict[str, type[BaseModel]] = {
     "plan": Plan,
     "effects-plan": EffectsPlan,
     "edl": Edl,
+    "decisions": EditDecisions,
     "analysis-asr": AsrTranscript,
     "analysis-pauses": Pauses,
     "analysis-words": Words,

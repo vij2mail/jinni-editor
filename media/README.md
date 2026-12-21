@@ -14,6 +14,7 @@ no cloud SDKs, so every step runs the same on a laptop, in CI and inside a Cloud
 | `whisper` | faster-whisper medium, unprompted, chunked at pauses and resumable (per-chunk cache), words in long silences dropped -> `whisper.json`; needs the `whisper` extra |
 | `align` | transcript text (transcribe.so) on Whisper times: coarse map, monotonic weighted chain of anchors, pause-aware spreading -> `words.json` |
 | `graphics` | info cards, sun-sign panel, subscribe button (VP9-alpha WebM), keyword text (PNG), branding/logo layers, from contract inputs |
+| `plan` | plan builder + director: keep ranges, narration-synced B-roll, card/panel/button placement, virtual cameras, keyword text, subtitles -> `plan.json`, effects-plan (v3 + `pro`), EDL, SRT |
 | `ffmpeg` | `run_tool` with readable errors, and `cut`: frame- and sample-exact trimming |
 
 Timing rule (from the approved edits): video is clocked by frame index (`setpts=N/(fps*TB)`) and
@@ -79,3 +80,24 @@ button were rebuilt from the approved Gemini v3 assets, with layout, fonts and t
 | card timing | fade 0.3 s; slide +120 px ease-out-back (overshoot -12 px at 0.3 s); lines at 0.70 / 1.17 / 1.57 s; title shimmer 0.85-1.15 s; exit 0.43 s |
 | subscribe pulse | 1 +/- 6 %, period 1.2 s (fit error 0.28 px) |
 | keyword PNG sizes | heights exact, widths within 7 px (the laptop had another Poppins build) |
+
+## Plan builder (M1-09)
+
+`build(Inputs(...))` -> `Edit(plan, effects, edl, srt, skipped)`. Inputs are the analysis contracts
+(sections, pauses, words), `decisions.json` (what the LLM nodes decide: retakes, card-drawing spans,
+card text, B-roll moments, sign panel, subscribe moment) and the presets. Every timing rule is code:
+
+| rule | from the approved edits |
+| --- | --- |
+| pause trim | silencedetect -38 dB; pauses >= 0.9 s shortened, 0.3 s kept each side; nothing cut in intro/welcome/DISCLAIMER/THANK YOU or card drawing; retakes removed (last take kept); snapped to frames |
+| B-roll | starts at the phrase; ends at the pause where the sentence the model marked ends (or that word boundary), never past it, never across a cut, never longer than the clip; skipped under 2 s or with no clear end; 0.5 s fades |
+| cards / panel / button | cards 10 s (9 s for 2 lines) unless the node gives a length, bottom-right at (1910 - w, 1010 - h); sun-sign panel 8.5 s at (1420, 200); subscribe 9.5 s at (30, 900) |
+| beauty, branding, logo | reading start to one frame before the THANK YOU card |
+| director (`plan/director.py`) | laptop `tools/pro/director.py` copied unchanged: shots from phrases between 0.25 s pauses, cameras A/B/C by loudness + emphasis words, first 25 s and card drawing wide, a jump cut forces a camera change, push-ins, keyword text for spoken months/years (never over a card or B-roll), chapters, dissolves, grade and voice chain from `data/preset_pro.json` |
+| subtitles | one line, <= 9 words and <= 48 characters, on the edit timeline |
+
+Checked on Gemini (`test_plan_golden.py`, needs `SHREE_GOLDEN_DIR`): 19/19 keep ranges within one
+frame of the approved plan; 8/8 B-roll clips start exactly and end within 4 frames of the
+hand-rounded approved ends; camera share A 0.566 / B 0.290 / C 0.144 (approved 0.564 / 0.289 / 0.147);
+the same three keyword texts. On identical inputs the port gives a byte-identical `pro` block and EDL
+to the laptop script.
