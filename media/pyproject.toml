@@ -3,7 +3,10 @@ name = "shree-media"
 version = "0.1.0"
 description = "Editing engine ported from the laptop scripts (M1). Pure functions, no cloud calls."
 requires-python = ">=3.12"
-dependencies = ["shree-contracts"]
+dependencies = [
+    "numpy>=2.1",
+    "shree-contracts",
+]
 
 [build-system]
 requires = ["hatchling>=1.25"]

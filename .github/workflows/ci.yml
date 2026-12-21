@@ -98,6 +98,8 @@ jobs:
         with:
           version: ${{ env.UV_VERSION }}
           enable-cache: true
+      # shree_media's cut tests run real ffmpeg on tiny synthetic clips (they skip without it)
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - run: uv python install ${{ env.PYTHON_VERSION }}
       - run: uv sync --all-packages --frozen
       - run: uv run pytest -m "not golden and not llm" --cov --cov-report=term-missing
