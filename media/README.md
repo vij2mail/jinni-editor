@@ -13,7 +13,7 @@ no cloud SDKs, so every step runs the same on a laptop, in CI and inside a Cloud
 | `asr` | `AsrProvider` interface + `TranscribeSo` client: reuses an earlier transcript of the same recording, per-video spend cap, raw words -> `asr.json` contract |
 | `whisper` | faster-whisper medium, unprompted, chunked at pauses and resumable (per-chunk cache), words in long silences dropped -> `whisper.json`; needs the `whisper` extra |
 | `align` | transcript text (transcribe.so) on Whisper times: coarse map, monotonic weighted chain of anchors, pause-aware spreading -> `words.json` |
-| `sections` | frame-exact intro / welcome / DISCLAIMER / reading / THANK YOU boundaries from 64x36 thumbnails -> `sections.json` |
+| `graphics` | info cards, sun-sign panel, subscribe button (VP9-alpha WebM), keyword text (PNG), branding/logo layers, from contract inputs |
 | `ffmpeg` | `run_tool` with readable errors, and `cut`: frame- and sample-exact trimming |
 
 Timing rule (from the approved edits): video is clocked by frame index (`setpts=N/(fps*TB)`) and
@@ -62,19 +62,20 @@ On the Gemini reading, against the approved v3 subtitles (cue starts):
 
 `media/tests/test_align_golden.py` repeats this check when `SHREE_GOLDEN_DIR` holds the transcripts.
 
-## Section boundaries
+## Graphics
 
-`detect_sections(path, video_id=..., source_sha256=..., fps=...)` -> `Sections`. Every Jinni recording
-opens with the same template and ends with a transition into the THANK YOU card; these parts are
-effect-free and never cut. Thumbnails of the welcome and DISCLAIMER cards (`data/section_signatures.json`,
-numbers only) find the opening; each video's own last frame is the THANK YOU reference, because that
-card has changed between template versions. Exact on the golden videos:
+`render_graphic(graphic, out, emblem=...)` writes one effects-plan graphic as a VP9 WebM with alpha;
+`render_keyword(item, style, out)` writes a keyword PNG; `branding_layer(...)` / `logo_layer(...)` give
+the full-frame static layers. Fonts (Playfair Display, Cinzel, Poppins; SIL OFL) are packaged in
+`data/fonts`, so every render uses the same glyphs.
 
-| video | welcome | DISCLAIMER | reading | THANK YOU |
-| --- | --- | --- | --- | --- |
-| Gemini | 264 | 340 | 475 (15.833 s) | 25591 (853.033 s) |
-| Cancer | 264 | 340 | 475 | 26023 (867.433 s) |
+The laptop kept only the keyword-text code (`tools/pro/textfx.py`, ported as is); the cards, panel and
+button were rebuilt from the approved Gemini v3 assets, with layout, fonts and timing measured on them:
 
-A recording without the template raises `SectionError` instead of being edited wrongly. Takes 5-10 s.
-`test_sections.py::test_golden_boundaries` re-checks this when `SHREE_PROXIES_DIR` points at
-`<videoId>/proxy.mp4` folders.
+| check against the approved assets | result |
+| --- | --- |
+| card widths (from the longest line / title) | Gemini 12/13 and Cancer 10/10 within 1 px; heights exact |
+| CAREER card, mean pixel difference (0-255) | 3.5 entering, about 10.5 fully shown (anti-aliasing at text edges) |
+| card timing | fade 0.3 s; slide +120 px ease-out-back (overshoot -12 px at 0.3 s); lines at 0.70 / 1.17 / 1.57 s; title shimmer 0.85-1.15 s; exit 0.43 s |
+| subscribe pulse | 1 +/- 6 %, period 1.2 s (fit error 0.28 px) |
+| keyword PNG sizes | heights exact, widths within 7 px (the laptop had another Poppins build) |
