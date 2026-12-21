@@ -13,6 +13,7 @@ no cloud SDKs, so every step runs the same on a laptop, in CI and inside a Cloud
 | `asr` | `AsrProvider` interface + `TranscribeSo` client: reuses an earlier transcript of the same recording, per-video spend cap, raw words -> `asr.json` contract |
 | `whisper` | faster-whisper medium, unprompted, chunked at pauses and resumable (per-chunk cache), words in long silences dropped -> `whisper.json`; needs the `whisper` extra |
 | `align` | transcript text (transcribe.so) on Whisper times: coarse map, monotonic weighted chain of anchors, pause-aware spreading -> `words.json` |
+| `sections` | frame-exact intro / welcome / DISCLAIMER / reading / THANK YOU boundaries from 64x36 thumbnails -> `sections.json` |
 | `ffmpeg` | `run_tool` with readable errors, and `cut`: frame- and sample-exact trimming |
 
 Timing rule (from the approved edits): video is clocked by frame index (`setpts=N/(fps*TB)`) and
@@ -60,3 +61,20 @@ On the Gemini reading, against the approved v3 subtitles (cue starts):
 | aligned | 0.09 s | 0.90 s | 4.1 s |
 
 `media/tests/test_align_golden.py` repeats this check when `SHREE_GOLDEN_DIR` holds the transcripts.
+
+## Section boundaries
+
+`detect_sections(path, video_id=..., source_sha256=..., fps=...)` -> `Sections`. Every Jinni recording
+opens with the same template and ends with a transition into the THANK YOU card; these parts are
+effect-free and never cut. Thumbnails of the welcome and DISCLAIMER cards (`data/section_signatures.json`,
+numbers only) find the opening; each video's own last frame is the THANK YOU reference, because that
+card has changed between template versions. Exact on the golden videos:
+
+| video | welcome | DISCLAIMER | reading | THANK YOU |
+| --- | --- | --- | --- | --- |
+| Gemini | 264 | 340 | 475 (15.833 s) | 25591 (853.033 s) |
+| Cancer | 264 | 340 | 475 | 26023 (867.433 s) |
+
+A recording without the template raises `SectionError` instead of being edited wrongly. Takes 5-10 s.
+`test_sections.py::test_golden_boundaries` re-checks this when `SHREE_PROXIES_DIR` points at
+`<videoId>/proxy.mp4` folders.
