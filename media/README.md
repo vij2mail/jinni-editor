@@ -11,6 +11,7 @@ no cloud SDKs, so every step runs the same on a laptop, in CI and inside a Cloud
 | `audio` | 16 kHz mono analysis WAV on the video clock: `plain` (for pauses) or `normalised` (laptop speech chain, for ASR) |
 | `pauses` | silencedetect -35 dB, >= 0.18 s, touching splits merged -> `pauses.json` contract |
 | `asr` | `AsrProvider` interface + `TranscribeSo` client: reuses an earlier transcript of the same recording, per-video spend cap, raw words -> `asr.json` contract |
+| `whisper` | faster-whisper medium, unprompted, chunked at pauses and resumable (per-chunk cache), words in long silences dropped -> `whisper.json`; needs the `whisper` extra |
 | `ffmpeg` | `run_tool` with readable errors, and `cut`: frame- and sample-exact trimming |
 
 Timing rule (from the approved edits): video is clocked by frame index (`setpts=N/(fps*TB)`) and
@@ -34,3 +35,10 @@ source frame (0 ms A/V lag). They need `ffmpeg` on PATH.
 
 The key comes from Secret Manager secret `transcribe-so-api-key`: Cloud Run Jobs get it as the env var
 `TRANSCRIBE_SO_API_KEY` (secret reference, M2). It is never written to a file or a log.
+
+## Whisper (word-time anchor)
+
+`pip install shree-media[whisper]` (faster-whisper + CTranslate2). The medium int8 model (~1.5 GB)
+is downloaded on first use; on Cloud Run it will come from `shree-library` (M2). Measured on the
+Gemini reading: ~3 GB peak RAM on CPU. Settings are fixed on purpose: never prompted, VAD off,
+no conditioning on previous text, beam 5.

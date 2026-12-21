@@ -4,6 +4,7 @@ These are new (the laptop kept them in memory); they carry the audio-anchored ti
 that replaced the drifting transcribe.so timestamps:
 
 * ``asr.json``       the raw ASR words exactly as the provider returned them (times may drift)
+* ``whisper.json``   unprompted faster-whisper medium words (same model; times are the anchor)
 * ``pauses.json``    silencedetect pauses (-35 dB, >= 0.18 s)
 * ``words.json``     every word on the audio-anchored timeline
 * ``sentences.json`` sentences built from the words (B-roll and cards time against these)
@@ -79,6 +80,7 @@ class AsrWord(_Model):
     end: Seconds
     speaker: str | None = None
     punctuation: str | None = None
+    probability: float | None = Field(default=None, ge=0, le=1)
 
 
 class AsrTranscript(_Header):

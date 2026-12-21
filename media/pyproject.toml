@@ -9,6 +9,11 @@ dependencies = [
     "shree-contracts",
 ]
 
+[project.optional-dependencies]
+whisper = [
+    "faster-whisper>=1.1",
+]
+
 [build-system]
 requires = ["hatchling>=1.25"]
 build-backend = "hatchling.build"

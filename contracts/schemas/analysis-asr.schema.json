@@ -9,6 +9,20 @@
           "title": "End",
           "type": "number"
         },
+        "probability": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Probability"
+        },
         "punctuation": {
           "anyOf": [
             {

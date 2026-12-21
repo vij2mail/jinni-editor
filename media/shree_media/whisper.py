@@ -1,0 +1,231 @@
+"""Word timings from faster-whisper medium, UNPROMPTED: the anchor of the audio timeline.
+
+* Never prompted: a prompted Whisper copies the prompt text into its output.
+* Silences of 2 s or more (card shuffling, intro music gaps) are never sent to Whisper: the
+  detected pauses act as the voice detector. Fed a 30 s silence, Whisper re-decodes it at rising
+  temperatures, which on the Gemini reading took >16 min for one chunk and pushed RAM to 3.8 GB.
+  Whisper's own VAD stays off: it drops quiet but real speech in these recordings.
+* The speech between those silences is cut into chunks of <= ~2 min at pause middles, so no word
+  is split, and every finished chunk is cached as JSON: a stopped job resumes at the first
+  missing chunk.
+* "Words" that still land deep inside a long pause are dropped.
+* One candidate per temperature retry, and retries only at 0.2 and 0.4: on a hard stretch of the
+  Gemini reading the defaults (5 candidates, up to temperature 1.0) peaked at 4.1 GB and took
+  409 s per minute of audio; these settings found as many words (149 vs 144) in 121 s at 3.0 GB.
+"""
+
+import json
+import os
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass
+from itertools import pairwise
+from pathlib import Path
+from typing import Any, Protocol
+
+import numpy as np
+from shree_contracts import AsrTranscript
+from shree_contracts.analysis import AsrWord
+
+from shree_media.audio import ANALYSIS_RATE, load_wav
+
+MODEL_SIZE = "medium"
+COMPUTE_TYPE = "int8"
+CHUNK_TARGET_S = 120.0
+CHUNK_MIN_S = 20.0
+SKIP_PAUSE_S = 2.0  # silences at least this long are not transcribed
+PAD_S = 0.2  # speech kept on each side of a skipped silence
+LONG_PAUSE_S = 1.0  # words inside a pause at least this long are hallucinations
+EDGE_S = 0.15  # ...unless they touch its edges (pause edges are approximate)
+CACHE_VERSION = 1
+
+
+class _WhisperWord(Protocol):
+    start: float
+    end: float
+    word: str
+    probability: float
+
+
+class _Segment(Protocol):
+    words: Sequence[_WhisperWord] | None
+
+
+class WhisperLike(Protocol):
+    def transcribe(self, audio: np.ndarray, **kwargs: Any) -> tuple[Iterable[_Segment], Any]: ...
+
+
+@dataclass(frozen=True)
+class WhisperSettings:
+    model_size: str = MODEL_SIZE
+    compute_type: str = COMPUTE_TYPE
+    language: str = "hi"
+    beam_size: int = 5
+    best_of: int = 1
+    temperatures: tuple[float, ...] = (0.0, 0.2, 0.4)
+    cpu_threads: int = 0  # 0 = all cores
+
+    @property
+    def label(self) -> str:
+        temps = "/".join(f"{t:g}" for t in self.temperatures)
+        return (f"faster-whisper {self.model_size} {self.compute_type} beam{self.beam_size} "
+                f"best_of{self.best_of} t{temps} unprompted")  # fmt: skip
+
+    def kwargs(self) -> dict[str, Any]:
+        return {
+            "language": self.language,
+            "beam_size": self.beam_size,
+            "best_of": self.best_of,
+            "temperature": list(self.temperatures),
+            "word_timestamps": True,
+            "vad_filter": False,
+            "condition_on_previous_text": False,
+            "initial_prompt": None,  # never prompt (see module docstring)
+        }
+
+
+def load_model(settings: WhisperSettings, download_root: str | Path | None = None) -> WhisperLike:
+    from faster_whisper import WhisperModel  # optional extra: shree-media[whisper]
+
+    model: WhisperLike = WhisperModel(
+        settings.model_size,
+        device="cpu",
+        compute_type=settings.compute_type,
+        cpu_threads=settings.cpu_threads,
+        download_root=None if download_root is None else str(download_root),
+    )
+    return model
+
+
+def speech_spans(
+    duration: float, pauses: Sequence[tuple[float, float]], *, skip: float = SKIP_PAUSE_S, pad: float = PAD_S
+) -> list[tuple[float, float]]:
+    """[0, duration] minus every pause of at least ``skip`` seconds (kept ``pad`` on each side)."""
+    spans: list[tuple[float, float]] = []
+    pos = 0.0
+    for a, b in sorted(pauses):
+        if b - a < skip:
+            continue
+        if a + pad > pos:
+            spans.append((pos, a + pad))
+        pos = max(pos, b - pad)
+    if duration > pos:
+        spans.append((pos, duration))
+    return [(round(a, 3), round(b, 3)) for a, b in spans if b - a > 0.05]
+
+
+def _split(
+    a: float, b: float, mids: Sequence[float], target: float, min_len: float
+) -> list[tuple[float, float]]:
+    cuts: list[float] = []
+    pos = a
+    while b - pos > target * 1.5:  # the last piece is 0.5-1.5 x target long
+        want = pos + target
+        options = [m for m in mids if pos + min_len < m < b - min_len and abs(m - want) <= target / 2]
+        cut = min(options, key=lambda m: abs(m - want)) if options else want
+        cuts.append(cut)
+        pos = cut
+    edges = [a, *cuts, b]
+    return list(pairwise(edges))
+
+
+def plan_chunks(
+    duration: float,
+    pauses: Sequence[tuple[float, float]],
+    *,
+    target: float = CHUNK_TARGET_S,
+    min_len: float = CHUNK_MIN_S,
+    skip: float = SKIP_PAUSE_S,
+) -> list[tuple[float, float]]:
+    """Speech spans (long silences removed), each split about every ``target`` s at pause middles."""
+    mids = [(a + b) / 2 for a, b in pauses]
+    out: list[tuple[float, float]] = []
+    for a, b in speech_spans(duration, pauses, skip=skip):
+        out += _split(a, b, mids, target, min_len)
+    return [(round(a, 3), round(b, 3)) for a, b in out if b - a >= 0.5]  # no slivers
+
+
+def drop_words_in_pauses(
+    words: list[AsrWord], pauses: Sequence[tuple[float, float]], *, long_pause: float = LONG_PAUSE_S
+) -> tuple[list[AsrWord], int]:
+    long = [(a + EDGE_S, b - EDGE_S) for a, b in pauses if b - a >= long_pause]
+    kept = [w for w in words if not any(a <= (w.start + w.end) / 2 <= b for a, b in long)]
+    return kept, len(words) - len(kept)
+
+
+def _chunk_words(
+    model: WhisperLike, audio: np.ndarray, start: float, settings: WhisperSettings
+) -> list[AsrWord]:
+    segments, _ = model.transcribe(audio, **settings.kwargs())
+    out: list[AsrWord] = []
+    for seg in segments:
+        for w in seg.words or []:
+            text = w.word.strip()
+            if text:
+                out.append(
+                    AsrWord(
+                        text=text,
+                        start=round(start + max(0.0, w.start), 3),
+                        end=round(start + max(w.start, w.end), 3),
+                        probability=round(min(1.0, max(0.0, w.probability)), 4),
+                    )
+                )
+    return out
+
+
+def _write_atomic(path: Path, data: dict[str, Any]) -> None:
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, path)  # a chunk file is either complete or absent
+
+
+def transcribe_words(
+    wav: str | Path,
+    pauses: Sequence[tuple[float, float]],
+    *,
+    video_id: str,
+    source_sha256: str,
+    cache_dir: str | Path,
+    settings: WhisperSettings | None = None,
+    model_factory: Callable[[WhisperSettings], WhisperLike] = load_model,
+    log: Callable[[str], None] = lambda m: None,
+) -> AsrTranscript:
+    """Transcribe the 16 kHz analysis WAV chunk by chunk, resuming from ``cache_dir``."""
+    settings = settings or WhisperSettings()
+    x, sr = load_wav(wav)
+    if sr != ANALYSIS_RATE:
+        raise ValueError(f"{wav}: expected {ANALYSIS_RATE} Hz, got {sr}")
+    duration = len(x) / sr
+    cache = Path(cache_dir)
+    cache.mkdir(parents=True, exist_ok=True)
+    model: WhisperLike | None = None
+    words: list[AsrWord] = []
+    chunks = plan_chunks(duration, pauses)
+    for i, (a, b) in enumerate(chunks):
+        f = cache / f"whisper_{i:03d}_{a:.3f}_{b:.3f}.json"
+        if f.exists():
+            data = json.loads(f.read_text(encoding="utf-8"))
+            if data.get("v") == CACHE_VERSION and data.get("settings") == settings.label:
+                words += [AsrWord.model_validate(w) for w in data["words"]]
+                log(f"chunk {i + 1}/{len(chunks)} {a:.0f}-{b:.0f} s: cached")
+                continue
+        if model is None:
+            model = model_factory(settings)  # loaded only if something is left to do
+        got = _chunk_words(model, x[int(a * sr) : int(b * sr)], a, settings)
+        _write_atomic(
+            f, {"v": CACHE_VERSION, "settings": settings.label, "words": [w.model_dump() for w in got]}
+        )
+        words += got
+        log(f"chunk {i + 1}/{len(chunks)} {a:.0f}-{b:.0f} s: {len(got)} words")
+    kept, dropped = drop_words_in_pauses(words, pauses)
+    if dropped:
+        log(f"dropped {dropped} words placed inside long silences")
+    return AsrTranscript(
+        videoId=video_id,
+        sourceSha256=source_sha256,
+        provider="faster-whisper",
+        provider_id=settings.label,
+        language=settings.language,
+        reused=False,
+        charged_usd=0.0,
+        words=kept,
+    )

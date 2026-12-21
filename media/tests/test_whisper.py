@@ -1,0 +1,154 @@
+import json
+import wave
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+from shree_contracts.analysis import AsrWord
+from shree_media.whisper import (
+    WhisperSettings,
+    drop_words_in_pauses,
+    plan_chunks,
+    speech_spans,
+    transcribe_words,
+)
+
+VID = "fd8bc9bdad744be4b90b29f5220e784a"
+SHA = "a" * 64
+
+
+@dataclass
+class W:
+    start: float
+    end: float
+    word: str
+    probability: float = 0.9
+
+
+@dataclass
+class Seg:
+    words: list[W]
+
+
+class FakeModel:
+    """Says one word per second of audio it is given, at chunk-relative times."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[int, dict[str, Any]]] = []
+
+    def transcribe(self, audio: np.ndarray, **kw: Any) -> tuple[list[Seg], None]:
+        self.calls.append((len(audio), kw))
+        n = len(audio) // 16_000
+        return [Seg([W(i + 0.2, i + 0.7, f" w{i}") for i in range(n)])], None
+
+
+def wav(path: Path, seconds: int) -> Path:
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(16_000)
+        w.writeframes(np.zeros(seconds * 16_000, np.int16).tobytes())
+    return path
+
+
+def test_chunks_cut_at_pause_middles() -> None:
+    pauses = [(290.0, 291.0), (310.0, 310.4), (598.0, 599.5)]
+    kw = {"target": 300.0, "min_len": 60.0}
+    assert plan_chunks(900.0, pauses, **kw) == [(0.0, 290.5), (290.5, 598.75), (598.75, 900.0)]
+    assert plan_chunks(200.0, pauses, **kw) == [(0.0, 200.0)]  # short file: one chunk
+    assert plan_chunks(700.0, [], **kw) == [(0.0, 300.0), (300.0, 700.0)]  # no pauses: fixed cut
+
+
+def test_long_silences_are_not_transcribed() -> None:
+    # Gemini-like: intro, a 31.7 s card-shuffling silence, a short 0.5 s pause
+    pauses = [(103.7, 135.4), (150.0, 150.5)]
+    assert speech_spans(200.0, pauses) == [(0.0, 103.9), (135.2, 200.0)]
+    assert plan_chunks(200.0, pauses) == [(0.0, 103.9), (135.2, 200.0)]
+
+
+def test_words_inside_long_silences_are_dropped() -> None:
+    words = [
+        AsrWord(text=t, start=s, end=e) for t, s, e in [("a", 1, 1.4), ("ghost", 12, 12.5), ("b", 20.0, 20.3)]
+    ]
+    kept, dropped = drop_words_in_pauses(words, [(10.0, 15.0), (19.9, 20.5)])  # 2nd pause < 1 s: ignored
+    assert [w.text for w in kept] == ["a", "b"] and dropped == 1
+
+
+def test_unprompted_settings() -> None:
+    kw = WhisperSettings().kwargs()
+    assert kw["initial_prompt"] is None and kw["vad_filter"] is False
+    assert kw["word_timestamps"] and not kw["condition_on_previous_text"]
+    assert kw["best_of"] == 1 and kw["temperature"] == [0.0, 0.2, 0.4]
+
+
+def test_no_sliver_chunks() -> None:
+    # Gemini: the end card leaves 0.07 s of "speech" after the last long pause
+    chunks = plan_chunks(855.067, [(852.62, 855.075)])
+    assert chunks[-1][1] == 852.82
+    assert all(b - a >= 0.5 for a, b in chunks)
+
+
+def test_transcribe_offsets_and_resumes(tmp_path: Path) -> None:
+    audio = wav(tmp_path / "a16.wav", 700)
+    pauses = [(299.5, 300.5)]
+    cache = tmp_path / "cache"
+    model = FakeModel()
+    r = transcribe_words(audio, pauses, video_id=VID, source_sha256=SHA, cache_dir=cache,
+                         model_factory=lambda s: model)  # fmt: skip
+    chunks = plan_chunks(700.0, pauses)
+    assert 300.0 in {b for _, b in chunks}  # the cut near 300 s is at the pause middle
+    assert [n for n, _ in model.calls] == [round((b - a) * 16_000) for a, b in chunks]
+    assert r.provider_id == "faster-whisper medium int8 beam5 best_of1 t0/0.2/0.4 unprompted"
+    assert r.charged_usd == 0
+    assert r.words[0].text == "w0" and (r.words[0].start, r.words[0].end) == (0.2, 0.7)
+    after = next(w for w in r.words if w.start >= 300)
+    assert (after.text, after.start) == ("w0", 300.2)  # chunk times shifted onto the recording
+    assert len(r.words) == 700  # nothing sits deep inside the 1 s pause (its edges are tolerated)
+
+    # second run: everything cached, the model is never even loaded
+    def no_model(s: WhisperSettings) -> FakeModel:
+        raise AssertionError("model loaded although all chunks are cached")
+
+    again = transcribe_words(
+        audio, pauses, video_id=VID, source_sha256=SHA, cache_dir=cache, model_factory=no_model
+    )
+    assert again.words == r.words
+
+    # a run stopped before chunk 2 finished: only chunk 2 is redone
+    files = sorted(cache.glob("whisper_*.json"))
+    files[1].unlink()
+    model2 = FakeModel()
+    transcribe_words(
+        audio, pauses, video_id=VID, source_sha256=SHA, cache_dir=cache, model_factory=lambda s: model2
+    )
+    a, b = chunks[1]
+    assert [n for n, _ in model2.calls] == [round((b - a) * 16_000)]
+
+
+def test_cache_from_other_settings_is_ignored(tmp_path: Path) -> None:
+    audio = wav(tmp_path / "a16.wav", 30)
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    (cache / "whisper_000_0.000_30.000.json").write_text(
+        json.dumps({"v": 1, "settings": "small", "words": []})
+    )
+    model = FakeModel()
+    r = transcribe_words(
+        audio, [], video_id=VID, source_sha256=SHA, cache_dir=cache, model_factory=lambda s: model
+    )
+    assert len(model.calls) == 1 and len(r.words) == 30
+
+
+def test_rejects_wrong_sample_rate(tmp_path: Path) -> None:
+    p = tmp_path / "x.wav"
+    with wave.open(str(p), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(48_000)
+        w.writeframes(b"\0\0" * 48_000)
+    with pytest.raises(ValueError, match="16000"):
+        transcribe_words(
+            p, [], video_id=VID, source_sha256=SHA, cache_dir=tmp_path, model_factory=lambda s: FakeModel()
+        )
