@@ -108,3 +108,10 @@ def parse_probe(data: dict[str, Any]) -> MediaInfo:
 def probe(path: str | Path) -> MediaInfo:
     out = run_tool(["ffprobe", "-v", "error", "-show_entries", ENTRIES, "-of", "json", str(path)])
     return parse_probe(json.loads(out))
+
+
+def count_frames(path: str | Path) -> int:
+    """Exact number of video frames (packets of the first video stream), without decoding."""
+    out = run_tool(["ffprobe", "-v", "error", "-select_streams", "v:0", "-count_packets",
+                    "-show_entries", "stream=nb_read_packets", "-of", "csv=p=0", str(path)])  # fmt: skip
+    return int(out.strip().split(",")[0])

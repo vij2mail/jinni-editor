@@ -13,7 +13,7 @@ no cloud SDKs, so every step runs the same on a laptop, in CI and inside a Cloud
 | `asr` | `AsrProvider` interface + `TranscribeSo` client: reuses an earlier transcript of the same recording, per-video spend cap, raw words -> `asr.json` contract |
 | `whisper` | faster-whisper medium, unprompted, chunked at pauses and resumable (per-chunk cache), words in long silences dropped -> `whisper.json`; needs the `whisper` extra |
 | `align` | transcript text (transcribe.so) on Whisper times: coarse map, monotonic weighted chain of anchors, pause-aware spreading -> `words.json` |
-| `graphics` | info cards, sun-sign panel, subscribe button (VP9-alpha WebM), keyword text (PNG), branding/logo layers, from contract inputs |
+| `beauty` | Shimmer engine (unchanged port of tools/beauty) + chunked, resumable runner; presets and face model from shree-library; needs the `beauty` extra |
 | `ffmpeg` | `run_tool` with readable errors, and `cut`: frame- and sample-exact trimming |
 
 Timing rule (from the approved edits): video is clocked by frame index (`setpts=N/(fps*TB)`) and
@@ -62,20 +62,19 @@ On the Gemini reading, against the approved v3 subtitles (cue starts):
 
 `media/tests/test_align_golden.py` repeats this check when `SHREE_GOLDEN_DIR` holds the transcripts.
 
-## Graphics
+## Beauty (Shimmer)
 
-`render_graphic(graphic, out, emblem=...)` writes one effects-plan graphic as a VP9 WebM with alpha;
-`render_keyword(item, style, out)` writes a keyword PNG; `branding_layer(...)` / `logo_layer(...)` give
-the full-frame static layers. Fonts (Playfair Display, Cinzel, Poppins; SIL OFL) are packaged in
-`data/fonts`, so every render uses the same glyphs.
+`shree_media.beauty`: the laptop's `tools/beauty/beauty_engine_v2.py` (face tracking, colour grade,
+face effects) ported **unchanged** - on the Gemini reading it gives byte-identical frames (0 difference
+on 390 frames checked) - plus a runner for the cloud:
 
-The laptop kept only the keyword-text code (`tools/pro/textfx.py`, ported as is); the cards, panel and
-button were rebuilt from the approved Gemini v3 assets, with layout, fonts and timing measured on them:
+- `load_preset("Shimmer", preset_dir, overrides)`: presets (with `extends`) from `shree-library`.
+- `Job(src, work_dir, cfg, model_path, ..., only=frame_ranges)`: Shimmer only inside `only`
+  (the reading); effect-free sections pass through untouched.
+- `run(job)` / `run_chunk(job, chunk)`: 60 s frame-exact chunks; each finished chunk is renamed into
+  place with a sidecar (preset hash, range, source), so a stopped job redoes only missing chunks and
+  chunks can run as parallel Cloud Run tasks. Frames are picked by frame number from the last keyframe
+  before the chunk (keyframe positions from the packet list), never by timestamp spacing.
+- `concat(chunks, out, expected_frames=...)`: joins without re-encoding, checks the frame count.
 
-| check against the approved assets | result |
-| --- | --- |
-| card widths (from the longest line / title) | Gemini 12/13 and Cancer 10/10 within 1 px; heights exact |
-| CAREER card, mean pixel difference (0-255) | 3.5 entering, about 10.5 fully shown (anti-aliasing at text edges) |
-| card timing | fade 0.3 s; slide +120 px ease-out-back (overshoot -12 px at 0.3 s); lines at 0.70 / 1.17 / 1.57 s; title shimmer 0.85-1.15 s; exit 0.43 s |
-| subscribe pulse | 1 +/- 6 %, period 1.2 s (fit error 0.28 px) |
-| keyword PNG sizes | heights exact, widths within 7 px (the laptop had another Poppins build) |
+Measured on the Gemini proxy (2 CPUs): ~9 frames/s, 330 MB peak; a 60 s chunk takes ~3.5 min.
