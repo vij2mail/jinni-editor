@@ -3,6 +3,7 @@
 These are new (the laptop kept them in memory); they carry the audio-anchored timeline
 that replaced the drifting transcribe.so timestamps:
 
+* ``asr.json``       the raw ASR words exactly as the provider returned them (times may drift)
 * ``pauses.json``    silencedetect pauses (-35 dB, >= 0.18 s)
 * ``words.json``     every word on the audio-anchored timeline
 * ``sentences.json`` sentences built from the words (B-roll and cards time against these)
@@ -65,6 +66,28 @@ class Pauses(_Header):
     def _sorted(self) -> Self:
         _check_sorted(list(self.pauses), "pauses", allow_touch=False)
         return self
+
+
+# --------------------------------------------------------------------------- raw ASR
+
+
+class AsrWord(_Model):
+    """A word as the ASR returned it. Times are NOT trusted (transcribe.so drifts up to ~25 s)."""
+
+    text: str = Field(min_length=1)
+    start: Seconds
+    end: Seconds
+    speaker: str | None = None
+    punctuation: str | None = None
+
+
+class AsrTranscript(_Header):
+    provider: str = Field(description="e.g. 'transcribe.so'")
+    provider_id: str = Field(description="the provider's transcription id")
+    language: str
+    reused: bool = Field(description="True if an existing transcript was reused instead of paying again")
+    charged_usd: float | None = Field(default=None, ge=0, description="what this run paid; 0 when reused")
+    words: list[AsrWord] = Field(min_length=1)
 
 
 # --------------------------------------------------------------------------- words

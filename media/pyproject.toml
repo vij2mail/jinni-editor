@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Editing engine ported from the laptop scripts (M1). Pure functions, no cloud calls."
 requires-python = ">=3.12"
 dependencies = [
+    "httpx>=0.28",
     "numpy>=2.1",
     "shree-contracts",
 ]
