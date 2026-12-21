@@ -19,7 +19,11 @@ updates:
       interval: "weekly"
     labels: ["type:chore", "area:jobs"]
   - package-ecosystem: "terraform"
-    directories: ["/infra/envs/dev", "/infra/envs/prd"]
+    # One grouped PR for envs and modules, so provider pins never disagree.
+    directories: ["/infra/envs/*", "/infra/modules/*"]
     schedule:
       interval: "weekly"
+    groups:
+      terraform:
+        patterns: ["*"]
     labels: ["type:chore", "area:infra"]

@@ -35,27 +35,36 @@ jobs:
       - id: f
         uses: dorny/paths-filter@v3
         with:
+          # A change to this workflow runs every job, so action upgrades are tested end to end.
           filters: |
+            workflow: &workflow
+              - '.github/workflows/**'
             python:
+              - *workflow
               - '**/*.py'
               - '**/pyproject.toml'
               - 'uv.lock'
             contracts:
+              - *workflow
               - 'contracts/**'
             media:
+              - *workflow
               - 'media/**'
               - 'contracts/**'
               - 'evals/**'
             orchestrator:
+              - *workflow
               - 'orchestrator/**'
               - 'contracts/**'
             docker:
+              - *workflow
               - 'jobs/**'
               - 'media/**'
               - 'contracts/**'
               - 'uv.lock'
               - '.dockerignore'
             infra:
+              - *workflow
               - 'infra/**'
 
   lint:
