@@ -12,6 +12,7 @@ no cloud SDKs, so every step runs the same on a laptop, in CI and inside a Cloud
 | `pauses` | silencedetect -35 dB, >= 0.18 s, touching splits merged -> `pauses.json` contract |
 | `asr` | `AsrProvider` interface + `TranscribeSo` client: reuses an earlier transcript of the same recording, per-video spend cap, raw words -> `asr.json` contract |
 | `whisper` | faster-whisper medium, unprompted, chunked at pauses and resumable (per-chunk cache), words in long silences dropped -> `whisper.json`; needs the `whisper` extra |
+| `align` | transcript text (transcribe.so) on Whisper times: coarse map, monotonic weighted chain of anchors, pause-aware spreading -> `words.json` |
 | `ffmpeg` | `run_tool` with readable errors, and `cut`: frame- and sample-exact trimming |
 
 Timing rule (from the approved edits): video is clocked by frame index (`setpts=N/(fps*TB)`) and
@@ -42,3 +43,20 @@ The key comes from Secret Manager secret `transcribe-so-api-key`: Cloud Run Jobs
 is downloaded on first use; on Cloud Run it will come from `shree-library` (M2). Measured on the
 Gemini reading: ~3 GB peak RAM on CPU. Settings are fixed on purpose: never prompted, VAD off,
 no conditioning on previous text, beam 5.
+
+## Alignment (audio-anchored word timeline)
+
+`align(asr, whisper, pauses, duration=..., forced=[...])` -> `Words`. transcribe.so has the better
+words, Whisper the reliable times. Confident pairs (identical words of 4+ letters, within 70 s) give
+a coarse map of the drift, which jumps at silences (up to 47 s on the Gemini reading); then every
+word is matched near either neighbour's offset, the heaviest monotonic chain of pairs becomes the
+anchors, and the words between anchors are spread by length over the speech, skipping pauses.
+
+On the Gemini reading, against the approved v3 subtitles (cue starts):
+
+| | median | p90 | max |
+| --- | --- | --- | --- |
+| raw transcribe.so | 6.0 s | 30.5 s | 54 s |
+| aligned | 0.09 s | 0.90 s | 4.1 s |
+
+`media/tests/test_align_golden.py` repeats this check when `SHREE_GOLDEN_DIR` holds the transcripts.
