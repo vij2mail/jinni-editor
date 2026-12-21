@@ -158,6 +158,14 @@ class CardText(_Model):
     lines: list[str]
 
 
+class PanelText(_Model):
+    """Sun-sign panel content, e.g. 'MITHUN • GEMINI', '2027 • Yearly Reading', sign 'gemini'."""
+
+    title: str
+    subtitle: str = ""
+    sign: str = Field(description="zodiac sign (English, lower case): picks the emblem in shree-library")
+
+
 class Graphic(_Timed):
     id: str
     type: GraphicType
@@ -168,6 +176,7 @@ class Graphic(_Timed):
     height: int = Field(gt=0)
     animation: str = ""
     text: CardText | None = None
+    panel: PanelText | None = None
 
 
 class StaticLayer(_Model):
