@@ -1,5 +1,6 @@
 """Editing engine ported from the laptop scripts (M1). Pure functions, no cloud calls."""
 
+from shree_media.align import align
 from shree_media.audio import ANALYSIS_RATE, Variant, extract_speech, load_wav
 from shree_media.ffmpeg import Encode, FFmpegError, cut, cut_filtergraph, require_tools
 from shree_media.hashing import sha256_file
@@ -17,6 +18,7 @@ __all__ = [
     "FrameRange",
     "MediaInfo",
     "Variant",
+    "align",
     "cut",
     "cut_filtergraph",
     "detect_pauses",
