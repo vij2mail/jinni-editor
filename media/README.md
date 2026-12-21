@@ -64,7 +64,7 @@ On the Gemini reading, against the approved v3 subtitles (cue starts):
 | raw transcribe.so | 6.0 s | 30.5 s | 54 s |
 | aligned | 0.09 s | 0.90 s | 4.1 s |
 
-`media/tests/test_align_golden.py` repeats this check when `SHREE_GOLDEN_DIR` holds the transcripts.
+`media/tests/test_align_golden.py` repeats this check on the golden package (see `evals/README.md`).
 
 ## Beauty (Shimmer)
 
@@ -97,8 +97,7 @@ card has changed between template versions. Exact on the golden videos:
 | Cancer | 264 | 340 | 475 | 26023 (867.433 s) |
 
 A recording without the template raises `SectionError` instead of being edited wrongly. Takes 5-10 s.
-`test_sections.py::test_golden_boundaries` re-checks this when `SHREE_PROXIES_DIR` points at
-`<videoId>/proxy.mp4` folders.
+`test_sections.py::test_golden_boundaries` re-checks this on the golden package (see `evals/README.md`).
 
 ## Graphics
 
@@ -133,7 +132,7 @@ card text, B-roll moments, sign panel, subscribe moment) and the presets. Every 
 | director (`plan/director.py`) | laptop `tools/pro/director.py` copied unchanged: shots from phrases between 0.25 s pauses, cameras A/B/C by loudness + emphasis words, first 25 s and card drawing wide, a jump cut forces a camera change, push-ins, keyword text for spoken months/years (never over a card or B-roll), chapters, dissolves, grade and voice chain from `data/preset_pro.json` |
 | subtitles | one line, <= 9 words and <= 48 characters, on the edit timeline |
 
-Checked on Gemini (`test_plan_golden.py`, needs `SHREE_GOLDEN_DIR`): 19/19 keep ranges within one
+Checked on Gemini (`test_plan_golden.py`, golden package): 19/19 keep ranges within one
 frame of the approved plan; 8/8 B-roll clips start exactly and end within 4 frames of the
 hand-rounded approved ends; camera share A 0.566 / B 0.290 / C 0.144 (approved 0.564 / 0.289 / 0.147);
 the same three keyword texts. On identical inputs the port gives a byte-identical `pro` block and EDL

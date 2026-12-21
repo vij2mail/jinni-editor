@@ -1,16 +1,16 @@
-import os
-from pathlib import Path
-
 import numpy as np
 import pytest
 from shree_contracts.analysis import SectionKind
+from shree_evals import golden as gold
 from shree_media.sections import (
+    OPENING_S,
     Boundaries,
     SectionError,
     detect,
     find_end_card,
     find_opening,
     signatures,
+    thumbnails,
     to_contract,
 )
 
@@ -77,16 +77,22 @@ def test_contract_tiles_the_recording() -> None:
     assert s.seconds(SectionKind.READING) == pytest.approx((15.8333, 853.0333), abs=1e-4)
 
 
-PROXIES = os.environ.get("SHREE_PROXIES_DIR")
 GOLDEN = {
     "fd8bc9bdad744be4b90b29f5220e784a": (264, 340, 475, 25591),  # Gemini
     "806f84b81b9a403ba2d08a430cd56f2c": (264, 340, 475, 26023),  # Cancer
 }
 
 
+needs_golden = pytest.mark.skipif(gold.root() is None, reason="SHREE_GOLDEN_ROOT not set")
+
+
 @pytest.mark.golden
-@pytest.mark.skipif(not PROXIES, reason="SHREE_PROXIES_DIR not set (folder of <videoId>/proxy.mp4)")
+@needs_golden
 @pytest.mark.parametrize(("vid", "want"), GOLDEN.items())
 def test_golden_boundaries(vid: str, want: tuple[int, int, int, int]) -> None:
-    s = detect(Path(str(PROXIES)) / vid / "proxy.mp4", video_id=vid, source_sha256="a" * 64, fps=30)
+    proxy = gold.golden_proxy(vid)
+    if not gold.is_full():  # the 60-s clip has the opening only
+        assert find_opening(thumbnails(proxy, first_s=OPENING_S)) == want[:3]
+        return
+    s = detect(proxy, video_id=vid, source_sha256="a" * 64, fps=30)
     assert tuple(x.start_frame for x in s.sections[1:]) == want

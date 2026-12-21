@@ -1,4 +1,3 @@
-import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -8,6 +7,7 @@ import pytest
 from PIL import Image
 from shree_contracts import EffectsPlan
 from shree_contracts.effects_plan import CardText, Graphic, PanelText
+from shree_evals import golden as gold
 from shree_media.graphics import (
     branding_layer,
     card_frames,
@@ -150,14 +150,11 @@ def test_panel_contract_field_is_optional() -> None:
     PanelText(title="MITHUN • GEMINI", subtitle="2027 • Yearly Reading", sign="gemini")
 
 
-ASSETS = os.environ.get("SHREE_PROXIES_DIR")
-
-
 @pytest.mark.golden
-@pytest.mark.skipif(not ASSETS, reason="SHREE_PROXIES_DIR not set")
+@pytest.mark.skipif(gold.root() is None, reason="SHREE_GOLDEN_ROOT not set")
 def test_career_card_matches_the_approved_webm() -> None:
     g = next(g for g in plan(GEMINI).graphics if g.id == "ge_car")
-    raw = decode(f"{ASSETS}/{GEMINI}/{g.file}")
+    raw = decode(str(gold.golden_file(GEMINI, g.file)))
     ap = np.frombuffer(raw, np.uint8).reshape(-1, g.height, g.width, 4)
     assert g.text is not None
     ours = list(card_frames(g.text, g.duration))

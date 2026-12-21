@@ -15,6 +15,9 @@ module "storage" {
   region      = var.region
   name_prefix = var.project_id
 
+  golden_bucket  = true
+  golden_readers = ["serviceAccount:jinni-ci-plan@${var.project_id}.iam.gserviceaccount.com"]
+
   depends_on = [module.project_base]
 }
 

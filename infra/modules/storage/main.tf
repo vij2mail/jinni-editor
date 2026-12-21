@@ -59,3 +59,39 @@ resource "google_storage_bucket" "this" {
     }
   }
 }
+
+# Golden videos (M1-11): the approved edits' proxies, transcripts and assets that the `golden`
+# tests run on. Private media - never in the public repo. Written by a person (scripts/golden),
+# read by CI through Workload Identity.
+resource "google_storage_bucket" "golden" {
+  count = var.golden_bucket ? 1 : 0
+
+  project                     = var.project_id
+  name                        = "${var.name_prefix}-shree-golden"
+  location                    = var.region
+  storage_class               = "STANDARD"
+  uniform_bucket_level_access = true
+  public_access_prevention    = "enforced"
+  force_destroy               = false
+
+  labels = {
+    app     = "jinni-editor"
+    purpose = "golden"
+  }
+
+  versioning {
+    enabled = true
+  }
+
+  soft_delete_policy {
+    retention_duration_seconds = 604800
+  }
+}
+
+resource "google_storage_bucket_iam_member" "golden_readers" {
+  for_each = var.golden_bucket ? toset(var.golden_readers) : toset([])
+
+  bucket = google_storage_bucket.golden[0].name
+  role   = "roles/storage.objectViewer"
+  member = each.value
+}

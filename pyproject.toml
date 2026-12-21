@@ -75,6 +75,6 @@ testpaths = [
     "tools/jinni_uploader/tests",
 ]
 markers = [
-    "golden: golden-video checks (need fixtures from shree-library)",
+    "golden: golden-video checks (need the golden package: SHREE_GOLDEN_ROOT, see evals/README.md)",
     "llm: calls Gemini (needs credentials)",
 ]
