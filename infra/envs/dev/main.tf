@@ -30,6 +30,7 @@ module "core" {
 }
 
 # Cloud Run Jobs (M2-07); prd uses the same module (M2-09).
+# Production deployment requires prd-release-gate.yml to pass.
 module "jobs" {
   source               = "../../modules/jobs"
   project_id           = var.project_id
