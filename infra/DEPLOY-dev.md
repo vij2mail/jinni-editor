@@ -39,16 +39,21 @@ Applying the saved plan applies exactly what you reviewed.
 ### 2. Publish a tested image (GitHub Actions, Workload Identity, immutable commit tag)
 
 CI's `docker build (shree-media)` job only builds and tests the image; it never pushes. Publishing is
-`.github/workflows/dev-image.yml`, which:
+`.github/workflows/dev-image.yml`, in two jobs:
 
-- runs on merges to `main` that touch the image, or by hand on `main` (any other ref is refused);
-- builds the image, runs the same offline smoke test as CI (Whisper mounted read-only), then signs in
-  as `jinni-ci-deploy` through Workload Identity (no keys; only `main` may use that account, and it
-  can only push images);
-- pushes `us-central1-docker.pkg.dev/jinni-editor-dev/jinni-editor/shree-media:<40-char commit sha>`.
-  Tags are immutable in the repository, so a commit tag always names that one build; re-running for
-  the same commit does not push again;
-- writes the tag and the digest to the run summary.
+1. **verify** (no cloud credentials): builds the image; lints the Dockerfile (hadolint); runs the offline
+   smoke test with Whisper mounted read-only; Trivy fails on any critical fixable vulnerability or any
+   secret found in the image; the dependency audit runs (dev scope: only the owner-approved, expiring
+   exceptions in `security/audit-exceptions.json`); a CycloneDX SBOM is kept as a run artifact for 90
+   days. Pull requests that touch the image run this job too, so the checks are proven before merge.
+2. **push** (only on `main`, only after verify passed): rebuilds from verify's build cache and checks
+   it is the very image verify tested (same image ID); signs in through Workload Identity as
+   `jinni-ci-deploy` (no keys; only `main` may use it; it can only push images); pushes
+   `us-central1-docker.pkg.dev/jinni-editor-dev/jinni-editor/shree-media:<40-char commit sha>`.
+   Tags are immutable, so a commit tag always names that one build; a re-run does not push again.
+   The run summary shows the tag and the digest.
+
+`main` only accepts merges with `ci-ok` green, so every published commit has also passed CI.
 
 After the apply in step 1 (the push that runs on the M2-10 merge itself fails if the account does
 not exist yet; just run it again):
