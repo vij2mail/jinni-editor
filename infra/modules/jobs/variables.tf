@@ -1,0 +1,34 @@
+variable "project_id" {
+  description = "GCP project id"
+  type        = string
+}
+
+variable "region" {
+  description = "Region for the Cloud Run Jobs"
+  type        = string
+}
+
+variable "image" {
+  description = <<-EOT
+    shree-media image for the first create only. Terraform ignores later image changes: the deploy
+    step (CI on merge to dev; manual for prd) rolls new images with `gcloud run jobs update --image`.
+    The default is Google's public placeholder so a plan/apply never depends on a pushed image.
+  EOT
+  type        = string
+  default     = "us-docker.pkg.dev/cloudrun/container/job:latest"
+}
+
+variable "jobs_service_account" {
+  description = "Email of the shared jinni-jobs service account (core module) used by every job except analyze"
+  type        = string
+}
+
+variable "library_bucket" {
+  description = "Name of the library bucket; its models/ folder is mounted read-only into analyze-job"
+  type        = string
+}
+
+variable "job_events_topic" {
+  description = "Pub/Sub topic id the jobs publish their events to (core module)"
+  type        = string
+}

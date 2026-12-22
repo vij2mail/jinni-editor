@@ -12,3 +12,13 @@ output "service_accounts" {
   description = "Service account emails"
   value       = module.core.service_account_emails
 }
+
+output "jobs" {
+  description = "Cloud Run Job names"
+  value       = module.jobs.job_names
+}
+
+output "analyze_service_account" {
+  description = "analyze-job service account (reads the library bucket)"
+  value       = module.jobs.analyze_service_account
+}
