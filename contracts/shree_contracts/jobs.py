@@ -2,9 +2,9 @@
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Annotated
+from typing import Annotated, Self
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from shree_contracts.plan import Sha256, VideoId
 
@@ -47,6 +47,16 @@ class JobArgs(BaseModel):
     work_prefix: GcsUri
     attempt: int = Field(default=1, ge=1, le=10)
     task_count: int = Field(default=1, ge=1, le=64, description="parallel tasks (render chunks)")
+    manifest_uri: GcsUri | None = Field(
+        default=None,
+        description="intake only: Jinni's manifest.json in shree-raw; the files it names sit next to it",
+    )
+
+    @model_validator(mode="after")
+    def _intake_needs_manifest(self) -> Self:
+        if self.job is JobName.INTAKE and self.manifest_uri is None:
+            raise ValueError("intake needs manifest_uri")
+        return self
 
 
 class OutputFile(BaseModel):

@@ -31,3 +31,17 @@ raise SystemExit(run(sys.argv[1:], work))  # JobArgs from --args-json or SHREE_J
 
 Multi-task executions (render chunks) write `manifest.task-NNN.json` and `task-NNN/` folders, and leave
 Firestore status to the orchestrator, which follows their events.
+
+## intake-job and analyze-job (M2-03)
+
+| Job | Phase | Reads | Writes |
+| --- | --- | --- | --- |
+| `intake` | `1-intake` | `JobArgs.manifest_uri` in shree-raw, the original and proxy next to it | `probe.json`, `audio_plain.wav`, `audio_normalised.wav`, `sections.json`, `proxy.mp4` |
+| `analyze` | `2-analysis` | intake's outputs | `pauses.json`, `asr.json`, `whisper.json`, `words.json`, `sentences.json` |
+
+- intake checks the original's size and SHA-256 against the manifest before anything else. It makes
+  a proxy (every frame kept, count checked) only if Jinni sent none. Originals up to 5 GiB (the job's
+  disk is memory).
+- analyze reuses an earlier transcribe.so transcript of the same recording (never pays twice; spend
+  cap $1 per video). The key comes from `TRANSCRIBE_SO_API_KEY` or Secret Manager
+  `transcribe-so-api-key`. Whisper chunks are saved to `2-analysis/whisper-cache/`, so a retry resumes.

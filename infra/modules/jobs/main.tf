@@ -4,7 +4,12 @@
 # analyze-job runs as its own service account, the only one that can read the library bucket today:
 # it mounts the bucket's models/ folder read-only at /mnt/models (Cloud Storage FUSE, M2-08) so
 # Whisper medium is read from Cloud Storage without a 1.5 GB copy in the in-memory /tmp. The other
-# jobs keep the shared jinni-jobs account; their bucket access arrives with the jobs themselves (M2-02+).
+# jobs keep the shared jinni-jobs account.
+#
+# Job runtime access (M2-03): both accounts read and CREATE objects in the work bucket. objectCreator
+# cannot overwrite or delete (replacing an object needs delete), which backs the runtime's create-only
+# writes (if-generation-match: 0). Phase status goes to Firestore (datastore.user). Only the shared
+# account (intake-job) reads the raw bucket; only analyze-job reads the transcribe.so key.
 
 locals {
   models_mount = "/mnt/models"
@@ -67,6 +72,47 @@ resource "google_pubsub_topic_iam_member" "analyze_publish" {
   topic   = var.job_events_topic
   role    = "roles/pubsub.publisher"
   member  = "serviceAccount:${google_service_account.analyze.email}"
+}
+
+locals {
+  runtime_accounts = {
+    jobs    = "serviceAccount:${var.jobs_service_account}"
+    analyze = "serviceAccount:${google_service_account.analyze.email}"
+  }
+  work_roles = ["roles/storage.objectViewer", "roles/storage.objectCreator"]
+  work_grants = {
+    for pair in setproduct(keys(local.runtime_accounts), local.work_roles) :
+    "${pair[0]}:${pair[1]}" => { member = local.runtime_accounts[pair[0]], role = pair[1] }
+  }
+}
+
+resource "google_storage_bucket_iam_member" "work" {
+  for_each = local.work_grants
+
+  bucket = var.work_bucket
+  role   = each.value.role
+  member = each.value.member
+}
+
+resource "google_storage_bucket_iam_member" "intake_raw_read" {
+  bucket = var.raw_bucket
+  role   = "roles/storage.objectViewer"
+  member = local.runtime_accounts["jobs"]
+}
+
+resource "google_project_iam_member" "firestore" {
+  for_each = local.runtime_accounts
+
+  project = var.project_id
+  role    = "roles/datastore.user"
+  member  = each.value
+}
+
+resource "google_secret_manager_secret_iam_member" "analyze_transcribe_key" {
+  project   = var.project_id
+  secret_id = var.transcribe_secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = local.runtime_accounts["analyze"]
 }
 
 resource "google_cloud_run_v2_job" "this" {

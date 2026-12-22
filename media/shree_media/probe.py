@@ -6,6 +6,8 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
+from shree_contracts import MediaProbe
+
 from shree_media.ffmpeg import run_tool
 from shree_media.timebase import as_fraction
 
@@ -110,8 +112,34 @@ def probe(path: str | Path) -> MediaInfo:
     return parse_probe(json.loads(out))
 
 
+run_ffprobe = probe  # the package exports the function as ``shree_media.probe``, hiding this module
+
+
 def count_frames(path: str | Path) -> int:
     """Exact number of video frames (packets of the first video stream), without decoding."""
     out = run_tool(["ffprobe", "-v", "error", "-select_streams", "v:0", "-count_packets",
                     "-show_entries", "stream=nb_read_packets", "-of", "csv=p=0", str(path)])  # fmt: skip
     return int(out.strip().split(",")[0])
+
+
+def to_contract(info: MediaInfo, *, video_id: str, source_sha256: str, total_frames: int) -> MediaProbe:
+    """``probe.json`` for later phases; ``total_frames`` from ``count_frames`` (exact)."""
+    return MediaProbe(
+        videoId=video_id,
+        sourceSha256=source_sha256,
+        width=info.width,
+        height=info.height,
+        fps_num=info.fps.numerator,
+        fps_den=info.fps.denominator,
+        total_frames=total_frames,
+        duration=info.duration,
+        audio_offset=info.audio_offset,
+        sample_rate=info.sample_rate,
+        channels=info.channels,
+        pix_fmt=info.pix_fmt,
+        color_transfer=info.color_transfer,
+        color_primaries=info.color_primaries,
+        color_space=info.color_space,
+        color_range=info.color_range,
+        rotation=info.rotation,
+    )

@@ -32,3 +32,18 @@ variable "job_events_topic" {
   description = "Pub/Sub topic id the jobs publish their events to (core module)"
   type        = string
 }
+
+variable "work_bucket" {
+  description = "Name of the work bucket: jobs read earlier phases' files and create their own there"
+  type        = string
+}
+
+variable "raw_bucket" {
+  description = "Name of the raw bucket: intake-job reads Jinni's upload (original, proxy, manifest)"
+  type        = string
+}
+
+variable "transcribe_secret_id" {
+  description = "Secret Manager secret holding the transcribe.so API key (core module); analyze-job reads it"
+  type        = string
+}

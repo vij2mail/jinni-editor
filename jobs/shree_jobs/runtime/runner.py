@@ -35,6 +35,8 @@ from shree_jobs.runtime.storage import (
     Storage,
     download_verified,
     join,
+    sha256_bytes,
+    sha256_file,
 )
 
 ERROR_MAX = 2000
@@ -99,6 +101,25 @@ class JobContext:
         download_verified(self.storage, f.uri, dest, f.sha256)
         self.inputs.append(f)
         return dest
+
+    def fetch_uri(self, uri: str, sha256: str | None = None, name: str | None = None) -> Path:
+        """Download any object (e.g. the raw upload) into ``in_dir`` and record it as an input. With
+        ``sha256`` the copy must match it; without, its hash is computed and recorded."""
+        dest = self.in_dir / (name or uri.rsplit("/", 1)[-1])
+        if sha256 is not None:
+            download_verified(self.storage, uri, dest, sha256)
+        else:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            self.storage.download_file(uri, dest)
+            sha256 = sha256_file(dest)
+        self.inputs.append(OutputFile(uri=uri, sha256=sha256, bytes=dest.stat().st_size))
+        return dest
+
+    def read_input(self, uri: str) -> bytes:
+        """Read a small object and record it (with its computed hash) as an input."""
+        data = self.storage.read_bytes(uri)
+        self.inputs.append(OutputFile(uri=uri, sha256=sha256_bytes(data), bytes=len(data)))
+        return data
 
 
 Work = Callable[[JobContext], None]

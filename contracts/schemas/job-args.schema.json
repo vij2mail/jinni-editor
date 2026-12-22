@@ -38,6 +38,20 @@
     "job": {
       "$ref": "#/$defs/JobName"
     },
+    "manifest_uri": {
+      "anyOf": [
+        {
+          "pattern": "^gs://[a-z0-9._-]+/.+",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "intake only: Jinni's manifest.json in shree-raw; the files it names sit next to it",
+      "title": "Manifest Uri"
+    },
     "phase": {
       "$ref": "#/$defs/Phase"
     },
