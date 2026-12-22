@@ -1,0 +1,246 @@
+"""Run one job task: status -> work -> outputs -> phase manifest -> status -> job event.
+
+Layout under ``JobArgs.work_prefix`` (the video's folder in the work bucket)::
+
+    <phase>/manifest.json                      written last, once: the phase is complete
+    <phase>/manifest.task-NNN.json             instead, one per task when task_count > 1
+    <phase>/attempt-<a>.<t>/[task-NNN/]<file>  outputs of orchestrator attempt a, Cloud Run attempt t
+
+Every write is create-only. A retry writes into its own attempt folder, so it never meets a half-
+written file from the attempt that failed; the manifest decides which attempt counts. If the manifest
+already exists (the job ran before, or a parallel run won) and its outputs check out, the task is
+SKIPPED and announces the same outputs again.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import tempfile
+import time
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+
+from pydantic import ValidationError
+from shree_contracts import JobArgs, JobEvent, JobStatus, OutputFile, Phase, PhaseManifest
+
+from shree_jobs.runtime.events import EventPublisher
+from shree_jobs.runtime.status import StatusStore
+from shree_jobs.runtime.storage import (
+    AlreadyExistsError,
+    IntegrityError,
+    Storage,
+    download_verified,
+    join,
+)
+
+ERROR_MAX = 2000
+ARGS_ENV = "SHREE_JOB_ARGS"
+
+
+def phase_dir(args: JobArgs, phase: Phase | None = None) -> str:
+    return join(args.work_prefix, (phase or args.phase).value)
+
+
+def manifest_uri(args: JobArgs, task_index: int, phase: Phase | None = None) -> str:
+    name = "manifest.json" if args.task_count == 1 else f"manifest.task-{task_index:03d}.json"
+    return join(phase_dir(args, phase), name)
+
+
+@dataclass
+class TaskEnv:
+    """Cloud Run's per-task variables (all 0 when run by hand)."""
+
+    index: int = 0
+    attempt: int = 0
+    count: int = 1
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str] | None = None) -> TaskEnv:
+        env = os.environ if env is None else env
+        return cls(
+            index=int(env.get("CLOUD_RUN_TASK_INDEX", "0")),
+            attempt=int(env.get("CLOUD_RUN_TASK_ATTEMPT", "0")),
+            count=int(env.get("CLOUD_RUN_TASK_COUNT", "1")),
+        )
+
+
+@dataclass
+class JobContext:
+    """What a job's work function gets. Put every output file under ``out_dir``."""
+
+    args: JobArgs
+    task: TaskEnv
+    storage: Storage
+    work_dir: Path
+    inputs: list[OutputFile] = field(default_factory=list)
+    cost_usd: float = 0.0
+
+    @property
+    def out_dir(self) -> Path:
+        return self.work_dir / "out"
+
+    @property
+    def in_dir(self) -> Path:
+        return self.work_dir / "in"
+
+    def phase_manifest(self, phase: Phase, task_index: int = 0, task_count: int = 1) -> PhaseManifest:
+        """The manifest of an earlier phase of this video (it must exist)."""
+        args = self.args.model_copy(update={"task_count": task_count})
+        data = self.storage.read_bytes(manifest_uri(args, task_index, phase))
+        return PhaseManifest.model_validate_json(data)
+
+    def fetch(self, f: OutputFile, name: str | None = None) -> Path:
+        """Download an earlier output into ``in_dir``, check its SHA-256 and record it as an input."""
+        dest = self.in_dir / (name or f.uri.rsplit("/", 1)[-1])
+        download_verified(self.storage, f.uri, dest, f.sha256)
+        self.inputs.append(f)
+        return dest
+
+
+Work = Callable[[JobContext], None]
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _check_outputs(storage: Storage, manifest: PhaseManifest) -> None:
+    for f in manifest.outputs:
+        info = storage.stat(f.uri)
+        if info is None:
+            raise IntegrityError(f"manifest lists {f.uri} but it does not exist")
+        if info.bytes != f.bytes or info.sha256 != f.sha256:
+            raise IntegrityError(f"{f.uri} does not match the manifest (bytes/SHA-256)")
+
+
+def _existing_manifest(storage: Storage, uri: str) -> PhaseManifest | None:
+    if storage.stat(uri) is None:
+        return None
+    manifest = PhaseManifest.model_validate_json(storage.read_bytes(uri))
+    _check_outputs(storage, manifest)
+    return manifest
+
+
+def _upload_outputs(ctx: JobContext, attempt: str) -> list[OutputFile]:
+    base = join(phase_dir(ctx.args), f"attempt-{attempt}")
+    if ctx.args.task_count > 1:
+        base = join(base, f"task-{ctx.task.index:03d}")
+    outputs = []
+    for local in sorted(p for p in ctx.out_dir.rglob("*") if p.is_file()):
+        rel = local.relative_to(ctx.out_dir).as_posix()
+        info = ctx.storage.upload_file(local, join(base, rel))
+        assert info.sha256 is not None
+        outputs.append(OutputFile(uri=info.uri, sha256=info.sha256, bytes=info.bytes))
+    return outputs
+
+
+def run_task(
+    args: JobArgs,
+    work: Work,
+    *,
+    storage: Storage,
+    status: StatusStore,
+    events: EventPublisher,
+    task: TaskEnv | None = None,
+    scratch: Path | None = None,
+) -> JobStatus:
+    """Run ``work`` for one task. Returns SUCCEEDED/SKIPPED; on failure records it, announces it and
+    re-raises (so the process exits non-zero and Cloud Run may retry)."""
+    task = task or TaskEnv()
+    if task.count != args.task_count:
+        raise ValueError(f"Cloud Run started {task.count} task(s) but JobArgs.task_count={args.task_count}")
+    attempt = f"{args.attempt}.{task.attempt}"
+    track = args.task_count == 1  # multi-task phases are tracked by the orchestrator from events
+    started = time.monotonic()
+    m_uri = manifest_uri(args, task.index)
+    outputs: list[OutputFile] = []
+    cost = 0.0
+
+    def announce(result: JobStatus, error: str | None = None) -> None:
+        at = _now()
+        if track:
+            status.finish(args.run_id, args.phase, result, at, cost)
+        events.publish(
+            JobEvent(
+                video_id=args.video_id,
+                run_id=args.run_id,
+                phase=args.phase,
+                job=args.job,
+                status=result,
+                outputs=outputs,
+                seconds=round(time.monotonic() - started, 3),
+                cost_usd=cost,
+                error=error,
+                finished_at=at,
+                task_index=task.index,
+                task_attempt=task.attempt,
+            )
+        )
+
+    try:
+        if track:
+            status.start(args.run_id, args.phase, _now())
+        done = _existing_manifest(storage, m_uri)
+        if done is None:
+            with tempfile.TemporaryDirectory(prefix=f"{args.job.value}-", dir=scratch) as tmp:
+                ctx = JobContext(args=args, task=task, storage=storage, work_dir=Path(tmp))
+                ctx.out_dir.mkdir()
+                ctx.in_dir.mkdir()
+                work(ctx)
+                outputs = _upload_outputs(ctx, attempt)
+                cost = ctx.cost_usd
+                manifest = PhaseManifest(
+                    video_id=args.video_id,
+                    run_id=args.run_id,
+                    phase=args.phase,
+                    job=args.job,
+                    task_index=task.index,
+                    task_count=args.task_count,
+                    attempt=attempt,
+                    inputs=ctx.inputs,
+                    outputs=outputs,
+                    seconds=round(time.monotonic() - started, 3),
+                    cost_usd=cost,
+                    finished_at=_now(),
+                )
+            try:
+                storage.write_bytes(m_uri, manifest.model_dump_json(indent=2).encode(), "application/json")
+            except AlreadyExistsError:
+                done = _existing_manifest(storage, m_uri)  # a parallel run finished first: use its result
+        if done is not None:
+            outputs, cost = done.outputs, 0.0
+            announce(JobStatus.SKIPPED)
+            return JobStatus.SKIPPED
+        announce(JobStatus.SUCCEEDED)
+        return JobStatus.SUCCEEDED
+    except BaseException as exc:
+        error = f"{type(exc).__name__}: {exc}"[:ERROR_MAX]
+        try:
+            announce(JobStatus.FAILED, error)
+        except Exception as report_exc:
+            print(f"could not record the failure: {report_exc!r}", file=sys.stderr)
+        raise
+
+
+def load_args(argv: list[str], env: Mapping[str, str] | None = None) -> JobArgs:
+    """JobArgs from ``--args-json '<json>'`` or the SHREE_JOB_ARGS variable (the orchestrator sets one
+    per execution through Cloud Run's overrides)."""
+    env = os.environ if env is None else env
+    raw = None
+    if "--args-json" in argv:
+        i = argv.index("--args-json")
+        if i + 1 >= len(argv):
+            raise SystemExit("--args-json needs a value")
+        raw = argv[i + 1]
+    elif env.get(ARGS_ENV):
+        raw = env[ARGS_ENV]
+    if raw is None:
+        raise SystemExit(f"job arguments missing: pass --args-json '<json>' or set {ARGS_ENV}")
+    try:
+        return JobArgs.model_validate(json.loads(raw))
+    except (json.JSONDecodeError, ValidationError) as e:
+        raise SystemExit(f"invalid job arguments: {e}") from e

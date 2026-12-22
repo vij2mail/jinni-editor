@@ -16,6 +16,7 @@ from shree_contracts import (
     JobEvent,
     Manifest,
     Pauses,
+    PhaseManifest,
     Plan,
     RunDoc,
     Sections,
@@ -37,6 +38,7 @@ MODELS: dict[str, type[BaseModel]] = {
     "analysis-sections": Sections,
     "job-args": JobArgs,
     "job-event": JobEvent,
+    "phase-manifest": PhaseManifest,
     "video-doc": VideoDoc,
     "run-doc": RunDoc,
 }
