@@ -28,3 +28,16 @@ module "core" {
 
   depends_on = [module.project_base]
 }
+
+# Cloud Run Jobs (M2-07). Dev only for now: prd gets them when production is ready to deploy
+# (and only after prd-release-gate.yml passes).
+module "jobs" {
+  source               = "../../modules/jobs"
+  project_id           = var.project_id
+  region               = var.region
+  jobs_service_account = module.core.service_account_emails["jobs"]
+  library_bucket       = module.storage.bucket_names["library"]
+  job_events_topic     = module.core.job_events_topic
+
+  depends_on = [module.project_base]
+}
