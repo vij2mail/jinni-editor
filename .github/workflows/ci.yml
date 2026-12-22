@@ -199,12 +199,13 @@ jobs:
           tags: shree-media:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: image runs and size budget (2.5 GB)
+      - name: image works offline (Whisper, Face Landmarker, ffmpeg, Raqm)
+        run: docker run --rm --network none --entrypoint python shree-media:ci -m shree_jobs.smoke
+      - name: size budget (3.0 GB uncompressed)
         run: |
-          docker run --rm --entrypoint python shree-media:ci -c "import shree_jobs, shree_media, shree_contracts; print('ok')"
           size=$(docker image inspect shree-media:ci --format '{{.Size}}')
-          echo "image size: $size bytes"
-          test "$size" -lt 2500000000
+          echo "image size: $size bytes" | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$size" -lt 3000000000
       - name: trivy scan (critical, fixable)
         run: |
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.58.1 \

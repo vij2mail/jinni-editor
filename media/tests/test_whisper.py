@@ -11,6 +11,7 @@ from shree_media.whisper import (
     WhisperSettings,
     drop_repeats,
     drop_words_in_pauses,
+    load_model,
     plan_chunks,
     speech_spans,
     transcribe_words,
@@ -198,3 +199,23 @@ def test_repetition_loops_dropped() -> None:
         for k, t in enumerate(["मेरा", "आपका", "आपका", "आपका", "आपका", "नाम", "नाम", "है"])
     ]
     assert [x.text for x in drop_repeats(w)] == ["मेरा", "नाम", "नाम", "है"]
+
+
+def test_load_model_uses_a_baked_in_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The image bakes the converted model in a plain folder: load it from there, not from the hub."""
+    import sys
+    import types
+
+    calls: list[tuple[str, dict[str, Any]]] = []
+
+    class WhisperModel:
+        def __init__(self, name: str, **kw: Any) -> None:
+            calls.append((name, kw))
+
+    monkeypatch.setitem(sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=WhisperModel))
+    (tmp_path / "model.bin").write_bytes(b"")
+    load_model(WhisperSettings(), tmp_path)
+    assert calls[-1][0] == str(tmp_path) and calls[-1][1]["download_root"] is None
+    load_model(WhisperSettings(), tmp_path / "hub-cache")
+    assert calls[-1][0] == "medium" and calls[-1][1]["download_root"] == str(tmp_path / "hub-cache")
+    assert calls[-1][1]["compute_type"] == "int8"

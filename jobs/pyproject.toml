@@ -3,7 +3,7 @@ name = "shree-jobs"
 version = "0.1.0"
 description = "Cloud Run Job entry points: intake, analyze, assets, render, qc (M2)."
 requires-python = ">=3.12"
-dependencies = ["shree-contracts", "shree-media"]
+dependencies = ["shree-contracts", "shree-media[whisper,beauty]"]
 
 [build-system]
 requires = ["hatchling>=1.25"]
