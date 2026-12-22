@@ -79,7 +79,9 @@ check **`ci-ok`**. Any change under `.github/workflows/` runs every job.
 - GCP: two projects (dev, prd), region **us-central1**. CI deploys to dev on merge; prd is manual.
 - Models: Gemini (Pro tier for chapters/retakes/card text, Flash tier for B-roll picks/QC). ASR:
   **transcribe.so** for the first build behind an ASR adapter; Chirp 3 (`us` endpoint, hi-IN, 20-min chunks
-  with word timestamps) is tested later (M7-01). Whisper (faster-whisper medium) runs inside analyze-job.
+  with word timestamps) is tested later (M7-01). Whisper (faster-whisper medium) runs inside analyze-job;
+  its model is not in the image but read from the library bucket (`models/`, read-only Cloud Storage
+  mount at `/mnt/models`, SHA-256 checked; pins in `media/shree_media/data/models.json`).
   MediaPipe (Shimmer filter) runs inside render-job. Veo optional later, replacing Kling.
 - Human gate: final approval only (review_ui behind IAP). Gate 1 (transcript review) is on hold.
 

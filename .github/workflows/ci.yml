@@ -199,13 +199,25 @@ jobs:
           tags: shree-media:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: image works offline (Whisper, Face Landmarker, ffmpeg, Raqm)
-        run: docker run --rm --network none --entrypoint python shree-media:ci -m shree_jobs.smoke
-      - name: size budget (3.0 GB uncompressed)
+      # Whisper is not in the image: on Cloud Run analyze-job mounts it read-only from the library
+      # bucket. Here the same pinned files (public model, fine to cache) are mounted the same way.
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/models
+          key: whisper-${{ hashFiles('media/shree_media/data/models.json') }}
+      - name: fetch the pinned Whisper model (SHA-256 checked)
+        run: |
+          test -f "$RUNNER_TEMP/models/whisper/faster-whisper-medium/08e178d48790749d25932bbc082711ddcfdfbc4f/model.bin" \
+            || python3 jobs/fetch_models.py fetch whisper-medium "$RUNNER_TEMP/models"
+      - name: image works offline (Whisper from a read-only mount, Face Landmarker, ffmpeg, Raqm)
+        run: >-
+          docker run --rm --network none -v "$RUNNER_TEMP/models:/mnt/models:ro"
+          --entrypoint python shree-media:ci -m shree_jobs.smoke
+      - name: size budget (1.0 GB)
         run: |
           size=$(docker image inspect shree-media:ci --format '{{.Size}}')
           echo "image size: $size bytes" | tee -a "$GITHUB_STEP_SUMMARY"
-          test "$size" -lt 3000000000
+          test "$size" -lt 1000000000
       - name: trivy scan (critical, fixable)
         run: |
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.58.1 \
