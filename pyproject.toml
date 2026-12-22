@@ -18,6 +18,10 @@ dev = [
 
 [tool.uv]
 package = false
+# MediaPipe asks for opencv-contrib-python (GUI build, +250 MB, needs X/GL libs) while shree-media
+# uses opencv-python-headless: both install the same `cv2` package, so whichever lands last wins.
+# Keep only the headless build (same OpenCV version; the Face Landmarker does not use contrib).
+override-dependencies = ["opencv-contrib-python; sys_platform == 'never'"]
 
 [tool.uv.workspace]
 members = [

@@ -96,12 +96,16 @@ class WhisperSettings:
 def load_model(settings: WhisperSettings, download_root: str | Path | None = None) -> WhisperLike:
     from faster_whisper import WhisperModel  # optional extra: shree-media[whisper]
 
+    # A directory that holds the converted model itself (the shree-media image bakes one in at
+    # $SHREE_WHISPER_MODEL_DIR) is loaded directly, without the Hugging Face hub; otherwise
+    # ``download_root`` is the hub cache that ``settings.model_size`` is fetched into.
+    local = download_root is not None and (Path(download_root) / "model.bin").is_file()
     model: WhisperLike = WhisperModel(
-        settings.model_size,
+        str(download_root) if local else settings.model_size,
         device="cpu",
         compute_type=settings.compute_type,
         cpu_threads=settings.cpu_threads,
-        download_root=None if download_root is None else str(download_root),
+        download_root=None if download_root is None or local else str(download_root),
     )
     return model
 
