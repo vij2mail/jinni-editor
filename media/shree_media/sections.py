@@ -51,7 +51,9 @@ class SectionError(ValueError):
 
 @cache
 def signatures() -> dict[str, np.ndarray]:
-    raw = json.loads(resources.files("shree_media.data").joinpath("section_signatures.json").read_text())
+    raw = json.loads(
+        resources.files("shree_media.data").joinpath("section_signatures.json").read_text(encoding="utf-8")
+    )
     return {k: np.asarray(raw[k], np.float32) for k in ("welcome", "disclaimer", "thank_you")}
 
 

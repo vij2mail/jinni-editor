@@ -214,5 +214,5 @@ def run(
         "camera_frames": dict(pp.camera_frames),
         "anchor": [pp.ax, pp.ay],
     }
-    dst.with_suffix(".json").write_text(json.dumps(rep, indent=1))
+    dst.with_suffix(".json").write_text(json.dumps(rep, indent=1), encoding="utf-8")
     return rep

@@ -40,10 +40,10 @@ def test_alignment_matches_approved_subtitles(vid: str) -> None:
     pauses_file, duration, (skip_a, skip_b), (max_median, max_p90, max_far) = VIDEOS[vid]
     asr = AsrTranscript.model_validate_json(gold.golden_file(vid, "asr.json").read_text(encoding="utf-8"))
     wh = AsrTranscript.model_validate_json(gold.golden_file(vid, "whisper.json").read_text(encoding="utf-8"))
-    p = json.loads((ROOT / "media/tests/fixtures" / pauses_file).read_text())["pauses"]
+    p = json.loads((ROOT / "media/tests/fixtures" / pauses_file).read_text(encoding="utf-8"))["pauses"]
     words = align(asr, wh, [(x["start"], x["end"]) for x in p], duration=duration)
 
-    plan = json.loads((ROOT / f"contracts/tests/fixtures/{vid}/plan_v3.json").read_text())
+    plan = json.loads((ROOT / f"contracts/tests/fixtures/{vid}/plan_v3.json").read_text(encoding="utf-8"))
     keep = [(k["start"], k["end"]) for k in plan["keepRanges"]]
 
     def to_source(e: float) -> float:

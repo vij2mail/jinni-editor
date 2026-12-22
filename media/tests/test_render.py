@@ -147,7 +147,7 @@ def _plan(src_sha: str) -> dict[str, Any]:
                                         "source_end": 7.6, "x": 120, "y": 820}]},
             "transitions": {"enabled": True, "audio_micro_crossfade_ms": 6, "dissolves": []},
             "audio": {"enabled": True, "params": json.loads(
-                (ROOT / "media/shree_media/data/preset_pro.json").read_text())["audio"]},
+                (ROOT / "media/shree_media/data/preset_pro.json").read_text(encoding="utf-8"))["audio"]},
         },
     }  # fmt: skip
 
@@ -160,7 +160,7 @@ def media(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     m: dict[str, Any] = _make_media(d)
     plan = _plan(sha256_file(m["src"]))
     m["plan"] = d / "effects-plan.json"
-    m["plan"].write_text(json.dumps(plan))
+    m["plan"].write_text(json.dumps(plan), encoding="utf-8")
     m["dir"] = d
     return m
 
@@ -191,7 +191,7 @@ def test_render_end_to_end_passes_verify(media: dict[str, Any]) -> None:
 @needs_ffmpeg
 def test_verify_catches_a_one_frame_slip(media: dict[str, Any]) -> None:
     out = next((media["dir"] / "out").glob("*.mp4"))
-    plan = json.loads(media["plan"].read_text())
+    plan = json.loads(media["plan"].read_text(encoding="utf-8"))
     info = vfy.probe(str(media["src"]))
     franges = [(0, 360), (376, 900)]  # the second range one frame late
     rep = vfy.verify(str(out), str(media["src"]), str(media["src"]), plan, franges, FPS, 0.0, 0.0)

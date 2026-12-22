@@ -131,7 +131,7 @@ def chunk_done(job: Job, chunk: Chunk) -> bool:
     side = _sidecar(out)
     if not (out.exists() and side.exists()):
         return False
-    meta = json.loads(side.read_text())
+    meta = json.loads(side.read_text(encoding="utf-8"))
     return meta.get("key") == job.key and meta.get("frames") == len(chunk.frames)
 
 
@@ -196,7 +196,7 @@ def run_chunk(
         )
     os.replace(tmp, out)
     meta = {"key": job.key, "frames": n, "face_missing": misses, "seconds": round(time.time() - t0, 1)}
-    _sidecar(out).write_text(json.dumps(meta))
+    _sidecar(out).write_text(json.dumps(meta), encoding="utf-8")
     log.info("chunk %d (%d frames) done in %.1f s", chunk.index, n, time.time() - t0)
     return out
 
@@ -212,7 +212,7 @@ def concat(chunks: Sequence[Path], out: str | Path, *, expected_frames: int) -> 
     if out.exists():
         raise FileExistsError(out)
     lst = out.with_suffix(".txt")
-    lst.write_text("".join(f"file '{Path(c).resolve()}'\n" for c in chunks))
+    lst.write_text("".join(f"file '{Path(c).resolve()}'\n" for c in chunks), encoding="utf-8")
     try:
         run_tool(["ffmpeg", "-v", "error", "-nostdin", "-n", "-f", "concat", "-safe", "0", "-i", str(lst),
                   "-c", "copy", str(out)])  # fmt: skip

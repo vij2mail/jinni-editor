@@ -23,12 +23,16 @@ CHUNK_S = 20 / 30  # 3 chunks of 20 frames
 
 
 def write_presets(d: Path) -> Path:
-    (d / "Soft.json").write_text(json.dumps({"name": "Soft", "glow": {"enabled": True, "strength": 30},
-                                             "color_grade": {"enabled": True, "strength": 10}}))  # fmt: skip
+    soft = {
+        "name": "Soft",
+        "glow": {"enabled": True, "strength": 30},
+        "color_grade": {"enabled": True, "strength": 10},
+    }
+    (d / "Soft.json").write_text(json.dumps(soft), encoding="utf-8")
     (d / "Shimmer.json").write_text(
-        json.dumps({"name": "Shimmer", "extends": "Soft", "glow": {"strength": 65}})
+        json.dumps({"name": "Shimmer", "extends": "Soft", "glow": {"strength": 65}}), encoding="utf-8"
     )
-    (d / "Loop.json").write_text(json.dumps({"name": "Loop", "extends": "Loop"}))
+    (d / "Loop.json").write_text(json.dumps({"name": "Loop", "extends": "Loop"}), encoding="utf-8")
     return d
 
 

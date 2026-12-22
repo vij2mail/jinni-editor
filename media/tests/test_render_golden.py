@@ -31,7 +31,7 @@ def test_golden_render_passes_verify(vid: str, tmp_path: Path) -> None:
     else:  # the 60-s clip is a cut of the proxy: same frames, its own hash
         plan["proxySha256"] = sha256_file(proxy)
     plan_path = tmp_path / "effects-plan.json"
-    plan_path.write_text(json.dumps(plan))
+    plan_path.write_text(json.dumps(plan), encoding="utf-8")
     out = tmp_path / "out" / f"{vid}_reference.mp4"
     opts = Options(
         beauty_cfg={}, face_model=Path("none"), reference_from_proxy=True, reference_intermediate=proxy,

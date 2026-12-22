@@ -154,13 +154,13 @@ def build(proxies: Path, beauty: Path, analysis: Path, out: Path) -> Path:
             for p in files
         },
     }  # fmt: skip
-    (out / "golden.json").write_text(json.dumps(manifest, indent=1))
+    (out / "golden.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
     return out
 
 
 def check(root: Path, variant: str) -> list[str]:
     """Problems with a fetched package (missing files, wrong SHA-256); empty = good."""
-    manifest = json.loads((root / "golden.json").read_text())
+    manifest = json.loads((root / "golden.json").read_text(encoding="utf-8"))
     problems = []
     for rel, meta in manifest["files"].items():
         if variant not in meta["variants"]:

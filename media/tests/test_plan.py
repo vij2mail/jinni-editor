@@ -32,7 +32,7 @@ EDGES = [0, 264, 340, 475, 25591, 25652]  # frame-exact sections of the Gemini r
 
 
 def _pauses(name: str) -> list[tuple[float, float]]:
-    d = json.loads((ROOT / "media/tests/fixtures" / name).read_text())
+    d = json.loads((ROOT / "media/tests/fixtures" / name).read_text(encoding="utf-8"))
     return [(p["start"], p["end"]) for p in d["pauses"]]
 
 
@@ -43,7 +43,7 @@ def approved() -> dict:
 
 @pytest.fixture(scope="module")
 def approved_keeps() -> list[tuple[float, float]]:
-    plan = json.loads((FIX / "plan_v3.json").read_text())
+    plan = json.loads((FIX / "plan_v3.json").read_text(encoding="utf-8"))
     return [(k["start"], k["end"]) for k in plan["keepRanges"]]
 
 
@@ -181,7 +181,7 @@ def test_cards_panel_and_subscribe_positions(approved: dict, approved_keeps: lis
 def test_director_matches_the_approved_pro_preset(approved: dict) -> None:
     pauses = _pauses("gemini_pauses.json")
     words = _synthetic_words(pauses, EDGES[3] / FPS, EDGES[4] / FPS)
-    preset = json.loads((ROOT / "media/shree_media/data/preset_pro.json").read_text())
+    preset = json.loads((ROOT / "media/shree_media/data/preset_pro.json").read_text(encoding="utf-8"))
     rng = np.random.default_rng(1)
     audio = (rng.standard_normal(int(DURATION * 16000)) * 0.05).astype(np.float32)
     wl = [{"t": w.text, "s": w.start, "e": w.end} for w in words.words]
@@ -251,7 +251,7 @@ def test_build_produces_valid_plan_effects_edl_and_srt(approved: dict) -> None:
         video_id=VID, source_sha256=SHA, source_file="gemini.mov", fps=FPS, width=1920, height=1080,
         duration=DURATION, sections=sections, trim_pauses=_pauses("gemini_trim_pauses.json"), pauses=pauses,
         words=words, decisions=dec, beauty_preset={"name": "Shimmer", **approved["beauty"]["parameters"]},
-        pro_preset=json.loads((ROOT / "media/shree_media/data/preset_pro.json").read_text()),
+        pro_preset=json.loads((ROOT / "media/shree_media/data/preset_pro.json").read_text(encoding="utf-8")),
         speech_16k=np.full(int(DURATION * 16000), 0.02, np.float32), asset_prefix="ge",
     )  # fmt: skip
     ed = build(inp, card_size=lambda t: (600, 400), keyword_size=lambda w, p, s: (200, 130))

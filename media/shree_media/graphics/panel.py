@@ -26,10 +26,16 @@ RADIUS = 22
 FADE_IN, FADE_OUT = 0.4, 0.35
 
 
+# Formats Pillow may open for a sign emblem (stills + the animated GIFs in Horoscope/). Pillow picks
+# the decoder from the file's content, not its name, so anything else (TIFF above all: CVE-2026-137940
+# is a crafted TIFF) is refused with UnidentifiedImageError even when it is named .png.
+EMBLEM_FORMATS = ("PNG", "JPEG", "WEBP", "GIF")
+
+
 def _emblem_frames(path: str | Path) -> list[tuple[Image.Image, float]]:
     """(frame fitted to the window, seconds it shows) for a still image or an animated GIF."""
     w, h = WINDOW[2] - WINDOW[0], WINDOW[3] - WINDOW[1]
-    with Image.open(path) as im:
+    with Image.open(path, formats=EMBLEM_FORMATS) as im:
         out = []
         for fr in ImageSequence.Iterator(im):
             dur = (fr.info.get("duration") or 100) / 1000

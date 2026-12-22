@@ -73,6 +73,7 @@ testpaths = [
     "services/review_ui/tests",
     "evals/tests",
     "tools/jinni_uploader/tests",
+    "scripts/tests",
 ]
 markers = [
     "golden: golden-video checks (need the golden package: SHREE_GOLDEN_ROOT, see evals/README.md)",

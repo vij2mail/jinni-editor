@@ -99,7 +99,7 @@ jobs:
           version: ${{ env.UV_VERSION }}
           enable-cache: true
       # shree_media's cut tests run real ffmpeg on tiny synthetic clips (they skip without it)
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg libegl1
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg libfribidi0 libegl1
       - run: uv python install ${{ env.PYTHON_VERSION }}
       - run: uv sync --all-packages --frozen
       - run: uv run pytest -m "not golden and not llm" --cov --cov-report=term-missing
@@ -150,7 +150,7 @@ jobs:
         with:
           version: ${{ env.UV_VERSION }}
           enable-cache: true
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg libegl1 libgles2 libgl1
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg libfribidi0 libegl1 libgles2 libgl1
       - uses: google-github-actions/auth@v3
         with:
           workload_identity_provider: projects/440028121651/locations/global/workloadIdentityPools/github/providers/jinni-editor
@@ -294,7 +294,20 @@ jobs:
         with:
           version: ${{ env.UV_VERSION }}
       - run: uv export --all-packages --frozen --no-hashes --no-emit-workspace -o /tmp/req.txt
-      - run: uvx pip-audit -r /tmp/req.txt --strict
+      # Strict audit. The only exceptions are the dev-scoped, expiring, owner-approved entries in
+      # security/audit-exceptions.json (validated by the script; an expired one fails this job).
+      - name: pip-audit (dev scope)
+        run: python3 scripts/security_audit.py --scope dev --requirements /tmp/req.txt
+      # What a production release would see (no exceptions). Reported here, enforced by
+      # prd-release-gate.yml, which every production deployment must pass.
+      - name: production release gate (report only)
+        id: prd
+        continue-on-error: true
+        run: python3 scripts/security_audit.py --scope prd --requirements /tmp/req.txt
+      - if: steps.prd.outcome == 'failure'
+        run: |
+          echo "::warning title=Production release blocked::a known vulnerability has a dev-only exception (security/audit-exceptions.json); prd-release-gate.yml fails until it is fixed"
+          echo "### Production release blocked: dependency audit has dev-only exceptions" >> "$GITHUB_STEP_SUMMARY"
 
   ci-ok:
     # The one required check: green when every job above passed or was skipped by path filters.

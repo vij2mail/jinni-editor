@@ -42,7 +42,7 @@ VIDEOS: dict[str, dict[str, Any]] = {
 def _pauses(name: str) -> list[tuple[float, float]]:
     return [
         (p["start"], p["end"])
-        for p in json.loads((ROOT / "media/tests/fixtures" / name).read_text())["pauses"]
+        for p in json.loads((ROOT / "media/tests/fixtures" / name).read_text(encoding="utf-8"))["pauses"]
     ]
 
 
@@ -83,7 +83,7 @@ def _build(vid: str) -> tuple[Any, dict[str, Any]]:
             video_id=vid, source_sha256=v["sha"], source_file=f"{vid}.mov", fps=30.0, width=1920, height=1080,
             duration=v["duration"], sections=sections, trim_pauses=_pauses(f"{v['pauses']}_trim_pauses.json"),
             pauses=pauses, words=words, decisions=dec, beauty_preset={"name": "Shimmer", **ap["beauty"]["parameters"]},
-            pro_preset=json.loads((ROOT / "media/shree_media/data/preset_pro.json").read_text()),
+            pro_preset=json.loads((ROOT / "media/shree_media/data/preset_pro.json").read_text(encoding="utf-8")),
             speech_16k=x16, asset_prefix=v["prefix"],
         ),
         card_size=lambda t: sizes[t.title],
@@ -97,7 +97,8 @@ def test_plan_matches_the_approved_edit(vid: str) -> None:
     ed, ap = _build(vid)
     fix = ROOT / f"contracts/tests/fixtures/{vid}"
     gold_keeps = [
-        (k["start"], k["end"]) for k in json.loads((fix / "plan_v3.json").read_text())["keepRanges"]
+        (k["start"], k["end"])
+        for k in json.loads((fix / "plan_v3.json").read_text(encoding="utf-8"))["keepRanges"]
     ]
     keeps = [(k.start, k.end) for k in ed.plan.keepRanges]
     assert len(keeps) == len(gold_keeps)

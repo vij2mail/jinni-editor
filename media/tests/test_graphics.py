@@ -166,3 +166,20 @@ def test_career_card_matches_the_approved_webm() -> None:
     for k in (9, 90, 150):
         o, a = np.array(ours[k], float)[:, :w], ap[k].astype(float)[:, :w]
         assert np.abs(over(o) - over(a)).mean() < 13, k
+
+
+def test_text_layout_requires_raqm(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without Raqm (Windows Pillow wheels lack FriBiDi) cards come out 2-13 px wider than the
+    approved ones, so drawing text must stop with a clear error instead."""
+    from PIL import features
+    from shree_media.graphics import style
+
+    style.font.cache_clear()
+    monkeypatch.setattr(features, "check_feature", lambda name: name != "raqm")
+    try:
+        with pytest.raises(style.TextLayoutError, match="FriBiDi"):
+            card_size(CardText(title="CAREER", lines=["One"]))
+    finally:
+        monkeypatch.undo()
+        style.font.cache_clear()
+    assert card_size(CardText(title="X", lines=["a", "b"])) == (580, 338)

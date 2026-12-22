@@ -1,0 +1,19 @@
+{
+  "policy": "Temporary, documented exceptions to the dependency audit (pip-audit --strict). Each one names one vulnerability in exact package versions, applies to the DEV scope only, is approved by the repo owner and expires at most 30 days after approval. Production (scope prd) never takes exceptions: scripts/security_audit.py --scope prd fails while any known vulnerability is present. See security/README.md.",
+  "exceptions": [
+    {
+      "id": "CVE-2026-137940",
+      "aliases": ["GHSA-rr9w-vmjp-9cg9"],
+      "package": "pillow",
+      "versions": ["13.0.0"],
+      "scope": "dev",
+      "approved_by": "Vijay Lucky (@vij2mail), repo owner",
+      "approved_on": "2026-12-22",
+      "expires_on": "2027-01-20",
+      "reason": "No patched Pillow release exists yet (13.0.0 is the latest on PyPI; the advisory covers releases through 13.1.0). Pillow cannot be removed: every card, panel and keyword graphic is drawn with it.",
+      "exposure": "Integer overflow in ImageMath's integer divide/modulo (DIV_I, MOD_I): INT32_MIN / -1 crashes the process. Reached by a crafted TIFF that decodes to a mode I image, then an ImageMath divide or modulo by -1.",
+      "mitigation": "shree_media never calls ImageMath. The only images it opens (channel logo, sign emblems) go through Image.open(..., formats=...) limited to PNG/JPEG/WEBP (+GIF for emblems), so a TIFF is refused whatever its file name; media/tests/test_image_formats.py checks this. The files come from the owner's own library bucket.",
+      "remove_when": "A Pillow release that fixes CVE-2026-137940 is on PyPI: bump pillow in uv.lock, delete this entry, and production unblocks."
+    }
+  ]
+}

@@ -37,7 +37,9 @@ def test_gemini_cut_gaps_fall_inside_detected_pauses() -> None:
     """Detected on the plain audio of the Gemini recording (-35 dB, >= 0.18 s): every gap the
     approved v3 plan removed lies inside one detected pause, with >= 0.25 s of pause either side."""
     pauses = Pauses.model_validate_json((FIX / "gemini_pauses.json").read_text(encoding="utf-8"))
-    plan = json.loads((CONTRACT_FIX / "fd8bc9bdad744be4b90b29f5220e784a" / "plan_v3.json").read_text())
+    plan = json.loads(
+        (CONTRACT_FIX / "fd8bc9bdad744be4b90b29f5220e784a" / "plan_v3.json").read_text(encoding="utf-8")
+    )
     keep = plan["keepRanges"]
     for a, b in pairwise(keep):
         g0, g1 = a["end"], b["start"]
