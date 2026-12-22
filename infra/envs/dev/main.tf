@@ -29,8 +29,8 @@ module "core" {
   depends_on = [module.project_base]
 }
 
-# Cloud Run Jobs (M2-07). Dev only for now: prd gets them when production is ready to deploy
-# (and only after prd-release-gate.yml passes).
+# Cloud Run Jobs (M2-07); prd uses the same module (M2-09).
+# Production deployment requires prd-release-gate.yml to pass.
 module "jobs" {
   source               = "../../modules/jobs"
   project_id           = var.project_id
