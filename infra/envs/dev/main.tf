@@ -41,3 +41,12 @@ module "jobs" {
 
   depends_on = [module.project_base]
 }
+
+# Image push from GitHub Actions on main (M2-10). Dev only.
+module "ci_deploy" {
+  source     = "../../modules/ci_deploy"
+  project_id = var.project_id
+  region     = var.region
+
+  depends_on = [module.project_base]
+}

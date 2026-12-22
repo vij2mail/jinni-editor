@@ -8,8 +8,20 @@ runs it, opens the baked-in Face Landmarker on a frame, checks OpenCV, Pillow's 
 import os
 import sys
 import time
+from pathlib import Path
 
 import numpy as np
+
+
+def _assert_read_only(folder: Path) -> None:
+    """The job must not be able to write the model folder (read-only volume on Cloud Run, :ro in CI)."""
+    probe = folder / ".smoke-write-test"
+    try:
+        probe.write_bytes(b"")
+    except OSError:
+        return
+    probe.unlink(missing_ok=True)
+    raise AssertionError(f"{folder} is writable: the models mount must be read-only")
 
 
 def main() -> int:
@@ -18,10 +30,13 @@ def main() -> int:
     from shree_media.whisper import WhisperSettings, load_model
 
     settings = WhisperSettings()
-    model = load_model(settings, mounted_dir("whisper-medium"))  # SHA-256s checked first
+    folder = mounted_dir("whisper-medium")
+    model = load_model(settings, folder)  # SHA-256s checked first
     segments, _ = model.transcribe(np.zeros(2 * 16_000, np.float32), **settings.kwargs())
     list(segments)
+    _assert_read_only(folder)
     took = time.monotonic() - t
+    print(f"whisper: {folder} not writable, SHA-256 ok")
     print(f"whisper: {settings.model_size} {settings.compute_type} loaded and ran in {took:.1f} s")
 
     import mediapipe as mp

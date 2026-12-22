@@ -36,6 +36,12 @@ resource "google_artifact_registry_repository" "images" {
   description   = "Container images for jinni-editor (shree-media, services)"
   format        = "DOCKER"
 
+  # A tag, once pushed, can never point at another image: images are tagged with their git commit
+  # (dev-image.yml), so a commit tag always means exactly that build.
+  docker_config {
+    immutable_tags = true
+  }
+
   cleanup_policies {
     id     = "keep-recent"
     action = "KEEP"

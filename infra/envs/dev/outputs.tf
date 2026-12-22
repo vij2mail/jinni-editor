@@ -22,3 +22,8 @@ output "analyze_service_account" {
   description = "analyze-job service account (reads the library bucket)"
   value       = module.jobs.analyze_service_account
 }
+
+output "ci_deploy_service_account" {
+  description = "GitHub Actions image-push service account (main only)"
+  value       = module.ci_deploy.service_account
+}

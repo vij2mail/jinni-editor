@@ -212,7 +212,7 @@ jobs:
       - name: image works offline (Whisper from a read-only mount, Face Landmarker, ffmpeg, Raqm)
         run: >-
           docker run --rm --network none -v "$RUNNER_TEMP/models:/mnt/models:ro"
-          --entrypoint python shree-media:ci -m shree_jobs.smoke
+          shree-media:ci smoke
       - name: size budget (1.0 GB)
         run: |
           size=$(docker image inspect shree-media:ci --format '{{.Size}}')
