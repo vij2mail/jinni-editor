@@ -7,6 +7,7 @@ from typing import Any
 import numpy as np
 import pytest
 from shree_contracts.analysis import AsrWord
+from shree_media.models import ModelIntegrityError
 from shree_media.whisper import (
     WhisperSettings,
     drop_repeats,
@@ -214,7 +215,10 @@ def test_load_model_uses_a_baked_in_directory(tmp_path: Path, monkeypatch: pytes
 
     monkeypatch.setitem(sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=WhisperModel))
     (tmp_path / "model.bin").write_bytes(b"")
-    load_model(WhisperSettings(), tmp_path)
+    with pytest.raises(ModelIntegrityError, match="not the pinned one"):  # checked before loading
+        load_model(WhisperSettings(), tmp_path)
+    assert calls == []
+    load_model(WhisperSettings(), tmp_path, verify=False)
     assert calls[-1][0] == str(tmp_path) and calls[-1][1]["download_root"] is None
     load_model(WhisperSettings(), tmp_path / "hub-cache")
     assert calls[-1][0] == "medium" and calls[-1][1]["download_root"] == str(tmp_path / "hub-cache")

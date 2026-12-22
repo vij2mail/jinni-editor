@@ -93,13 +93,23 @@ class WhisperSettings:
         }
 
 
-def load_model(settings: WhisperSettings, download_root: str | Path | None = None) -> WhisperLike:
+def load_model(
+    settings: WhisperSettings, download_root: str | Path | None = None, *, verify: bool = True
+) -> WhisperLike:
+    """Load Whisper on CPU.
+
+    ``download_root`` holding ``model.bin`` (the library bucket's mounted copy, see
+    ``shree_media.models.model_dir("whisper-medium")``) is loaded directly, after its files are
+    checked against the pinned SHA-256s (``verify``); otherwise it is the Hugging Face hub cache that
+    ``settings.model_size`` is fetched into (laptop runs).
+    """
     from faster_whisper import WhisperModel  # optional extra: shree-media[whisper]
 
-    # A directory that holds the converted model itself (the shree-media image bakes one in at
-    # $SHREE_WHISPER_MODEL_DIR) is loaded directly, without the Hugging Face hub; otherwise
-    # ``download_root`` is the hub cache that ``settings.model_size`` is fetched into.
     local = download_root is not None and (Path(download_root) / "model.bin").is_file()
+    if local and verify:
+        from shree_media.models import verify as verify_model
+
+        verify_model("whisper-medium", str(download_root))
     model: WhisperLike = WhisperModel(
         str(download_root) if local else settings.model_size,
         device="cpu",

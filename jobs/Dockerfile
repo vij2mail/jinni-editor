@@ -1,14 +1,16 @@
 # shree-media: the one image every Cloud Run Job runs (intake, analyze, assets, render, qc).
-# FFmpeg, MediaPipe (Shimmer), faster-whisper and both models are baked in, so a job never downloads
-# anything at run time (HF_HUB_OFFLINE). Every downloaded file is pinned by SHA-256 (jobs/fetch_models.py).
-# Budget: < 3.0 GB uncompressed (checked in CI, "docker build (shree-media)"); the Whisper medium
-# weights alone are 1.53 GB, kept as-is because the golden Whisper data was made with them.
+# FFmpeg, MediaPipe (Shimmer), faster-whisper and the Face Landmarker are baked in. The Whisper medium
+# model (1.53 GB) is not: only analyze-job uses it, reading it from the library bucket through a
+# read-only Cloud Storage volume mount at $SHREE_MODELS_DIR (checked against pinned SHA-256s before
+# loading). Downloads are pinned in media/shree_media/data/models.json (jobs/fetch_models.py).
+# Budget: < 1.0 GB as measured in CI ("docker build (shree-media)").
 
 # ---- models: fetched once, verified, copied into the final image ----------------------------------
 FROM python:3.12-slim-bookworm AS models
 
-COPY jobs/fetch_models.py /tmp/fetch_models.py
-RUN python /tmp/fetch_models.py /models \
+COPY media/shree_media/data/models.json /tmp/media/shree_media/data/models.json
+COPY jobs/fetch_models.py /tmp/jobs/fetch_models.py
+RUN python /tmp/jobs/fetch_models.py fetch face-landmarker /models \
     && chmod -R a=rX /models
 
 # ---- build: the locked Python environment (no dev tools) ------------------------------------------
@@ -47,8 +49,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PATH="/app/.venv/bin:${PATH}" \
     HF_HUB_OFFLINE=1 \
-    SHREE_WHISPER_MODEL_DIR=/opt/models/whisper-medium \
-    SHREE_FACE_MODEL=/opt/models/face_landmarker.task
+    SHREE_MODELS_DIR=/mnt/models \
+    SHREE_FACE_MODEL=/opt/models/face-landmarker/face_landmarker.task
 
 WORKDIR /app
 COPY --from=build /app/.venv /app/.venv

@@ -1,0 +1,7 @@
+# gitleaks: default rules, plus one narrow allowlist.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Pinned SHA-256 digests of public model files (a key named tokenizer.json trips the generic-api-key rule); the file holds only public URLs and digests"
+paths = ['''^media/shree_media/data/models\.json$''']

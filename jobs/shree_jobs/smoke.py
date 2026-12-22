@@ -1,7 +1,8 @@
 """``python -m shree_jobs.smoke``: prove the image has everything a job needs, offline.
 
-Run by CI on the built image with ``--network none``: loads the baked-in Whisper model and runs it,
-opens the baked-in Face Landmarker on a frame, checks OpenCV, Pillow's Raqm layout and ffmpeg.
+Run by CI on the built image with ``--network none`` and the Whisper model mounted read-only at
+``$SHREE_MODELS_DIR`` (as the library bucket is on Cloud Run): checks the model's SHA-256s, loads and
+runs it, opens the baked-in Face Landmarker on a frame, checks OpenCV, Pillow's Raqm layout and ffmpeg.
 """
 
 import os
@@ -13,10 +14,11 @@ import numpy as np
 
 def main() -> int:
     t = time.monotonic()
+    from shree_media.models import mounted_dir
     from shree_media.whisper import WhisperSettings, load_model
 
     settings = WhisperSettings()
-    model = load_model(settings, os.environ["SHREE_WHISPER_MODEL_DIR"])
+    model = load_model(settings, mounted_dir("whisper-medium"))  # SHA-256s checked first
     segments, _ = model.transcribe(np.zeros(2 * 16_000, np.float32), **settings.kwargs())
     list(segments)
     took = time.monotonic() - t

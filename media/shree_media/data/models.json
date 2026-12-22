@@ -1,0 +1,22 @@
+{
+  "_doc": "Model files the jobs use, pinned by SHA-256. jobs/fetch_models.py downloads them (and uploads Whisper to the library bucket); shree_media.models checks them before use. Changing a hash or revision changes what Whisper hears: the golden Whisper data was made with these exact weights.",
+  "whisper-medium": {
+    "about": "faster-whisper medium (CTranslate2, float16 weights, loaded as int8). Systran/faster-whisper-medium; MIT licence (OpenAI Whisper). Not in the image: read from the library bucket through a read-only Cloud Storage volume mount (only analyze-job needs it).",
+    "source": "https://huggingface.co/Systran/faster-whisper-medium/resolve/08e178d48790749d25932bbc082711ddcfdfbc4f",
+    "path": "whisper/faster-whisper-medium/08e178d48790749d25932bbc082711ddcfdfbc4f",
+    "files": {
+      "model.bin": "9b45e1009dcc4ab601eff815b61d80e60ce3fd8c74c1a14f4a282258286b51ae",
+      "config.json": "3622a2ddc41ec0e0fd4e68c13c6830f03b90c38d89aaad184de02c8c642cf807",
+      "tokenizer.json": "fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab",
+      "vocabulary.txt": "34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913"
+    }
+  },
+  "face-landmarker": {
+    "about": "MediaPipe Face Landmarker (float16, v1), the model the laptop's beauty engine uses; Apache-2.0. Baked into the image (3.6 MB).",
+    "source": "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1",
+    "path": "face-landmarker",
+    "files": {
+      "face_landmarker.task": "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"
+    }
+  }
+}
