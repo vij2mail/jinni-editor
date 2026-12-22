@@ -3,8 +3,9 @@ name: dev image
 # Push the shree-media image to the dev Artifact Registry after a merge to main (M2-10):
 #   us-central1-docker.pkg.dev/jinni-editor-dev/jinni-editor/shree-media:<git sha>
 # The image is built and smoke-tested here (same check as CI, Whisper mounted read-only), then pushed
-# by jinni-ci-deploy: a push-only account that only main can use. Jobs keep running their current
-# image until someone rolls the new one (`gcloud run jobs update --image`); prd is never touched.
+# by jinni-ci-deploy: a push-only account that only main can use (Workload Identity, no keys). The
+# repository's tags are immutable, so a commit tag always names that one build. Jobs keep running
+# their current image until it is rolled with scripts\deploy\roll_dev_image.cmd; prd is never touched.
 
 on:
   push:
@@ -31,6 +32,8 @@ env:
 jobs:
   push:
     name: build, smoke-test, push (dev)
+    # Workload Identity only lets main use jinni-ci-deploy; refuse other refs before building.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -63,7 +66,18 @@ jobs:
           workload_identity_provider: projects/440028121651/locations/global/workloadIdentityPools/github/providers/jinni-editor
           service_account: jinni-ci-deploy@jinni-editor-dev.iam.gserviceaccount.com
       - run: gcloud auth configure-docker us-central1-docker.pkg.dev --quiet
-      - name: push
+      - name: push (immutable commit tag)
         run: |
-          docker push "$IMAGE:$GITHUB_SHA"
-          echo "pushed \`$IMAGE:$GITHUB_SHA\`" | tee -a "$GITHUB_STEP_SUMMARY"
+          # The repository has immutable tags: a second push of the same commit tag is refused.
+          if gcloud artifacts docker images describe "$IMAGE:$GITHUB_SHA" --format="value(image_summary.digest)" >/dev/null 2>&1; then
+            echo "::notice::$IMAGE:$GITHUB_SHA already exists - not pushing again"
+          else
+            docker push "$IMAGE:$GITHUB_SHA"
+          fi
+          digest=$(gcloud artifacts docker images describe "$IMAGE:$GITHUB_SHA" --format="value(image_summary.digest)")
+          {
+            echo "### shree-media image (dev)"
+            echo "- tag: \`$IMAGE:$GITHUB_SHA\`"
+            echo "- digest: \`$IMAGE@$digest\`"
+            echo "- roll into the five jobs: \`scripts\\deploy\\roll_dev_image.cmd $GITHUB_SHA\`"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
