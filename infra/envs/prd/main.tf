@@ -25,3 +25,17 @@ module "core" {
 
   depends_on = [module.project_base]
 }
+
+# Cloud Run Jobs (M2-07 module, M2-09). Planned in CI like everything here; applied by hand only,
+# after the Whisper model is published to the prd library bucket
+# (scripts\models\publish_whisper.cmd prd) and .github/workflows/prd-release-gate.yml passes.
+module "jobs" {
+  source               = "../../modules/jobs"
+  project_id           = var.project_id
+  region               = var.region
+  jobs_service_account = module.core.service_account_emails["jobs"]
+  library_bucket       = module.storage.bucket_names["library"]
+  job_events_topic     = module.core.job_events_topic
+
+  depends_on = [module.project_base]
+}
