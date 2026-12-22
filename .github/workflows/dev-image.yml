@@ -1,0 +1,69 @@
+name: dev image
+
+# Push the shree-media image to the dev Artifact Registry after a merge to main (M2-10):
+#   us-central1-docker.pkg.dev/jinni-editor-dev/jinni-editor/shree-media:<git sha>
+# The image is built and smoke-tested here (same check as CI, Whisper mounted read-only), then pushed
+# by jinni-ci-deploy: a push-only account that only main can use. Jobs keep running their current
+# image until someone rolls the new one (`gcloud run jobs update --image`); prd is never touched.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "jobs/**"
+      - "media/**"
+      - "contracts/**"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".github/workflows/dev-image.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dev-image
+  cancel-in-progress: false
+
+env:
+  IMAGE: us-central1-docker.pkg.dev/jinni-editor-dev/jinni-editor/shree-media
+
+jobs:
+  push:
+    name: build, smoke-test, push (dev)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: jobs/Dockerfile
+          push: false
+          load: true
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
+          cache-from: type=gha
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/models
+          key: whisper-${{ hashFiles('media/shree_media/data/models.json') }}
+      - name: fetch the pinned Whisper model (SHA-256 checked)
+        run: |
+          test -f "$RUNNER_TEMP/models/whisper/faster-whisper-medium/08e178d48790749d25932bbc082711ddcfdfbc4f/model.bin" \
+            || python3 jobs/fetch_models.py fetch whisper-medium "$RUNNER_TEMP/models"
+      - name: smoke test (offline, Whisper mounted read-only)
+        run: >-
+          docker run --rm --network none -v "$RUNNER_TEMP/models:/mnt/models:ro"
+          "$IMAGE:$GITHUB_SHA" smoke
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: projects/440028121651/locations/global/workloadIdentityPools/github/providers/jinni-editor
+          service_account: jinni-ci-deploy@jinni-editor-dev.iam.gserviceaccount.com
+      - run: gcloud auth configure-docker us-central1-docker.pkg.dev --quiet
+      - name: push
+        run: |
+          docker push "$IMAGE:$GITHUB_SHA"
+          echo "pushed \`$IMAGE:$GITHUB_SHA\`" | tee -a "$GITHUB_STEP_SUMMARY"
