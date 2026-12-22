@@ -11,7 +11,7 @@ the approved plans themselves are in `contracts/tests/fixtures/`.
 
 | variant | what | when |
 | --- | --- | --- |
-| `60s` (~300 MB) | first 60 s of each proxy + transcripts, analysis audio, approved assets, the laptop beauty engine | every PR that touches media/contracts/evals (`media golden checks` in `ci.yml`, part of `ci-ok`) |
+| `60s` (~300 MB) | first 60 s of each proxy + transcripts, analysis audio, approved assets, the laptop beauty engine | every PR that touches media/contracts/evals (`media golden checks` in `ci.yml`, part of `ci-ok`); fetched from the private bucket on each run, never stored in the Actions cache |
 | `full` (~1 GB) | + the whole proxies | Mondays and on demand (`golden-full.yml`) |
 
 What runs (`pytest -m golden`, both videos unless noted):

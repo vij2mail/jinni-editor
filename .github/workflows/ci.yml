@@ -131,6 +131,8 @@ jobs:
     # Golden videos (M1-11): the approved Gemini and Cancer edits, 60-s variant (~300 MB) from the
     # private dev golden bucket, read through Workload Identity (no OIDC token for Dependabot or
     # fork PRs, so they skip). The full variant runs weekly in golden-full.yml.
+    # Never cache .golden (actions/cache): in this public repo any run, including a fork PR's own
+    # workflow, can restore default-branch caches, which would bypass the private bucket.
     name: media golden checks
     needs: changes
     if: >-
@@ -155,11 +157,6 @@ jobs:
         with:
           workload_identity_provider: projects/440028121651/locations/global/workloadIdentityPools/github/providers/jinni-editor
           service_account: jinni-ci-plan@jinni-editor-dev.iam.gserviceaccount.com
-      - uses: actions/cache@v4
-        with:
-          path: .golden
-          key: golden-v1-60s-${{ github.run_id }}
-          restore-keys: golden-v1-60s-
       - run: uv python install ${{ env.PYTHON_VERSION }}
       - run: uv sync --all-packages --frozen --extra beauty
       - name: fetch the golden package (60-s variant, SHA-256 checked)
