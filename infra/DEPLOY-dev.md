@@ -5,8 +5,9 @@ approval and must pass `.github/workflows/prd-release-gate.yml` first.
 
 ## What gets created
 
-`terraform -chdir=infra/envs/dev plan` on `main` **after M2-10 merges** shows **11 to add, 1 to change,
-0 to destroy** (before M2-10 merges it shows only the 8 job resources):
+`terraform -chdir=infra/envs/dev plan` on `main` after M2-10 merges shows **3 to add, 1 to change,
+0 to destroy** now that the 8 M2-07 resources are applied (on a fresh project: 11 to add, 1 to change).
+The rows marked M2-07 below already exist in dev:
 
 | Resource | From | What it is |
 | --- | --- | --- |
