@@ -136,7 +136,7 @@ def test_cache_from_other_settings_is_ignored(tmp_path: Path) -> None:
     cache = tmp_path / "cache"
     cache.mkdir()
     (cache / "whisper_000_0.000_30.000.json").write_text(
-        json.dumps({"v": 1, "settings": "small", "words": []})
+        json.dumps({"v": 1, "settings": "small", "words": []}), encoding="utf-8"
     )
     model = FakeModel()
     r = transcribe_words(

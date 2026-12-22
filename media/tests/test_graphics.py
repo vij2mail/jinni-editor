@@ -1,4 +1,3 @@
-import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -8,6 +7,7 @@ import pytest
 from PIL import Image
 from shree_contracts import EffectsPlan
 from shree_contracts.effects_plan import CardText, Graphic, PanelText
+from shree_evals import golden as gold
 from shree_media.graphics import (
     branding_layer,
     card_frames,
@@ -150,14 +150,11 @@ def test_panel_contract_field_is_optional() -> None:
     PanelText(title="MITHUN • GEMINI", subtitle="2027 • Yearly Reading", sign="gemini")
 
 
-ASSETS = os.environ.get("SHREE_PROXIES_DIR")
-
-
 @pytest.mark.golden
-@pytest.mark.skipif(not ASSETS, reason="SHREE_PROXIES_DIR not set")
+@pytest.mark.skipif(gold.root() is None, reason="SHREE_GOLDEN_ROOT not set")
 def test_career_card_matches_the_approved_webm() -> None:
     g = next(g for g in plan(GEMINI).graphics if g.id == "ge_car")
-    raw = decode(f"{ASSETS}/{GEMINI}/{g.file}")
+    raw = decode(str(gold.golden_file(GEMINI, g.file)))
     ap = np.frombuffer(raw, np.uint8).reshape(-1, g.height, g.width, 4)
     assert g.text is not None
     ours = list(card_frames(g.text, g.duration))
@@ -169,3 +166,20 @@ def test_career_card_matches_the_approved_webm() -> None:
     for k in (9, 90, 150):
         o, a = np.array(ours[k], float)[:, :w], ap[k].astype(float)[:, :w]
         assert np.abs(over(o) - over(a)).mean() < 13, k
+
+
+def test_text_layout_requires_raqm(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without Raqm (Windows Pillow wheels lack FriBiDi) cards come out 2-13 px wider than the
+    approved ones, so drawing text must stop with a clear error instead."""
+    from PIL import features
+    from shree_media.graphics import style
+
+    style.font.cache_clear()
+    monkeypatch.setattr(features, "check_feature", lambda name: name != "raqm")
+    try:
+        with pytest.raises(style.TextLayoutError, match="FriBiDi"):
+            card_size(CardText(title="CAREER", lines=["One"]))
+    finally:
+        monkeypatch.undo()
+        style.font.cache_clear()
+    assert card_size(CardText(title="X", lines=["a", "b"])) == (580, 338)

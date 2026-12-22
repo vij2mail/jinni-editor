@@ -1,0 +1,30 @@
+name: prd release gate
+
+# The security gate every production deployment must pass (call it with `uses:` and `needs:` it
+# before any step that changes jinni-editor-prd). It audits the locked dependencies with NO
+# exceptions: the dev-only entries in security/audit-exceptions.json never apply here, so while
+# CVE-2026-137940 (Pillow) is unpatched this gate fails and production stays blocked.
+# Today nothing deploys to prd from GitHub (CI's service account is read-only there; prd changes
+# are made by hand from Vijay's machine): run this gate on demand before doing so.
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  UV_VERSION: "0.11.32"
+
+jobs:
+  audit:
+    name: prd dependency audit (no exceptions)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: uv export --all-packages --frozen --no-hashes --no-emit-workspace -o /tmp/req.txt
+      - run: python3 scripts/security_audit.py --scope prd --requirements /tmp/req.txt

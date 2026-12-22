@@ -1,0 +1,49 @@
+name: golden (full)
+
+# The full golden variant (M1-11): the whole Gemini and Cancer proxies (~1 GB): section boundaries
+# on the full recording, alignment, plan builder, and full-length reference renders with verify.
+# Weekly and on demand; every pull request runs the 60-s variant in ci.yml ("media golden checks").
+
+on:
+  schedule:
+    - cron: "17 9 * * 1" # Mondays 09:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: golden-full
+  cancel-in-progress: false
+
+env:
+  UV_VERSION: "0.11.32"
+  PYTHON_VERSION: "3.12"
+
+jobs:
+  golden-full:
+    name: golden (full)
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      SHREE_GOLDEN_ROOT: ${{ github.workspace }}/.golden
+      SHREE_GOLDEN_VARIANT: full
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg libfribidi0 libegl1 libgles2 libgl1
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: projects/440028121651/locations/global/workloadIdentityPools/github/providers/jinni-editor
+          service_account: jinni-ci-plan@jinni-editor-dev.iam.gserviceaccount.com
+      - run: uv python install ${{ env.PYTHON_VERSION }}
+      - run: uv sync --all-packages --frozen --extra beauty
+      - name: fetch the golden package (full variant, SHA-256 checked)
+        run: uv run python -m shree_evals.golden fetch --bucket jinni-editor-dev-shree-golden --variant full --dest .golden
+      - run: uv run pytest -m golden -p no:cacheprovider -v

@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any
 
 from shree_media.beauty import runner as beauty
-from shree_media.ffmpeg import require_tools, run_tool
+from shree_media.ffmpeg import filter_complex_file_args, require_tools, run_tool
 from shree_media.hashing import sha256_file
 from shree_media.render import audio, graph, pro_pass, verify
 from shree_media.timebase import FrameRange
@@ -148,12 +148,12 @@ def render(
     inputs, fc = graph.build_graph(plan, info["w"], info["h"], fps, info["dur"], franges, a_offset, vg, vl,
                                    P=asset_resolver(asset_root))  # fmt: skip
     gpath = work / "graph.txt"
-    gpath.write_text(";\n".join(fc), encoding="utf-8")
+    gpath.write_text(";\n".join(fc), encoding="utf-8", newline="\n")
     tmp = work / "render.mp4"
     enc = (["-preset", "medium", "-crf", "20", "-maxrate", "3000k", "-bufsize", "6000k"] if ref_mode
            else ["-preset", "slow", "-crf", "16"])  # fmt: skip
     run_tool(["ffmpeg", "-n", "-v", "error", "-nostdin", "-i", str(inter), "-i", str(src), *inputs,
-              "-filter_complex_script", str(gpath), "-map", "[vout]", "-map", "[aout]",
+              *filter_complex_file_args(gpath), "-map", "[vout]", "-map", "[aout]",
               "-c:v", "libx264", *enc, "-pix_fmt", "yuv420p", "-r", str(fps),
               "-c:a", "aac", "-b:a", "256k", "-ar", str(graph.SR), "-movflags", "+faststart", str(tmp)])  # fmt: skip
 
@@ -163,7 +163,7 @@ def render(
     report.update({"source": str(src), "sourceSha256": digest, "plan": str(Path(plan_path).resolve()),
                    "work": str(work), "resolution": f"{info['w']}x{info['h']}", "fps": fps,
                    "reference_mode": ref_mode})  # fmt: skip
-    (work / "render_report.json").write_text(json.dumps(report, indent=2))
+    (work / "render_report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     if not report["passed"]:
         raise RenderError(f"verification failed - output NOT published. See {work / 'render_report.json'}")
     if out.exists():

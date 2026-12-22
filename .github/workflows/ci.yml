@@ -99,7 +99,7 @@ jobs:
           version: ${{ env.UV_VERSION }}
           enable-cache: true
       # shree_media's cut tests run real ffmpeg on tiny synthetic clips (they skip without it)
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg libfribidi0 libegl1
       - run: uv python install ${{ env.PYTHON_VERSION }}
       - run: uv sync --all-packages --frozen
       - run: uv run pytest -m "not golden and not llm" --cov --cov-report=term-missing
@@ -128,22 +128,40 @@ jobs:
           uv run python scripts/schema_breaking_check.py "origin/${{ github.base_ref }}"
 
   media-golden:
+    # Golden videos (M1-11): the approved Gemini and Cancer edits, 60-s variant (~300 MB) from the
+    # private dev golden bucket, read through Workload Identity (no OIDC token for Dependabot or
+    # fork PRs, so they skip). The full variant runs weekly in golden-full.yml.
+    # Never cache .golden (actions/cache): in this public repo any run, including a fork PR's own
+    # workflow, can restore default-branch caches, which would bypass the private bucket.
     name: media golden checks
     needs: changes
-    if: needs.changes.outputs.media == 'true'
+    if: >-
+      (needs.changes.outputs.media == 'true' || github.event_name != 'pull_request') &&
+      github.actor != 'dependabot[bot]' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      SHREE_GOLDEN_ROOT: ${{ github.workspace }}/.golden
+      SHREE_GOLDEN_VARIANT: 60s
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
         with:
           version: ${{ env.UV_VERSION }}
           enable-cache: true
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg libfribidi0 libegl1 libgles2 libgl1
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: projects/440028121651/locations/global/workloadIdentityPools/github/providers/jinni-editor
+          service_account: jinni-ci-plan@jinni-editor-dev.iam.gserviceaccount.com
       - run: uv python install ${{ env.PYTHON_VERSION }}
-      - run: uv sync --all-packages --frozen
-      # Golden fixtures (60-s clips of the approved Gemini and Cancer edits) arrive with M1-11;
-      # until then this runs the marker and passes when no golden tests exist (exit code 5).
-      - run: uv run pytest -m golden || [ $? -eq 5 ]
+      - run: uv sync --all-packages --frozen --extra beauty
+      - name: fetch the golden package (60-s variant, SHA-256 checked)
+        run: uv run python -m shree_evals.golden fetch --bucket jinni-editor-dev-shree-golden --variant 60s --dest .golden
+      - run: uv run pytest -m golden -p no:cacheprovider
 
   orchestrator-evals:
     name: orchestrator evals
@@ -273,7 +291,20 @@ jobs:
         with:
           version: ${{ env.UV_VERSION }}
       - run: uv export --all-packages --frozen --no-hashes --no-emit-workspace -o /tmp/req.txt
-      - run: uvx pip-audit -r /tmp/req.txt --strict
+      # Strict audit. The only exceptions are the dev-scoped, expiring, owner-approved entries in
+      # security/audit-exceptions.json (validated by the script; an expired one fails this job).
+      - name: pip-audit (dev scope)
+        run: python3 scripts/security_audit.py --scope dev --requirements /tmp/req.txt
+      # What a production release would see (no exceptions). Reported here, enforced by
+      # prd-release-gate.yml, which every production deployment must pass.
+      - name: production release gate (report only)
+        id: prd
+        continue-on-error: true
+        run: python3 scripts/security_audit.py --scope prd --requirements /tmp/req.txt
+      - if: steps.prd.outcome == 'failure'
+        run: |
+          echo "::warning title=Production release blocked::a known vulnerability has a dev-only exception (security/audit-exceptions.json); prd-release-gate.yml fails until it is fixed"
+          echo "### Production release blocked: dependency audit has dev-only exceptions" >> "$GITHUB_STEP_SUMMARY"
 
   ci-ok:
     # The one required check: green when every job above passed or was skipped by path filters.

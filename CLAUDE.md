@@ -30,6 +30,9 @@ i.e. Seema Vijay) into an approved, branded edit, automatically, on Google Cloud
   Removing a field or making one required is a breaking change: bump `schemaVersion`.
 - Never overwrite: every Cloud Storage write uses `if-generation-match: 0`; originals are never modified;
   approved outputs are never replaced.
+- Dependency audit: no global ignores. Temporary exceptions only in `security/audit-exceptions.json`
+  (dev scope, owner-approved, expire within 30 days). Production never takes exceptions: any prd
+  deployment must pass `.github/workflows/prd-release-gate.yml` (blocked while CVE-2026-137940 is open).
 
 ## Commands
 

@@ -1,5 +1,7 @@
 """Thin, testable wrapper around the ffmpeg/ffprobe binaries and the frame-exact cut graph."""
 
+import functools
+import re
 import shutil
 import subprocess
 from collections.abc import Sequence
@@ -52,6 +54,39 @@ def audio_align_filter(audio_offset: float, sample_rate: int = SAMPLE_RATE) -> s
     if shift < 0:
         return f"atrim=start_sample={-shift},"
     return ""
+
+
+_VERSION_RE = re.compile(r"ffmpeg version n?(\d+)\.(\d+)")
+
+
+def parse_major(version_line: str) -> int | None:
+    """Major version from ``ffmpeg -version``'s first line; None for git builds (``N-118000-g…``,
+    ``2026-05-06-git-…``), which are newer than any release."""
+    m = _VERSION_RE.match(version_line.strip())
+    return int(m.group(1)) if m else None
+
+
+@functools.cache
+def ffmpeg_major(binary: str = "ffmpeg") -> int | None:
+    out = run_tool([binary, "-hide_banner", "-version"])
+    return parse_major(out.splitlines()[0] if out else "")
+
+
+def filter_complex_file_args(
+    path: str | Path, *, major: int | None = None, binary: str = "ffmpeg"
+) -> list[str]:
+    """Arguments that read the complex filtergraph from ``path``, for the ffmpeg that will run it.
+
+    FFmpeg 7.0 replaced ``-filter_complex_script FILE`` with the generic ``-/filter_complex FILE``
+    and later releases (e.g. 9.0.2, the Windows build) removed the old option; Ubuntu 24.04 (CI)
+    ships 6.1, which only knows the old one. A file is used rather than ``-filter_complex GRAPH``
+    because render graphs are long enough to break Windows' 32 767-character command line.
+    """
+    if major is None:
+        major = ffmpeg_major(binary)
+    if major is not None and major < 7:
+        return ["-filter_complex_script", str(path)]
+    return ["-/filter_complex", str(path)]
 
 
 def run_tool(cmd: Sequence[str]) -> str:

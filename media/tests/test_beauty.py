@@ -1,6 +1,5 @@
 import importlib.util
 import json
-import os
 import shutil
 from itertools import pairwise
 from pathlib import Path
@@ -8,6 +7,7 @@ from typing import Any
 
 import numpy as np
 import pytest
+from shree_evals import golden as gold
 from shree_media.beauty import Job, chunk_done, concat, load_preset, needs_face, plan_chunks, preset_hash, run
 from shree_media.beauty.runner import _frames
 from shree_media.ffmpeg import run_tool
@@ -23,12 +23,16 @@ CHUNK_S = 20 / 30  # 3 chunks of 20 frames
 
 
 def write_presets(d: Path) -> Path:
-    (d / "Soft.json").write_text(json.dumps({"name": "Soft", "glow": {"enabled": True, "strength": 30},
-                                             "color_grade": {"enabled": True, "strength": 10}}))  # fmt: skip
+    soft = {
+        "name": "Soft",
+        "glow": {"enabled": True, "strength": 30},
+        "color_grade": {"enabled": True, "strength": 10},
+    }
+    (d / "Soft.json").write_text(json.dumps(soft), encoding="utf-8")
     (d / "Shimmer.json").write_text(
-        json.dumps({"name": "Shimmer", "extends": "Soft", "glow": {"strength": 65}})
+        json.dumps({"name": "Shimmer", "extends": "Soft", "glow": {"strength": 65}}), encoding="utf-8"
     )
-    (d / "Loop.json").write_text(json.dumps({"name": "Loop", "extends": "Loop"}))
+    (d / "Loop.json").write_text(json.dumps({"name": "Loop", "extends": "Loop"}), encoding="utf-8")
     return d
 
 
@@ -130,14 +134,16 @@ def test_concat_refuses_wrong_count_and_overwrite(clip: Path, tmp_path: Path) ->
 
 # ---------------------------------------------------------------- the real engine (golden)
 
-BEAUTY = os.environ.get("SHREE_BEAUTY_DIR")  # the laptop's tools/beauty folder
-PROXIES = os.environ.get("SHREE_PROXIES_DIR")
-
 
 @pytest.mark.golden
-@pytest.mark.skipif(not (BEAUTY and PROXIES), reason="SHREE_BEAUTY_DIR / SHREE_PROXIES_DIR not set")
+@pytest.mark.skipif(gold.root() is None, reason="SHREE_GOLDEN_ROOT not set")
 def test_port_is_identical_to_the_laptop_engine() -> None:
+    """The golden package carries the laptop's tools/beauty (engine, presets, face model)."""
+    pytest.importorskip("mediapipe", reason="needs the beauty extra")
     from shree_media.beauty import engine as port
+
+    beauty = gold.golden_file("beauty", "beauty_engine_v2.py").parent
+    BEAUTY = str(beauty)  # noqa: N806
 
     spec = importlib.util.spec_from_file_location("orig_beauty", f"{BEAUTY}/beauty_engine_v2.py")
     assert spec and spec.loader
@@ -145,13 +151,13 @@ def test_port_is_identical_to_the_laptop_engine() -> None:
     spec.loader.exec_module(orig)
     cfg = load_preset("Shimmer", f"{BEAUTY}/presets")
     assert cfg == orig.load_preset("Shimmer")
-    src = f"{PROXIES}/fd8bc9bdad744be4b90b29f5220e784a/proxy.mp4"
+    src = gold.golden_proxy(gold.GEMINI)
     t_o, e_o = orig.FaceTracker(30.0, cfg["tracking"]), orig.BeautyEngine(cfg)
     t_p, e_p = (
         port.FaceTracker(30.0, cfg["tracking"], f"{BEAUTY}/models/face_landmarker.task"),
         port.BeautyEngine(cfg),
     )
-    for f in _frames(src, FrameRange(1800, 1830), 1920, 1080):
+    for f in _frames(src, FrameRange(1500, 1530), 1920, 1080):
         a = e_o.apply(f, *t_o.update(f))
         b = e_p.apply(f, *t_p.update(f))
         assert np.array_equal(a, b)

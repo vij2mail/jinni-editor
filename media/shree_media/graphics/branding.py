@@ -48,6 +48,11 @@ def branding_layer(instagram: str, year: int, *, channel: str = "TAROT WITH SHRE
     return im
 
 
+# Formats Pillow may open for the channel logo (decoder chosen by content; TIFF and the rest refused,
+# see CVE-2026-137940).
+LOGO_FORMATS = ("PNG", "JPEG", "WEBP")
+
+
 def logo_layer(
     logo: str | Path, *, box: tuple[int, int, int, int] = (1580, 0, 1910, 187), opacity: float = 0.72
 ) -> Image.Image:
@@ -58,7 +63,7 @@ def logo_layer(
     plate = plate.filter(ImageFilter.GaussianBlur(10))
     layer = Image.new("RGBA", (w, h), (246, 238, 222, 0))
     layer.putalpha(plate)
-    with Image.open(logo) as lg:
+    with Image.open(logo, formats=LOGO_FORMATS) as lg:
         fitted = ImageOps.contain(lg.convert("RGBA"), (w - 40, h - 24), Image.LANCZOS)
     layer.alpha_composite(fitted, ((w - fitted.width) // 2, (h - fitted.height) // 2))
     im = Image.new("RGBA", FRAME, (0, 0, 0, 0))
