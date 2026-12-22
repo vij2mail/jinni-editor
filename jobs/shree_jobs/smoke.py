@@ -62,6 +62,13 @@ def main() -> int:
 
     version = run_tool(["ffmpeg", "-hide_banner", "-version"]).splitlines()[0]
     print(f"opencv {cv2.__version__}; raqm ok; {version}")
+
+    # Job runtime clients import (no network: the smoke test runs with --network none).
+    import google.cloud.firestore
+    import google.cloud.pubsub_v1
+    import google.cloud.storage  # noqa: F401
+
+    print("runtime: storage, firestore, pubsub clients ok")
     return 0
 
 

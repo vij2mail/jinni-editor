@@ -10,7 +10,7 @@ from shree_contracts.decisions import EditDecisions
 from shree_contracts.edl import Edl, EdlRow, read_edl_csv, write_edl_csv
 from shree_contracts.effects_plan import EffectsPlan
 from shree_contracts.firestore import RunDoc, VideoDoc
-from shree_contracts.jobs import JobArgs, JobEvent, JobName, JobStatus, Phase
+from shree_contracts.jobs import JobArgs, JobEvent, JobName, JobStatus, OutputFile, Phase, PhaseManifest
 from shree_contracts.manifest import Manifest
 from shree_contracts.plan import KeepRange, Plan
 
@@ -26,8 +26,10 @@ __all__ = [
     "JobStatus",
     "KeepRange",
     "Manifest",
+    "OutputFile",
     "Pauses",
     "Phase",
+    "PhaseManifest",
     "Plan",
     "RunDoc",
     "Sections",

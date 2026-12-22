@@ -112,6 +112,20 @@
     "status": {
       "$ref": "#/$defs/JobStatus"
     },
+    "task_attempt": {
+      "default": 0,
+      "description": "Cloud Run task attempt; a later success supersedes a failure",
+      "minimum": 0,
+      "title": "Task Attempt",
+      "type": "integer"
+    },
+    "task_index": {
+      "default": 0,
+      "description": "which task of a multi-task execution",
+      "minimum": 0,
+      "title": "Task Index",
+      "type": "integer"
+    },
     "video_id": {
       "pattern": "^[0-9a-f]{32}$",
       "title": "Video Id",
