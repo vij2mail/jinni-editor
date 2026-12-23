@@ -45,3 +45,9 @@ Thumbs.db
 
 # google-github-actions/auth credentials
 gha-creds-*.json
+
+# dev_run / seed_library local reports and scratch (DEV validation; never committed)
+assets-validation-*.json
+cut-diagnosis-*.json
+.diagnose-*/
+library-plan.json

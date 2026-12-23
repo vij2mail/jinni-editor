@@ -175,3 +175,27 @@ the approved edit that is explainable (for example a keep-range edge 2-5 frames 
 run detected its own pauses); read the detail column. The
 effects-plan keeps the effect-free intro, welcome, DISCLAIMER and THANK YOU sections, and the beauty
 block shows the Shimmer preset.
+
+### When validate-assets reports a difference
+
+Never change or delete a finished run's files: every manifest and output is immutable. Investigate,
+and regenerate in a new run id that reuses what is still valid.
+
+1. **Re-validate only.** If only the validation logic changed, run `validate-assets` again on the same run.
+   The package is unchanged, so nothing is regenerated.
+2. **Keep ranges differ.** `scripts\dev\dev_run.cmd diagnose-cut %V% %R%` downloads the run's
+   `audio_plain.wav` (from the original) and its proxy. It extracts the proxy's audio the same way and
+   reports, for each audio source, the trim pauses and which keep-range edges differ from the approved
+   cut, plus the pauses found in only one of them. It writes `cut-diagnosis-<video>-<run>.json`. The approved
+   Gemini/Cancer cuts were computed on proxy audio (the golden `plain.wav` is sample-identical to the
+   proxy's); dev intake analyses the original.
+3. **Regenerate assets, keeping intake + analysis** (after a fix to assets-job, the decisions or the library):
+   ```
+   scripts\dev\dev_run.cmd fork-run %V% dev-gemini-01 dev-gemini-02
+   scripts\dev\dev_run.cmd seed-decisions %V% dev-gemini-02
+   scripts\dev\dev_run.cmd execute assets %V% dev-gemini-02
+   scripts\dev\dev_run.cmd validate-assets %V% dev-gemini-02
+   ```
+   `fork-run` writes new manifests for `dev-gemini-02` that list dev-gemini-01's intake and analysis
+   files with their SHA-256s. Nothing is copied or changed, and analyze (48 min) is not repeated. Use
+   `--through intake` to also redo analysis. A new image only matters if job code changed; roll it first.
