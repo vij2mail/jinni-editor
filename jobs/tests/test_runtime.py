@@ -235,7 +235,9 @@ def test_task_count_mismatch_is_refused(env) -> None:  # type: ignore[no-untyped
 
 def test_fetch_verifies_and_records_inputs(env) -> None:  # type: ignore[no-untyped-def]
     storage, status, events = env
-    intake = make_args(job=JobName.INTAKE, phase=Phase.INTAKE)
+    intake = make_args(
+        job=JobName.INTAKE, phase=Phase.INTAKE, manifest_uri=f"gs://p-shree-raw/{VIDEO}/manifest.json"
+    )
     run_task(
         intake,
         lambda c: (c.out_dir / "audio.wav").write_bytes(b"RIFF"),

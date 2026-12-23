@@ -10,6 +10,8 @@ that replaced the drifting transcribe.so timestamps:
 * ``sentences.json`` sentences built from the words (B-roll and cards time against these)
 * ``sections.json``  frame-exact intro / welcome / disclaimer / reading / end-card bounds
 
+intake-job writes ``probe.json`` (``MediaProbe``), the facts later phases need about the original.
+
 All times are seconds on the ORIGINAL recording.
 """
 
@@ -176,3 +178,27 @@ class Sections(_Header):
     def seconds(self, kind: SectionKind) -> tuple[float, float]:
         s = next(x for x in self.sections if x.kind == kind)
         return s.start_frame / self.fps, s.end_frame / self.fps
+
+
+class MediaProbe(_Header):
+    """``1-intake/probe.json``: the ORIGINAL recording as ffprobe sees it (frames counted exactly)."""
+
+    width: int = Field(gt=0)
+    height: int = Field(gt=0)
+    fps_num: int = Field(gt=0)
+    fps_den: int = Field(gt=0)
+    total_frames: int = Field(gt=0, description="packets of the video stream, counted")
+    duration: Seconds
+    audio_offset: float = Field(description="seconds the audio starts after the video (negative: before)")
+    sample_rate: int | None = Field(default=None, gt=0)
+    channels: int | None = Field(default=None, gt=0)
+    pix_fmt: str | None = None
+    color_transfer: str | None = None
+    color_primaries: str | None = None
+    color_space: str | None = None
+    color_range: str | None = None
+    rotation: int = 0
+
+    @property
+    def fps(self) -> float:
+        return self.fps_num / self.fps_den

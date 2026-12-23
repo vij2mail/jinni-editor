@@ -5,7 +5,7 @@ Change a model, then run ``uv run python -m shree_contracts.export`` so the JSON
 in ``contracts/schemas`` match (a pre-commit hook and CI both check this).
 """
 
-from shree_contracts.analysis import AsrTranscript, Pauses, Sections, Sentences, Words
+from shree_contracts.analysis import AsrTranscript, MediaProbe, Pauses, Sections, Sentences, Words
 from shree_contracts.decisions import EditDecisions
 from shree_contracts.edl import Edl, EdlRow, read_edl_csv, write_edl_csv
 from shree_contracts.effects_plan import EffectsPlan
@@ -26,6 +26,7 @@ __all__ = [
     "JobStatus",
     "KeepRange",
     "Manifest",
+    "MediaProbe",
     "OutputFile",
     "Pauses",
     "Phase",

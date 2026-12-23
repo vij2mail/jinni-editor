@@ -78,6 +78,10 @@ class Storage(Protocol):
 
     def read_bytes(self, uri: str) -> bytes: ...
 
+    def list(self, prefix: str) -> list[str]:
+        """URIs of the objects whose names start with ``prefix`` (``gs://bucket/some/folder/``)."""
+        ...
+
     def download_file(self, uri: str, local: Path) -> None: ...
 
 
@@ -150,6 +154,10 @@ class GcsStorage:
     def read_bytes(self, uri: str) -> bytes:
         return bytes(self._blob(uri).download_as_bytes(checksum="crc32c"))
 
+    def list(self, prefix: str) -> list[str]:
+        bucket, _, name = prefix[5:].partition("/")
+        return sorted(f"gs://{bucket}/{b.name}" for b in self._client.list_blobs(bucket, prefix=name))
+
     def download_file(self, uri: str, local: Path) -> None:
         self._blob(uri).download_to_filename(str(local), checksum="crc32c")
 
@@ -202,6 +210,14 @@ class LocalStorage:
 
     def read_bytes(self, uri: str) -> bytes:
         return self.path(uri).read_bytes()
+
+    def list(self, prefix: str) -> list[str]:
+        bucket, _, name = prefix[5:].partition("/")
+        root = self.root / bucket
+        if not root.is_dir():
+            return []
+        names = (p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file())
+        return sorted(f"gs://{bucket}/{n}" for n in names if n.startswith(name) and "/.tmp-" not in f"/{n}")
 
     def download_file(self, uri: str, local: Path) -> None:
         shutil.copyfile(self.path(uri), local)

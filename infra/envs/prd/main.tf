@@ -35,7 +35,10 @@ module "jobs" {
   region               = var.region
   jobs_service_account = module.core.service_account_emails["jobs"]
   library_bucket       = module.storage.bucket_names["library"]
+  work_bucket          = module.storage.bucket_names["work"]
+  raw_bucket           = module.storage.bucket_names["raw"]
   job_events_topic     = module.core.job_events_topic
+  transcribe_secret_id = module.core.secret_ids["transcribe-so-api-key"]
 
   depends_on = [module.project_base]
 }

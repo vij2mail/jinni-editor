@@ -1,7 +1,10 @@
 """``python -m shree_jobs <name>``: the entry point of every Cloud Run Job in the shree-media image.
 
 ``smoke`` is the image's offline self-check (shree_jobs.smoke); run it on Cloud Run with
-``gcloud run jobs execute analyze-job --args=smoke``. The real jobs arrive in M2-03..M2-06.
+``gcloud run jobs execute analyze-job --args=smoke``.
+
+A real job reads its JobArgs from ``--args-json '<json>'`` or the SHREE_JOB_ARGS variable (the
+orchestrator sets it per execution) and runs through shree_jobs.runtime.
 """
 
 import sys
@@ -17,6 +20,16 @@ def main(argv: list[str]) -> int:
         from shree_jobs.smoke import main as smoke
 
         return smoke()
+    if argv[0] == "intake":
+        from shree_jobs import intake
+        from shree_jobs.runtime import run
+
+        return run(argv[1:], intake.work)
+    if argv[0] == "analyze":
+        from shree_jobs import analyze
+        from shree_jobs.runtime import run
+
+        return run(argv[1:], analyze.work)
     print(f"job '{argv[0]}' is not implemented yet (milestone M2)")
     return 1
 
