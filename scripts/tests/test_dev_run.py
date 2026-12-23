@@ -31,10 +31,14 @@ def test_only_dev_is_ever_targeted() -> None:
     for job in dev.PHASES:
         a = dev.job_args(job, GEMINI, "dev-run-01")
         assert a.work_prefix == f"gs://jinni-editor-dev-shree-work/{GEMINI}/dev-run-01"
-        cmd = dev.execute_command(job, GEMINI, "dev-run-01")
-        assert cmd[cmd.index("--project") + 1] == "jinni-editor-dev" and "prd" not in " ".join(cmd)
-        raw = cmd[-1].split("SHREE_JOB_ARGS=", 1)[1]
-        assert cmd[-1].startswith("--update-env-vars=^@^") and JobArgs.model_validate_json(raw) == a
+        url, body = dev.run_request(job, GEMINI, "dev-run-01")
+        assert (
+            url
+            == f"https://run.googleapis.com/v2/projects/jinni-editor-dev/locations/us-central1/jobs/{job.value}-job:run"
+        )
+        (env,) = body["overrides"]["containerOverrides"][0]["env"]
+        assert env["name"] == "SHREE_JOB_ARGS" and JobArgs.model_validate_json(env["value"]) == a
+        assert "taskCount" not in body["overrides"]
     assert (
         dev.job_args(JobName.INTAKE, GEMINI, "r00001").manifest_uri
         == f"gs://jinni-editor-dev-shree-raw/{GEMINI}/manifest.json"
@@ -108,3 +112,113 @@ def test_upload_raw_checks_the_original_and_writes_the_manifest_last(tmp_path: P
     (queue / m["sourceFile"]).write_bytes(b"changed!")
     with pytest.raises(SystemExit, match="does not match"):
         dev.upload_raw(LocalStorage(tmp_path / "gcs2"), GEMINI, ws)
+
+
+class FakeResponse:
+    def __init__(self, data: dict, status: int = 200) -> None:
+        self.status_code, self._data, self.text = status, data, json.dumps(data)
+
+    def json(self) -> dict:
+        return self._data
+
+    def raise_for_status(self) -> None:
+        assert self.status_code == 200
+
+
+class FakeSession:
+    """Cloud Run Admin API: jobs:run returns an operation; polling it ends with the Execution."""
+
+    def __init__(self, final: dict) -> None:
+        self.posts: list[tuple[str, dict]] = []
+        self.polls = 0
+        self.final = final
+
+    def post(self, url: str, json: dict, timeout: float) -> FakeResponse:
+        self.posts.append((url, json))
+        return FakeResponse(
+            {"name": "projects/p/locations/l/operations/op1", "metadata": {"name": "x/executions/e1"}}
+        )
+
+    def get(self, url: str, timeout: float) -> FakeResponse:
+        self.polls += 1
+        return FakeResponse(
+            {"name": "op1", "done": self.polls >= 2, **(self.final if self.polls >= 2 else {})}
+        )
+
+
+def test_execute_uses_the_api_and_waits_without_a_shell() -> None:
+    # Windows: gcloud is a .cmd and cmd.exe mangled the JSON; the API takes it as plain data
+    s = FakeSession({"response": {"succeededCount": 1, "failedCount": 0}})
+    assert dev.execute(JobName.ASSETS, GEMINI, "r00001", session=s, sleep=lambda t: None) == 0
+    ((_, body),) = s.posts
+    raw = body["overrides"]["containerOverrides"][0]["env"][0]["value"]
+    assert '"' in raw and "," in raw  # quotes and commas reach Cloud Run untouched
+    assert s.polls == 2
+    failed = FakeSession({"error": {"message": "Task failed"}})
+    assert dev.execute(JobName.ASSETS, GEMINI, "r00001", session=failed, sleep=lambda t: None) == 1
+    s4 = FakeSession({"response": {"succeededCount": 4, "failedCount": 0}})
+    assert dev.execute(JobName.ASSETS, GEMINI, "r00001", tasks=4, session=s4, sleep=lambda t: None) == 0
+    assert s4.posts[0][1]["overrides"]["taskCount"] == 4
+
+
+def _approved_as_package(s: LocalStorage, run: str) -> dict:
+    """Write the approved Gemini edit as if assets-job had produced it (library names for clips)."""
+    fix = ROOT / f"contracts/tests/fixtures/{GEMINI}"
+    eff = json.loads((fix / "effects-plan_v3.json").read_text(encoding="utf-8"))
+    for b in eff["broll"]:
+        parts = b["library_file"].replace("\\", "/").split("/")
+        b["library_file"] = library.broll_object(parts[-3], parts[-2], parts[-1])
+    args = dev.job_args(JobName.ASSETS, GEMINI, run)
+    files = {
+        "effects-plan.json": json.dumps(eff),
+        "plan.json": (fix / "plan_v3.json").read_text(encoding="utf-8"),
+        "validation.json": json.dumps({"files": ["assets/x.webm"], "skipped_broll": []}),
+        "subtitles.srt": "1\n00:00:00,000 --> 00:00:01,000\nx\n\n" * 350,
+    }
+    outs = []
+    for name, text in files.items():
+        info = s.write_bytes(f"{args.work_prefix}/5-assets/attempt-1.0/{name}", text.encode())
+        outs.append({"uri": info.uri, "sha256": info.sha256, "bytes": info.bytes})
+    m = PhaseManifest(
+        video_id=GEMINI,
+        run_id=run,
+        phase=Phase.ASSETS,
+        job=JobName.ASSETS,
+        attempt="1.0",
+        outputs=outs,
+        seconds=1,
+        finished_at="2026-12-23T00:00:00Z",
+    )
+    s.write_bytes(manifest_uri(args, 0, Phase.ASSETS), m.model_dump_json().encode())
+    return eff
+
+
+def test_validate_assets_passes_the_approved_edit(tmp_path: Path) -> None:
+    s = LocalStorage(tmp_path / "gcs")
+    _approved_as_package(s, "dev-gemini-01")
+    assert dev.validate_assets(s, GEMINI, "dev-gemini-01", out_dir=tmp_path) == 0
+    report = json.loads((tmp_path / f"assets-validation-{GEMINI}-dev-gemini-01.json").read_text())
+    assert report["result"] == "PASS" and len(report["checks"]) >= 15
+
+
+def test_validate_assets_fails_b_roll_past_its_sentence(tmp_path: Path) -> None:
+    from shree_jobs.compare import compare, verdict
+
+    fix = ROOT / f"contracts/tests/fixtures/{GEMINI}"
+    gold = json.loads((fix / "effects-plan_v3.json").read_text(encoding="utf-8"))
+    plan = json.loads((fix / "plan_v3.json").read_text(encoding="utf-8"))
+    ours = json.loads(json.dumps(gold))
+    for b in ours["broll"]:
+        parts = b["library_file"].replace("\\", "/").split("/")
+        b["library_file"] = library.broll_object(parts[-3], parts[-2], parts[-1])
+    ours["broll"][0]["source_end"] = ours["broll"][0]["sentence_end"] + 0.5
+    ours["graphics"][0]["source_start"] = 1.0  # a card over the intro
+    checks = {
+        c.name: c
+        for c in compare(
+            ours, plan, gold, plan, srt=" --> " * 350, validation={"files": ["a"], "skipped_broll": []}
+        )
+    }
+    assert checks["B-roll never runs past its sentence"].status == "FAIL"
+    assert checks["nothing over effect-free sections"].status == "FAIL"
+    assert verdict(list(checks.values())) == "FAIL"
