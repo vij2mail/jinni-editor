@@ -31,6 +31,7 @@ from typing import Any
 from shree_media.beauty import runner as beauty
 from shree_media.ffmpeg import filter_complex_file_args, require_tools, run_tool
 from shree_media.hashing import sha256_file
+from shree_media.probe import count_frames
 from shree_media.render import audio, graph, pro_pass, verify
 from shree_media.timebase import FrameRange
 
@@ -49,6 +50,10 @@ class Options:
     reference_intermediate: Path | None = None  # reference mode only: a checked Shimmer proxy
     test_until: float | None = None  # testing only: keep ranges up to this source second
     chunk_s: float = beauty.CHUNK_S
+    # render-job (M2-05): Shimmer (and pro) already done in parallel tasks and joined; must have
+    # exactly the source's frame count. Used in place (not copied).
+    prebuilt_intermediate: Path | None = None
+    prebuilt_has_pro: bool = False
 
 
 def asset_resolver(asset_root: str | Path) -> Callable[[str], str]:
@@ -85,6 +90,8 @@ def render(
         raise RenderError("in proxy reference mode the output name must contain 'reference'")
     if opts.reference_intermediate and not ref_mode:
         raise RenderError("reference_intermediate is only allowed in proxy reference mode")
+    if opts.prebuilt_intermediate and (opts.reference_intermediate or opts.test_until):
+        raise RenderError("prebuilt_intermediate cannot be combined with reference_intermediate or test_until")
     if "Completed" in out.parts:
         raise RenderError("output must not be inside Completed")
     if out.exists():
@@ -112,6 +119,8 @@ def render(
     total = int((opts.test_until + 1) * fps) if opts.test_until else nframes
     if opts.reference_intermediate:
         shutil.copy(opts.reference_intermediate, inter)
+    elif opts.prebuilt_intermediate:
+        inter = Path(opts.prebuilt_intermediate)
     else:
         job = beauty.Job(src=src, work_dir=work / "beauty", cfg=opts.beauty_cfg, model_path=opts.face_model,
                          width=info["w"], height=info["h"], fps=fps, total_frames=total,
@@ -121,12 +130,15 @@ def render(
     if (ii["w"], ii["h"]) != (info["w"], info["h"]):
         raise RenderError("Shimmer intermediate resolution differs from the source")
     exp_inter = total if not opts.reference_intermediate else nframes
-    if ii["nb_frames"] is not None and abs(ii["nb_frames"] - exp_inter) > 2:
+    if opts.prebuilt_intermediate:
+        if (got := count_frames(inter)) != nframes:  # joined chunks: exact, counted
+            raise RenderError(f"prebuilt intermediate has {got} frames, the source {nframes}")
+    elif ii["nb_frames"] is not None and abs(ii["nb_frames"] - exp_inter) > 2:
         raise RenderError(f"Shimmer intermediate has {ii['nb_frames']} frames, expected {exp_inter}")
 
     # 1b) pro preset: grade + virtual cameras
     pro = plan.get("pro") or {}
-    if pro.get("camera", {}).get("enabled") or pro.get("grade", {}).get("enabled"):
+    if (pro.get("camera", {}).get("enabled") or pro.get("grade", {}).get("enabled")) and not opts.prebuilt_has_pro:
         inter2 = work / "pro_intermediate.mp4"
         pp = pro_pass.prepare(inter, plan)
         crf, preset = (16, "veryfast") if ref_mode else (12, "slow")

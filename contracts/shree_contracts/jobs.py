@@ -4,7 +4,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from shree_contracts.plan import Sha256, VideoId
 
@@ -35,6 +35,9 @@ class JobStatus(StrEnum):
     SKIPPED = "skipped"  # outputs already present with matching hashes
 
 
+Stage = Annotated[str, StringConstraints(pattern=r"^[a-z]{2,16}$")]
+
+
 class JobArgs(BaseModel):
     """Arguments passed to ``job <name>``; inputs and outputs live under gs://shree-work/<video>/<phase>/."""
 
@@ -47,6 +50,11 @@ class JobArgs(BaseModel):
     work_prefix: GcsUri
     attempt: int = Field(default=1, ge=1, le=10)
     task_count: int = Field(default=1, ge=1, le=64, description="parallel tasks (render chunks)")
+    stage: Stage | None = Field(
+        default=None,
+        description="a parallel step inside a phase (render: 'shimmer', 'pro'); its files live under "
+        "<phase>/<stage>/. None = the phase's own (final) step, which writes <phase>/manifest.json",
+    )
     manifest_uri: GcsUri | None = Field(
         default=None,
         description="intake only: Jinni's manifest.json in shree-raw; the files it names sit next to it",
@@ -80,6 +88,7 @@ class PhaseManifest(BaseModel):
     phase: Phase
     job: JobName
     task_index: int = Field(default=0, ge=0)
+    stage: Stage | None = None
     task_count: int = Field(default=1, ge=1, le=64)
     attempt: str = Field(description="orchestrator attempt '.' Cloud Run task attempt, e.g. '1.0'")
     inputs: list[OutputFile] = Field(default_factory=list, description="files read, with their hashes")
@@ -105,6 +114,7 @@ class JobEvent(BaseModel):
     error: str | None = None
     finished_at: datetime
     task_index: int = Field(default=0, ge=0, description="which task of a multi-task execution")
+    stage: Stage | None = Field(default=None, description="JobArgs.stage of the execution")
     task_attempt: int = Field(
         default=0, ge=0, description="Cloud Run task attempt; a later success supersedes a failure"
     )

@@ -109,6 +109,20 @@
       "title": "Seconds",
       "type": "number"
     },
+    "stage": {
+      "anyOf": [
+        {
+          "pattern": "^[a-z]{2,16}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "JobArgs.stage of the execution",
+      "title": "Stage"
+    },
     "status": {
       "$ref": "#/$defs/JobStatus"
     },

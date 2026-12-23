@@ -9,7 +9,7 @@ def test_cli_usage_and_unknown_job(capsys) -> None:  # type: ignore[no-untyped-d
     from shree_jobs.__main__ import main
 
     assert main([]) == 2
-    assert main(["render"]) == 1
+    assert main(["qc"]) == 1
     assert "not implemented" in capsys.readouterr().out
 
 
