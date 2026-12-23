@@ -478,7 +478,17 @@ def status(storage: Storage, video: str, run: str) -> None:
     print(json.dumps(snap.to_dict(), indent=2, default=str) if snap.exists else f"runs/{run}: missing")
 
 
+def _utf8_output() -> None:
+    """Reports print Hindi words and '•'. Redirected to a file on Windows (``*> out.txt``), Python
+    writes cp1252 and stops with UnicodeEncodeError; write UTF-8 instead."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(encoding="utf-8", errors="replace")
+
+
 def main(argv: list[str] | None = None) -> int:
+    _utf8_output()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("upload-raw")
