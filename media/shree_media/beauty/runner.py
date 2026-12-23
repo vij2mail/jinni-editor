@@ -115,11 +115,13 @@ class Job:
     only: tuple[FrameRange, ...] | None = None
     crf: int = 14
     x264_preset: str = "veryfast"
+    pix_fmt: str = "yuv420p"  # intermediate chroma: yuv444p keeps full colour resolution between stages
 
     @property
     def key(self) -> dict[str, Any]:
         only = None if self.only is None else [[r.start, r.end] for r in self.only]
-        return {"preset": preset_hash(self.cfg), "src": self.src.name, "only": only, "crf": self.crf}
+        key = {"preset": preset_hash(self.cfg), "src": self.src.name, "only": only, "crf": self.crf}
+        return key if self.pix_fmt == "yuv420p" else {**key, "pix_fmt": self.pix_fmt}
 
 
 def _sidecar(path: Path) -> Path:
@@ -162,7 +164,7 @@ def run_chunk(
     tmp.unlink(missing_ok=True)
     enc_cmd = ["ffmpeg", "-v", "error", "-nostdin", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24",
                "-s", f"{job.width}x{job.height}", "-r", f"{job.fps}", "-i", "-",
-               "-c:v", "libx264", "-preset", job.x264_preset, "-crf", str(job.crf), "-pix_fmt", "yuv420p",
+               "-c:v", "libx264", "-preset", job.x264_preset, "-crf", str(job.crf), "-pix_fmt", job.pix_fmt,
                "-fps_mode", "cfr", str(tmp)]  # fmt: skip
     enc = subprocess.Popen(enc_cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)  # noqa: S603
     assert enc.stdin is not None

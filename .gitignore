@@ -51,3 +51,4 @@ assets-validation-*.json
 cut-diagnosis-*.json
 .diagnose-*/
 library-plan.json
+quality-*/
