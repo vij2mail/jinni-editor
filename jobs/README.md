@@ -45,3 +45,13 @@ Firestore status to the orchestrator, which follows their events.
 - analyze reuses an earlier transcribe.so transcript of the same recording (never pays twice; spend
   cap $1 per video). The key comes from `TRANSCRIBE_SO_API_KEY` or Secret Manager
   `transcribe-so-api-key`. Whisper chunks are saved to `2-analysis/whisper-cache/`, so a retry resumes.
+
+## assets-job (M2-04)
+
+Phase `5-assets`. Reads intake + analysis outputs, the orchestrator's `4-decisions/decisions.json`
+(EditDecisions) and shree-library (layout in `shree_jobs/library.py`: `presets/`, `channel/reference.md`,
+`branding/logo.png`, `horoscope/<sign>.<gif|png|webp>`, `broll/...`). Writes `plan.json`,
+`effects-plan.json`, `EDL.csv`, `subtitles.srt`, `validation.json` and `assets/` (card/panel/subscribe
+WebMs, keyword PNGs, static branding + logo, B-roll clips trimmed, muted, at most 1080p, at the video's
+frame rate). Contact details come only from `channel/reference.md`. The job fails if any file the
+effects-plan names is missing or an overlay is shorter than its time on screen.

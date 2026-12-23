@@ -100,6 +100,13 @@ resource "google_storage_bucket_iam_member" "intake_raw_read" {
   member = local.runtime_accounts["jobs"]
 }
 
+# assets-job (shared account) reads presets, the channel reference, logo, emblems and B-roll (M2-04).
+resource "google_storage_bucket_iam_member" "jobs_library_read" {
+  bucket = var.library_bucket
+  role   = "roles/storage.objectViewer"
+  member = local.runtime_accounts["jobs"]
+}
+
 resource "google_project_iam_member" "firestore" {
   for_each = local.runtime_accounts
 
