@@ -148,13 +148,21 @@ scripts\dev\dev_run.cmd execute analyze %V% %R%
 scripts\dev\dev_run.cmd seed-decisions %V% %R%
 scripts\dev\dev_run.cmd execute assets %V% %R%
 scripts\dev\dev_run.cmd status %V% %R%
+scripts\dev\dev_run.cmd validate-assets %V% %R%
 ```
+
+`execute` starts the job through the Cloud Run Admin API with this run's JobArgs and waits for it
+(no `gcloud` subprocess, so the JSON arguments survive Windows' cmd.exe). `validate-assets` compares
+the package with the approved edit in `contracts/tests/fixtures/<video>/`, using the same standard as
+the golden tests. It prints PASS/WARN/FAIL per check and writes `assets-validation-<video>-<run>.json`.
 
 `seed-decisions` writes the fixed `scripts/dev/decisions/<video>.json`, which is Gemini's approved v3 decisions
 (cards, card-drawing pauses, narration-synchronized B-roll moments, sign panel, subscribe), as phase
 `4-decisions`. It stands in for the LLM nodes, so the assets job is tested on its own. analyze reuses
 the existing transcribe.so transcript of this recording, so nothing is paid.
 
-Pass: every phase shows `done`, and `5-assets/.../validation.json` lists no skipped B-roll. The
+Pass: every phase shows `done` and `validate-assets` reports PASS. WARN means a small difference to
+the approved edit that is explainable (for example a keep-range edge 2-5 frames away, because the cloud
+run detected its own pauses); read the detail column. The
 effects-plan keeps the effect-free intro, welcome, DISCLAIMER and THANK YOU sections, and the beauty
 block shows the Shimmer preset.

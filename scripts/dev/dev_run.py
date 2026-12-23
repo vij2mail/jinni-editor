@@ -9,6 +9,11 @@ change it). Every write is create-only, like the jobs: nothing is overwritten.
                                          for the M3 LLM nodes); every B-roll clip must be in the library
     execute     JOB VIDEO RUN            start intake|analyze|assets on Cloud Run with its JobArgs, wait
     status      VIDEO RUN                which phases have a manifest, and the run's Firestore status
+    validate-assets VIDEO RUN            compare the 5-assets package with the approved edit (writes
+                                         assets-validation-VIDEO-RUN.json next to where it runs)
+
+Jobs are started through the Cloud Run Admin API (no gcloud subprocess): on Windows gcloud is a .cmd
+file, and cmd.exe re-parses the JSON job arguments (quotes, ^, commas), which broke them.
 
 Each run id gets its own work folder (gs://jinni-editor-dev-shree-work/VIDEO/RUN), so a new run id
 starts clean while finished phases of an existing run are skipped by the jobs themselves.
@@ -19,11 +24,12 @@ from __future__ import annotations
 
 import argparse
 import json
-import shutil
-import subprocess
 import sys
+import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from shree_contracts import (
     EditDecisions,
@@ -102,13 +108,104 @@ def seed_decisions(storage: Storage, video: str, run: str, file: Path) -> None:
     print(f"4-decisions committed: {uri}")
 
 
-def execute_command(job: JobName, video: str, run: str) -> list[str]:
-    raw = job_args(job, video, run).model_dump_json()
-    return [
-        shutil.which("gcloud") or "gcloud", "run", "jobs", "execute", f"{job.value}-job",
-        "--project", PROJECT, "--region", REGION, "--wait",
-        f"--update-env-vars=^@^SHREE_JOB_ARGS={raw}",  # ^@^: JSON commas are not separators
-    ]  # fmt: skip
+RUN_API = "https://run.googleapis.com/v2"
+POLL_S = 20.0
+WAIT_MAX_S = 2 * 3600  # job timeout is 1 h, plus Cloud Run's one retry
+
+
+def run_request(job: JobName, video: str, run: str, tasks: int = 1) -> tuple[str, dict[str, Any]]:
+    """(URL, body) for jobs:run with this execution's JobArgs as an environment override."""
+    url = f"{RUN_API}/projects/{PROJECT}/locations/{REGION}/jobs/{job.value}-job:run"
+    raw = job_args(job, video, run).model_copy(update={"task_count": tasks}).model_dump_json()
+    body: dict[str, Any] = {
+        "overrides": {"containerOverrides": [{"env": [{"name": "SHREE_JOB_ARGS", "value": raw}]}]}
+    }
+    if tasks != 1:
+        body["overrides"]["taskCount"] = tasks
+    return url, body
+
+
+def _session() -> Any:
+    import google.auth
+    from google.auth.transport.requests import AuthorizedSession
+
+    creds, _ = google.auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
+    return AuthorizedSession(creds)
+
+
+def execute(
+    job: JobName, video: str, run: str, *, tasks: int = 1, session: Any = None,
+    sleep: Callable[[float], None] = time.sleep,
+) -> int:  # fmt: skip
+    """Start the job, wait for its execution to finish; 0 when every task succeeded."""
+    session = session or _session()
+    url, body = run_request(job, video, run, tasks)
+    r = session.post(url, json=body, timeout=60)
+    if r.status_code != 200:
+        print(f"could not start {job.value}-job: HTTP {r.status_code} {r.text[:500]}")
+        return 1
+    op = r.json()
+    execution = (op.get("metadata") or {}).get("name", "?")
+    print(f"started {execution.rsplit('/', 1)[-1]} ({job.value}-job, {PROJECT}); waiting...", flush=True)
+    waited = 0.0
+    while not op.get("done"):
+        if waited > WAIT_MAX_S:
+            print("still running after 2 h; check the execution in the Cloud console")
+            return 1
+        sleep(POLL_S)
+        waited += POLL_S
+        r = session.get(f"{RUN_API}/{op['name']}", timeout=60)
+        r.raise_for_status()
+        op = r.json()
+    if "error" in op:
+        print(f"{job.value}-job failed: {op['error'].get('message', op['error'])}")
+        return 1
+    ex = op.get("response") or {}
+    ok, failed = ex.get("succeededCount", 0), ex.get("failedCount", 0)
+    print(f"{job.value}-job finished: {ok} task(s) succeeded, {failed} failed")
+    return 0 if failed == 0 and ok >= tasks else 1
+
+
+FIXTURES = Path(__file__).resolve().parents[2] / "contracts" / "tests" / "fixtures"
+
+
+def validate_assets(storage: Storage, video: str, run: str, out_dir: Path = Path()) -> int:
+    """Compare the run's 5-assets package with the approved edit in contracts/tests/fixtures/VIDEO."""
+    from shree_jobs.compare import compare, verdict
+
+    fix = FIXTURES / video
+    if not (fix / "effects-plan_v3.json").is_file():
+        raise SystemExit(f"no approved edit in the repo for {video} (golden videos only)")
+    args = job_args(JobName.ASSETS, video, run)
+    m = PhaseManifest.model_validate_json(storage.read_bytes(manifest_uri(args, 0, Phase.ASSETS)))
+    top = {o.uri.rsplit("/", 1)[-1]: o.uri for o in m.outputs if "/assets/" not in o.uri}
+
+    def load(name: str) -> str:
+        return storage.read_bytes(top[name]).decode("utf-8")
+
+    def fixture(name: str) -> dict[str, Any]:
+        return dict(json.loads((fix / name).read_text(encoding="utf-8")))
+
+    pro = fix / "effects-plan_pro.json"
+    checks = compare(
+        json.loads(load("effects-plan.json")), json.loads(load("plan.json")),
+        fixture("effects-plan_v3.json"), fixture("plan_v3.json"),
+        srt=load("subtitles.srt"), validation=json.loads(load("validation.json")),
+        approved_pro=fixture(pro.name) if pro.is_file() else None,
+    )  # fmt: skip
+    result = verdict(checks)
+    width = max(len(c.name) for c in checks)
+    for c in checks:
+        print(f"{c.status:4}  {c.name:{width}}  {c.detail}")
+    print(f"assets validation for {video} / {run}: {result}")
+    report = {
+        "video": video, "run": run, "manifest": manifest_uri(args, 0, Phase.ASSETS), "result": result,
+        "checks": [c.__dict__ for c in checks], "checked_at": datetime.now(UTC).isoformat(),
+    }  # fmt: skip
+    path = out_dir / f"assets-validation-{video}-{run}.json"
+    path.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+    print(f"report: {path.resolve()}")
+    return 0 if result != "FAIL" else 1
 
 
 def status(storage: Storage, video: str, run: str) -> None:
@@ -145,6 +242,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("job", choices=[j.value for j in PHASES])
     p.add_argument("video")
     p.add_argument("run")
+    p.add_argument("--tasks", type=int, default=1, help="parallel tasks (render chunks)")
+    p = sub.add_parser("validate-assets")
+    p.add_argument("video")
+    p.add_argument("run")
     a = ap.parse_args(argv)
 
     if a.cmd == "upload-raw":
@@ -154,9 +255,9 @@ def main(argv: list[str] | None = None) -> int:
     elif a.cmd == "seed-decisions":
         seed_decisions(GcsStorage(), a.video, a.run, a.file or DECISIONS_DIR / f"{a.video}.json")
     elif a.cmd == "execute":
-        cmd = execute_command(JobName(a.job), a.video, a.run)
-        print(" ".join(cmd[:10]), "...")
-        return subprocess.run(cmd, check=False).returncode  # noqa: S603 - fixed program, list args
+        return execute(JobName(a.job), a.video, a.run, tasks=a.tasks)
+    elif a.cmd == "validate-assets":
+        return validate_assets(GcsStorage(), a.video, a.run)
     elif a.cmd == "status":
         status(GcsStorage(), a.video, a.run)
     return 0
