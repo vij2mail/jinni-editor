@@ -1,0 +1,362 @@
+{
+  "schemaVersion": 1,
+  "videoId": "7836eb1bcdda48f0b6f21f6586be4b3d",
+  "sourceSha256": "657e8a4faaeb076f3d4f2dbd80da6c239fd15b4bbe626ef6ad76fa26267f75ab",
+  "retakes": [],
+  "card_drawing": [
+    {
+      "start": 108.3,
+      "end": 147.0,
+      "reason": "invocation, shuffle and the 15-card spread named one by one (incl. her 'Knight of - sorry - Nine of Cups' correction)"
+    },
+    {
+      "start": 508.0,
+      "end": 531.3,
+      "reason": "invocation for the partners' energy (incl. her restarted '2027 me...' line), shuffle, card pulled 523-529 s"
+    },
+    {
+      "start": 538.9,
+      "end": 543.5,
+      "reason": "clarifier card pulled ('kya baat hai')"
+    },
+    {
+      "start": 721.1,
+      "end": 742.6,
+      "reason": "lucky numbers pulled (4, 5, 4, 3, 7), then the guidance card pulled and shown (Temperance)"
+    }
+  ],
+  "cards": [
+    {
+      "start": 147.21,
+      "title": "OVERALL ENERGY 2027",
+      "lines": [
+        "Impulsive energy this year",
+        "Quick decisions, little thinking",
+        "Take calculated decisions"
+      ],
+      "duration": 10.0
+    },
+    {
+      "start": 192.02,
+      "title": "CAREER • JOB SEEKERS",
+      "lines": [
+        "A job is likely, but takes time",
+        "Best period: June – October",
+        "Appreciation & recognition"
+      ],
+      "duration": 10.0
+    },
+    {
+      "start": 221.36,
+      "title": "CAREER • IN A JOB",
+      "lines": [
+        "Unhappy with your job",
+        "Want to quit",
+        "Responsibilities hold you back"
+      ],
+      "duration": 7.0
+    },
+    {
+      "start": 261.49,
+      "title": "BUSINESS",
+      "lines": [
+        "A new start brings benefit",
+        "With a friend, cousin or sibling",
+        "Growth – keep transparency"
+      ],
+      "duration": 10.0
+    },
+    {
+      "start": 301.81,
+      "title": "STUDENTS",
+      "lines": [
+        "Manifesting a lot",
+        "Your actions must match"
+      ],
+      "duration": 6.0
+    },
+    {
+      "start": 318.68,
+      "title": "HEALTH",
+      "lines": [
+        "Existing issues may increase",
+        "Consult a doctor",
+        "Stomach • Leg swelling & pain"
+      ],
+      "duration": 10.0
+    },
+    {
+      "start": 359.49,
+      "title": "OBSTACLES",
+      "lines": [
+        "Someone close may cheat you",
+        "Don't share personal details",
+        "Not even with friends"
+      ],
+      "duration": 10.0
+    },
+    {
+      "start": 392.31,
+      "title": "LOVE • SINGLES",
+      "lines": [
+        "Someone enters your life fast",
+        "You get close very quickly",
+        "Many fights & conflicts"
+      ],
+      "duration": 8.0
+    },
+    {
+      "start": 422.88,
+      "title": "LOVE • CRUSH",
+      "lines": [
+        "They may propose this year",
+        "Even a marriage proposal"
+      ],
+      "duration": 6.0
+    },
+    {
+      "start": 429.11,
+      "title": "LOVE • IN CONTACT",
+      "lines": [
+        "Partner may be egoistic",
+        "You try to reduce the distance",
+        "Ego can spoil things"
+      ],
+      "duration": 10.0
+    },
+    {
+      "start": 450.97,
+      "title": "LOVE • MARRIED",
+      "lines": [
+        "Doubts about the marriage",
+        "King & Queen pair – compatible",
+        "Control your words"
+      ],
+      "duration": 10.0
+    },
+    {
+      "start": 531.46,
+      "title": "THEIR ENERGY",
+      "lines": [
+        "Knight of Wands",
+        "On & off energy",
+        "Comes and goes at will"
+      ],
+      "duration": 7.0
+    },
+    {
+      "start": 559.79,
+      "title": "THEIR FEELINGS",
+      "lines": [
+        "Want to speak their heart",
+        "Stuck in past memories",
+        "Feelings, but no excitement"
+      ],
+      "duration": 10.0
+    },
+    {
+      "start": 604.1,
+      "title": "HOW THEY SEE YOU",
+      "lines": [
+        "Spiritual, soulful connection",
+        "Past-life glimpses • Dreams",
+        "Telepathic feelings"
+      ],
+      "duration": 10.0
+    },
+    {
+      "start": 634.35,
+      "title": "YOUR ENERGY",
+      "lines": [
+        "You want a new beginning",
+        "Mental & emotional chasing",
+        "Checking their profile & chats"
+      ],
+      "duration": 10.0
+    },
+    {
+      "start": 663.8,
+      "title": "OBSTACLE",
+      "lines": [
+        "Heart chakra imbalance",
+        "They take, you over-give",
+        "Trigger them to take action"
+      ],
+      "duration": 10.0
+    },
+    {
+      "start": 690.11,
+      "title": "NO CONTACT • OUTCOME",
+      "lines": [
+        "Unblock & say sorry",
+        "Indirectly admit their mistake"
+      ],
+      "duration": 9.0
+    },
+    {
+      "start": 710.88,
+      "title": "PARTNER'S SIGN",
+      "lines": [
+        "Gemini – very strong",
+        "All signs reading"
+      ],
+      "duration": 8.0
+    },
+    {
+      "start": 723.2,
+      "title": "LUCKY NUMBERS",
+      "lines": [
+        "4 • 5 • 4",
+        "3 • 7"
+      ],
+      "duration": 9.0
+    },
+    {
+      "start": 738.82,
+      "title": "GUIDANCE 2027",
+      "lines": [
+        "Temperance – soulmate energy",
+        "Create balance & inner harmony",
+        "Activate your feminine energy"
+      ],
+      "duration": 10.0
+    },
+    {
+      "start": 798.76,
+      "title": "HEALING",
+      "lines": [
+        "Heal what doesn't serve you",
+        "Completion energy",
+        "Long distance possible"
+      ],
+      "duration": 10.0
+    }
+  ],
+  "broll": [
+    {
+      "phrase_start": 211.9,
+      "sentence_end": 217.04,
+      "phrase": "जो जॉब होगी … बहुत एप्रेशन और बहुत रिकॉग्नीशन मिलता दिख रहा है",
+      "emotion": "Happiness",
+      "moment": "job: appreciation & recognition",
+      "clip": "broll/Happiness/claude-new-job-good-package-increment.mp4",
+      "clip_duration": 5.0
+    },
+    {
+      "phrase_start": 229.12,
+      "sentence_end": 234.28,
+      "phrase": "ऐसा लगेगा कि क्यों कर रहा हूँ क्या मैं इस चीज़ के लिए बना था … ऐसी नजर",
+      "emotion": "Neutral",
+      "moment": "in a job: unhappy, why am I doing this",
+      "clip": "broll/Neutral/claude-detached-and-unmotivated-at-work.mp4",
+      "clip_duration": 6.042
+    },
+    {
+      "phrase_start": 276.59,
+      "sentence_end": 281.14,
+      "phrase": "ये स्टार्ट मुझे किसी फ्रेंड के साथ आप करते दिख रहे हो … कोई कज़न हो सकता है",
+      "emotion": "Happiness",
+      "moment": "business: start with a friend / cousin",
+      "clip": "broll/Happiness/claude-team-celebrating-success.mp4",
+      "clip_duration": 6.042
+    },
+    {
+      "phrase_start": 308.61,
+      "sentence_end": 311.67,
+      "phrase": "आप बहुत मैनिफेस्ट करते दिख रहे हो कि मुझे इतने परसेंट चाहिए",
+      "emotion": "Happiness",
+      "moment": "students: manifesting",
+      "clip": "broll/Happiness/claude-manifesting-dreams-in-a-journal.mp4",
+      "clip_duration": 6.042
+    },
+    {
+      "phrase_start": 383.55,
+      "sentence_end": 388.59,
+      "phrase": "ये कोई ऐसे इंसान है जिनसे आप इमोशनली बहुत कनेक्टेड हैं … धोखा दे सकते हैं",
+      "emotion": "Fear",
+      "moment": "obstacle: betrayal by someone close",
+      "clip": "broll/Fear/claude-sensing-betrayal-from-people-around.mp4",
+      "clip_duration": 6.042
+    },
+    {
+      "phrase_start": 401.1,
+      "sentence_end": 404.35,
+      "phrase": "सो या तो कोई इंसान आ चुका है आपकी लाइफ में जैसे बहुत बातचीत आपकी होती है",
+      "emotion": "Happiness",
+      "moment": "singles: talking a lot, getting close",
+      "clip": "broll/Happiness/claude-friends-smiling-and-walking.mp4",
+      "clip_duration": 5.0
+    },
+    {
+      "phrase_start": 423.95,
+      "sentence_end": 428.25,
+      "phrase": "ये इंसान प्रपोज कर सकते हैं इस साल आपको … मैरिज के लिए प्रपोजल दे सकते हैं",
+      "emotion": "Love",
+      "moment": "crush: proposal",
+      "clip": "broll/Love/claude-crush-proposing-with-a-rose.mp4",
+      "clip_duration": 6.042
+    },
+    {
+      "phrase_start": 475.15,
+      "sentence_end": 478.75,
+      "phrase": "वो एक बोलते हैं तो आप चार बोलते हो … तो वो आठ बोलते हैं",
+      "emotion": "Anger",
+      "moment": "married: arguments",
+      "clip": "broll/Anger/claude-married-couple-arguing-at-home.mp4",
+      "clip_duration": 6.042
+    },
+    {
+      "phrase_start": 575.62,
+      "sentence_end": 579.66,
+      "phrase": "बहुत कुछ चाहते हैं बोलने वाली एनर्जी है अपने प्यार को एक्सप्रेस करने वाली एनर्जी है",
+      "emotion": "Love",
+      "moment": "their feelings: want to express love",
+      "clip": "broll/Love/claude-two-hearts-joining.mp4",
+      "clip_duration": 6.0
+    },
+    {
+      "phrase_start": 619.4,
+      "sentence_end": 623.43,
+      "phrase": "इंसान को ये तो पास लाइफ के कुछ ग्लेम्स दिखाई दे रहे हैं … ड्रीम्स में कुछ देखना",
+      "emotion": "Neutral-calm",
+      "moment": "spiritual connection: past life, dreams",
+      "clip": "broll/Neutral-calm/claude-meditation-third-eye-glow.mp4",
+      "clip_duration": 6.042
+    },
+    {
+      "phrase_start": 685.43,
+      "sentence_end": 688.8,
+      "phrase": "sorry बोलते हुए दिख रहे हैं इंसान अगर block किया है उन्होंने तो unblock करेंगे",
+      "emotion": "Love",
+      "moment": "outcome: unblock and say sorry",
+      "clip": "broll/Love/claude-reconciliation-with-partner.mp4",
+      "clip_duration": 6.042
+    },
+    {
+      "phrase_start": 755.8,
+      "sentence_end": 759.04,
+      "phrase": "जिसके बाद outer world में वो harmony को आप experience कर पाओगे",
+      "emotion": "Neutral-calm",
+      "moment": "guidance: inner harmony first",
+      "clip": "broll/Neutral-calm/claude-spiritual-guide-teaching-meditation.mp4",
+      "clip_duration": 6.042
+    },
+    {
+      "phrase_start": 793.89,
+      "sentence_end": 798.31,
+      "phrase": "थोड़े से healing से ये रिश्ता बहुत pure हो सकता है बहुत magical हो सकता है",
+      "emotion": "Love",
+      "moment": "healing: relationship becomes pure",
+      "clip": "broll/Love/claude-couple-in-harmony-at-sunset.mp4",
+      "clip_duration": 6.042
+    }
+  ],
+  "sign_panel": {
+    "start": 84.32,
+    "title": "SINGH • LEO",
+    "subtitle": "2027",
+    "sign": "leo"
+  },
+  "subscribe_at": 823.1,
+  "reading": "Singh (Leo) 2027"
+}

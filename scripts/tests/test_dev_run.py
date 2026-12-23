@@ -173,7 +173,11 @@ def _approved_as_package(s: LocalStorage, run: str) -> dict:
         "effects-plan.json": json.dumps(eff),
         "plan.json": (fix / "plan_v3.json").read_text(encoding="utf-8"),
         "validation.json": json.dumps({"files": ["assets/x.webm"], "skipped_broll": []}),
-        "subtitles.srt": "1\n00:00:00,000 --> 00:00:01,000\nx\n\n" * 350,
+        "subtitles.srt": "".join(
+            f"{i + 1}\n00:{(20 + i) // 60:02d}:{(20 + i) % 60:02d},000 --> "
+            f"00:{(21 + i) // 60:02d}:{(21 + i) % 60:02d},000\nx\n\n"
+            for i in range(350)
+        ),
     }
     outs = []
     for name, text in files.items():
@@ -368,3 +372,77 @@ def test_validate_assets_applies_the_reviewed_acceptances(tmp_path: Path) -> Non
     )
     report = json.loads((tmp_path / f"assets-validation-{GEMINI}-dev-gemini-01.json").read_text())
     assert report["result"] == "PASS" and eff["beauty"]["preset"] == "Shimmer"
+
+
+LEO = "7836eb1bcdda48f0b6f21f6586be4b3d"
+#: real lengths of the Claude-source clips the Leo decisions use (ffprobe on the Workshop files)
+CLIP_SECONDS = {
+    "new-job-good-package-increment": 5.0,
+    "friends-smiling-and-walking": 5.0,
+    "two-hearts-joining": 6.0,
+}
+
+
+def test_leo_decisions_are_its_own_and_follow_the_library() -> None:
+    leo = EditDecisions.model_validate_json((dev.DECISIONS_DIR / f"{LEO}.json").read_text(encoding="utf-8"))
+    assert leo.videoId == LEO
+    assert (
+        leo.sourceSha256 == "657e8a4faaeb076f3d4f2dbd80da6c239fd15b4bbe626ef6ad76fa26267f75ab"
+    )  # Leo probe.json
+    # nothing reused from Gemini's decisions: no shared moment, card or B-roll phrase
+    assert not {b.phrase_start for b in leo.broll} & {b.phrase_start for b in DECISIONS.broll}
+    assert not {c.start for c in leo.cards} & {c.start for c in DECISIONS.cards}
+    assert leo.sign_panel is not None and leo.sign_panel.sign == "leo"
+    clips = [b.clip for b in leo.broll]
+    assert len(set(clips)) == len(clips)  # no clip shown twice
+    for b in leo.broll:
+        emotion, name = b.clip.split("/")[1:]
+        assert b.clip.startswith("broll/") and emotion == b.emotion and emotion in library.EMOTIONS.values()
+        assert name.startswith("claude-") and name == library.slug(name.rsplit(".", 1)[0]) + ".mp4"
+        assert b.clip_duration <= CLIP_SECONDS.get(name[len("claude-") : -4], 6.042)  # never more than exists
+        assert b.sentence_end - b.phrase_start >= 2.0  # long enough to be placed
+    # B-roll and cards never inside the protected card-drawing spans' opening or the end card
+    reading_end = 832.6333
+    for t in [b.phrase_start for b in leo.broll] + [c.start for c in leo.cards]:
+        assert 15.8333 < t < reading_end
+    starts = [c.start for c in leo.cards]
+    for c, nxt in zip(leo.cards, starts[1:], strict=False):
+        assert c.start + (c.duration or 10) <= nxt + 1e-6  # cards one after another, never stacked
+    assert leo.subscribe_at is not None and leo.subscribe_at + 9.5 <= reading_end  # off before the end card
+
+
+def test_validate_fresh_checks_a_package_with_its_own_decisions_and_analysis(tmp_path: Path) -> None:
+    from shree_contracts.analysis import Pause, Pauses, Word, Words, WordSource
+
+    s = LocalStorage(tmp_path / "gcs")
+    eff = _approved_as_package(s, "dev-fresh-01")
+    args = dev.job_args(JobName.ASSETS, GEMINI, "dev-fresh-01")
+    ids = {"videoId": GEMINI, "sourceSha256": DECISIONS.sourceSha256}
+    files = {
+        Phase.DECISIONS: {"decisions.json": DECISIONS.model_dump_json()},
+        Phase.ANALYSIS: {
+            "words.json": Words(
+                **ids,
+                asr="fake:1",
+                aligner="test",
+                words=[Word(text="x", start=20.0, end=20.4, source=WordSource.WHISPER)],
+            ).model_dump_json(),
+            "pauses.json": Pauses(**ids, pauses=[Pause(start=0.0, end=0.5)]).model_dump_json(),
+        },
+    }
+    for phase, named in files.items():
+        outs = []
+        for name, text in named.items():
+            info = s.write_bytes(f"{args.work_prefix}/{phase.value}/attempt-1.0/{name}", text.encode())
+            outs.append({"uri": info.uri, "sha256": info.sha256, "bytes": info.bytes})
+        m = PhaseManifest(
+            video_id=GEMINI, run_id="dev-fresh-01", phase=phase, job=JobName.ASSETS, attempt="1.0",
+            outputs=outs, seconds=1, finished_at="2026-12-23T00:00:00Z",
+        )  # fmt: skip
+        s.write_bytes(manifest_uri(args, 0, phase), m.model_dump_json().encode())
+    assert "pro" not in eff  # the approved v3 package: no cameras, so no pauses are needed
+    assert dev.validate_fresh(s, GEMINI, "dev-fresh-01", out_dir=tmp_path) == 0
+    report = json.loads(
+        (tmp_path / f"fresh-validation-{GEMINI}-dev-fresh-01.json").read_text(encoding="utf-8")
+    )
+    assert report["result"] in ("PASS", "WARN") and len(report["checks"]) >= 18

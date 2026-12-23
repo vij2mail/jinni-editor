@@ -14,6 +14,8 @@ change it). Every write is create-only, like the jobs: nothing is overwritten.
     status      VIDEO RUN                which phases have a manifest, and the run's Firestore status
     validate-assets VIDEO RUN            compare the 5-assets package with the approved edit (writes
                                          assets-validation-VIDEO-RUN.json next to where it runs)
+    validate-fresh VIDEO RUN             a new recording (no approved edit): check the 5-assets package
+                                         against the editing rules (fresh-validation-VIDEO-RUN.json)
     fork-run    VIDEO FROM TO            a new run that reuses FROM's finished intake + analysis: new
                 [--through intake|analysis]  manifests (create-only) listing the same immutable files
     verify-cut  VIDEO RUN                every join of the run's cut on its own audio + words: no word
@@ -306,6 +308,8 @@ def diagnose_cut(storage: Storage, video: str, run: str, work: Path) -> dict[str
 
 FIXTURES = Path(__file__).resolve().parents[2] / "contracts" / "tests" / "fixtures"
 ACCEPTED = Path(__file__).resolve().parents[2] / "evals" / "accepted_differences"
+#: the channel's approved Shimmer settings are the same for every video; read from this approved package
+SHIMMER_REFERENCE = "fd8bc9bdad744be4b90b29f5220e784a"
 
 
 def validate_assets(
@@ -350,6 +354,56 @@ def validate_assets(
         "accepted": [a.model_dump(mode="json") for a in used],
     }  # fmt: skip
     path = out_dir / f"assets-validation-{video}-{run}.json"
+    path.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+    print(f"report: {path.resolve()}")
+    return 0 if result != "FAIL" else 1
+
+
+def validate_fresh(storage: Storage, video: str, run: str, out_dir: Path = Path()) -> int:
+    """Check the run's 5-assets package against the channel's editing rules (shree_jobs.freshcheck):
+    for a recording with no approved edit. Uses only this run's decisions, analysis and outputs; the
+    approved Shimmer settings are the channel's (taken from the approved packages, as seed_library does)."""
+    from shree_contracts import Words
+    from shree_contracts.analysis import Pauses
+    from shree_jobs.compare import verdict
+    from shree_jobs.freshcheck import check
+
+    a = job_args(JobName.ASSETS, video, run)
+
+    def outputs(phase: Phase) -> dict[str, str]:
+        m = PhaseManifest.model_validate_json(storage.read_bytes(manifest_uri(a, 0, phase)))
+        return {o.uri.rsplit("/", 1)[-1]: o.uri for o in m.outputs if "/assets/" not in o.uri}
+
+    assets, analysis = outputs(Phase.ASSETS), outputs(Phase.ANALYSIS)
+
+    def load(uri: str) -> Any:
+        return json.loads(storage.read_bytes(uri))
+
+    decisions = EditDecisions.model_validate_json(
+        storage.read_bytes(next(iter(outputs(Phase.DECISIONS).values())))
+    )
+    words = Words.model_validate_json(storage.read_bytes(analysis["words.json"]))
+    pauses = Pauses.model_validate_json(storage.read_bytes(analysis["pauses.json"]))
+    shimmer = json.loads((FIXTURES / SHIMMER_REFERENCE / "effects-plan_v3.json").read_text(encoding="utf-8"))
+    checks = check(
+        load(assets["effects-plan.json"]), load(assets["plan.json"]), decisions,
+        srt=storage.read_bytes(assets["subtitles.srt"]).decode("utf-8"),
+        validation=load(assets["validation.json"]),
+        pauses=[(p.start, p.end) for p in pauses.pauses],
+        words=[(w.text, w.start, w.end) for w in words.words],
+        approved_shimmer=shimmer["beauty"]["parameters"],
+    )  # fmt: skip
+    result = verdict(checks)
+    width = max(len(c.name) for c in checks)
+    for c in checks:
+        print(f"{c.status:8}  {c.name:{width}}  {c.detail}")
+    print(f"fresh-video validation for {video} / {run}: {result}")
+    print("next: verify-cut (narration never clipped, on the original's audio)")
+    report = {
+        "video": video, "run": run, "manifest": manifest_uri(a, 0, Phase.ASSETS), "result": result,
+        "checks": [c.__dict__ for c in checks], "checked_at": datetime.now(UTC).isoformat(),
+    }  # fmt: skip
+    path = out_dir / f"fresh-validation-{video}-{run}.json"
     path.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"report: {path.resolve()}")
     return 0 if result != "FAIL" else 1
@@ -448,9 +502,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("video")
     p.add_argument("run")
     p.add_argument("--tasks", type=int, default=RENDER_TASKS)
-    p = sub.add_parser("validate-assets")
-    p.add_argument("video")
-    p.add_argument("run")
+    for name in ("validate-assets", "validate-fresh"):
+        p = sub.add_parser(name)
+        p.add_argument("video")
+        p.add_argument("run")
     p = sub.add_parser("fork-run")
     p.add_argument("video")
     p.add_argument("src_run", metavar="FROM")
@@ -484,6 +539,8 @@ def main(argv: list[str] | None = None) -> int:
         diagnose_cut(GcsStorage(), a.video, a.run, Path(f".diagnose-{a.video}-{a.run}"))
     elif a.cmd == "validate-assets":
         return validate_assets(GcsStorage(), a.video, a.run)
+    elif a.cmd == "validate-fresh":
+        return validate_fresh(GcsStorage(), a.video, a.run)
     elif a.cmd == "status":
         status(GcsStorage(), a.video, a.run)
     return 0
