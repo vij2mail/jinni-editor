@@ -358,7 +358,7 @@ def validate_assets(
 def verify_cut(storage: Storage, video: str, run: str, out_dir: Path = Path()) -> int:
     """Every join of the run's cut against the run's own audio and words (shree_jobs.cutcheck)."""
     from shree_contracts import Words
-    from shree_jobs.cutcheck import check_joins
+    from shree_jobs.cutcheck import check_joins, room_tone
     from shree_media.audio import load_wav
 
     a = job_args(JobName.ASSETS, video, run)
@@ -377,18 +377,26 @@ def verify_cut(storage: Storage, video: str, run: str, out_dir: Path = Path()) -
         storage.download_file(outputs(Phase.INTAKE)["audio_plain.wav"], wav)
     x, sr = load_wav(wav)
     joins = check_joins(keeps, x, sr, [(w.text, w.start, w.end) for w in words.words])
+    floor, speech = room_tone(x, sr)
+    print(f"room tone {floor:.1f} dB RMS; speech energy above {speech:.1f} dB")
     for j in joins:
-        clipped = f"  CLIPPED {j.clipped_words}" if j.clipped_words else ""
+        words_note = f"  CLIPPED {j.clipped_words}" if j.clipped_words else ""
+        if j.timestamp_overlaps:
+            words_note += f"  timestamps overlap (audio is room tone): {j.timestamp_overlaps}"
         print(
             f"{j.status:4} join {j.index:2} {j.out_point:9.3f} -> {j.in_point:9.3f}"
+            f"  removed {j.removed_max_rms_db:6.1f} dB"
             f"  peaks {j.out_peak_dbfs:6.1f}/{j.in_peak_dbfs:6.1f} dBFS"
-            f"  margins {j.margin_out_s}/{j.margin_in_s} s  heard pause {j.heard_pause_s} s{clipped}"
+            f"  speech margins {j.margin_out_s}/{j.margin_in_s} s"
+            f" (words {j.word_margin_out_s}/{j.word_margin_in_s})"
+            f"  heard {j.heard_pause_s} s  {j.reason}{words_note}"
         )
     statuses = {j.status for j in joins}
     result = "FAIL" if "FAIL" in statuses else "WARN" if "WARN" in statuses else "PASS"
     print(f"cut check for {video} / {run}: {result} ({len(joins)} joins)")
     path = out_dir / f"verify-cut-{video}-{run}.json"
     report = {"video": video, "run": run, "result": result, "keep_ranges": keeps,
+              "room_tone_db": round(floor, 1), "speech_threshold_db": round(speech, 1),
               "joins": [j.as_dict() for j in joins]}  # fmt: skip
     path.write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(f"report: {path.resolve()}")

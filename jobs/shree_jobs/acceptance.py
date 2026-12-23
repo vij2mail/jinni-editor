@@ -93,25 +93,28 @@ def apply(
     if acc is None:
         return checks, []
     used: list[AcceptedDifference] = []
+    matched_any: set[str] = set()  # entries that match an item, whether or not the check is fully covered
     out: list[Check] = []
     for c in checks:
         if c.status not in ACCEPTABLE.get(c.name, ()) or not c.items:
             out.append(c)
             continue
-        matched = {}
+        matched: dict[str, AcceptedDifference] = {}
         for it in c.items:
             for a in acc.accepted:
                 if a.check == c.name and a.item == it["key"] and _same(a.ours, it["ours"]) \
                         and _same(a.approved, it["approved"]):  # fmt: skip
                     matched[it["key"]] = a
+                    matched_any.add(a.id)
+        ids = ", ".join(a.id for a in matched.values())
         if len(matched) == len(c.items):
             used += matched.values()
-            ids = ", ".join(a.id for a in matched.values())
             out.append(Check(c.name, "ACCEPTED", f"{c.detail} | accepted: {ids}", c.items))
         else:
             missing = ", ".join(it["key"] for it in c.items if it["key"] not in matched)
-            out.append(Check(c.name, c.status, f"{c.detail} | not accepted: {missing}", c.items))
-    stale = [a.id for a in acc.accepted if a not in used]
+            also = f" (matching entries, not applied while others fail: {ids})" if ids else ""
+            out.append(Check(c.name, c.status, f"{c.detail} | not accepted: {missing}{also}", c.items))
+    stale = [a.id for a in acc.accepted if a.id not in matched_any]
     out.append(Check("accepted differences", "WARN" if stale else "PASS",
                      f"stale (match nothing): {', '.join(stale)}" if stale
                      else f"{len(used)} applied from {acc.reference}"))  # fmt: skip
