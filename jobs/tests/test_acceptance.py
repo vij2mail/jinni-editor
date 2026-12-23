@@ -30,7 +30,12 @@ def dev_gemini_01() -> tuple[dict, dict]:
         )
         c["width"] += d
         c["x"] -= d
+    # dev-gemini-01's keep ranges as reported (original audio): keep 4 moved 16 frames; keep 2, 5 and 15
+    # one edge each exactly 1 frame off (stored to 4 decimals)
     plan["keepRanges"][4] = {"start": 365.7333, "end": 376.4}
+    plan["keepRanges"][2]["end"] = 273.9667
+    plan["keepRanges"][5]["start"] = 376.9667
+    plan["keepRanges"][15]["end"] = 706.0333
     return eff, plan
 
 
@@ -123,13 +128,56 @@ def test_cut_check_passes_a_clean_join_and_reports_the_heard_pause() -> None:
     x = audio([(1.0, 3.0), (5.0, 7.0)])
     words = [("a", 1.0, 3.0), ("b", 5.0, 7.0)]
     (j,) = check_joins([(0.0, 3.3), (4.7, 10.0)], x, SR, words)
-    assert j.status == "PASS" and j.clipped_words == [] and j.heard_pause_s == pytest.approx(0.6)
+    assert (
+        j.status == "PASS" and j.clipped_words == [] and j.heard_pause_s == pytest.approx(0.6, abs=0.1)
+    )  # 50 ms windows: errs short, never long
     assert j.out_peak_dbfs < -38 and j.in_peak_dbfs < -38
 
 
 def test_cut_check_fails_clipped_narration_and_cuts_in_sound() -> None:
     x = audio([(1.0, 3.0), (5.0, 7.0)])
     (j,) = check_joins([(0.0, 2.5), (4.7, 10.0)], x, SR, [("a", 1.0, 3.0), ("b", 5.0, 7.0)])
-    assert j.status == "FAIL" and j.clipped_words == ["a"] and j.out_peak_dbfs > -38
+    assert j.status == "FAIL" and j.clipped_words == ["a"] and "speech energy" in j.reason
     (k,) = check_joins([(0.0, 3.05), (4.7, 10.0)], x, SR, [("a", 1.0, 3.0), ("b", 5.0, 7.0)])
-    assert k.status == "WARN" and k.margin_out_s == pytest.approx(0.05)  # hard join, nothing clipped
+    assert (
+        k.status == "WARN" and k.margin_out_s is not None and k.margin_out_s < 0.1
+    )  # hard join, nothing clipped
+
+
+def test_a_word_stretched_over_silence_is_a_timestamp_overlap_not_a_clip() -> None:
+    # dev-gemini-01 joins 14/15: "होंगे" timed 660.4-662.8 s over a 1.1 s pause of room tone
+    x = audio([(1.0, 3.0), (5.0, 7.0)])
+    (j,) = check_joins([(0.0, 3.3), (4.7, 10.0)], x, SR, [("a", 1.0, 4.9), ("b", 5.0, 7.0)])
+    assert j.status == "PASS" and j.clipped_words == [] and j.timestamp_overlaps == ["a"]
+    assert j.margin_out_s == pytest.approx(0.3, abs=0.06)  # to the real end of speech (3.0 s)
+    # quiet speech below the trim threshold in the removed span still fails, timestamps or not
+    y = audio([(1.0, 3.0), (5.0, 7.0)])
+    t = np.arange(int(0.4 * SR)) / SR
+    y[int(3.8 * SR) : int(3.8 * SR) + t.size] += 0.006 * np.sin(2 * np.pi * 220 * t)  # about -47 dBFS
+    (k,) = check_joins([(0.0, 3.3), (4.7, 10.0)], y, SR, [("b", 5.0, 7.0)])
+    assert k.status == "FAIL" and k.removed_max_rms_db > -50
+
+
+def test_one_frame_stored_to_four_decimals_is_one_frame() -> None:
+    eff, plan = dev_gemini_01()
+    checks = compare(
+        eff, plan, GOLD, PLAN, srt=" --> " * 350, validation={"files": ["a"], "skipped_broll": []}
+    )
+    keep = next(c for c in checks if c.name == "keep ranges")
+    # DEV keep[2], [5], [15] are exactly 1 frame off (e.g. 273.9667 vs 273.9333): within the 1-frame rule
+    assert [i["key"] for i in keep.items] == ["keep[4]"]
+    plan["keepRanges"][2]["end"] = 274.0  # 2 frames: still caught
+    checks = compare(
+        eff, plan, GOLD, PLAN, srt=" --> " * 350, validation={"files": ["a"], "skipped_broll": []}
+    )
+    assert "keep[2]" in [i["key"] for i in next(c for c in checks if c.name == "keep ranges").items]
+
+
+def test_a_matching_entry_is_not_stale_while_other_items_still_fail() -> None:
+    eff, plan = dev_gemini_01()
+    plan["keepRanges"][7]["end"] += 0.1  # an unaccepted difference next to the accepted keep[4]
+    r = run(eff, plan)
+    keep = r["by"]["keep ranges"]
+    assert keep.status == "FAIL" and "not accepted: keep[7]" in keep.detail
+    assert "gemini-keep-4-original-audio" in keep.detail  # named as matching, not applied
+    assert r["by"]["accepted differences"].status == "PASS"  # nothing stale

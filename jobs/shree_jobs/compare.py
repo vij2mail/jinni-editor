@@ -26,7 +26,10 @@ class Check:
 
 
 def _frames(dt: float) -> float:
-    return abs(dt) * FPS
+    """|dt| in frames, to 0.01 frame. Plans store times to 4 decimals, so a difference of two of them
+    carries up to 0.0001 s (0.003 frame) of rounding: exactly 1 frame used to measure 1.002 and fail a
+    1-frame check. Rounding to 0.01 frame removes only that; 1.01 frames still fails."""
+    return round(abs(dt) * FPS, 2)
 
 
 def _graded(name: str, worst_frames: float, ok: float, warn: float, what: str) -> Check:
