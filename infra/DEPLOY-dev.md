@@ -199,3 +199,18 @@ and regenerate in a new run id that reuses what is still valid.
    `fork-run` writes new manifests for `dev-gemini-02` that list dev-gemini-01's intake and analysis
    files with their SHA-256s. Nothing is copied or changed, and analyze (48 min) is not repeated. Use
    `--through intake` to also redo analysis. A new image only matters if job code changed; roll it first.
+
+### Accepting a verified difference (original vs proxy audio, card widths)
+
+DEV analyses the **original** recording's audio (decision 2026-12-23). The approved golden edits
+were cut on proxy audio, so a few keep edges can differ. Such a difference is accepted only like this:
+
+1. `dev_run diagnose-cut` pins the cause: which pause, and which audio, gives which keep edge.
+2. `dev_run verify-cut` checks every join of the run's cut on its own audio and words: no word
+   clipped, both cut points in quiet audio, margins and heard pause reported.
+3. Add an entry to `evals/accepted_differences/<video>.json` in a pull request. It names the exact
+   item and values, the cause, what was verified, the evidence (SHA-256s) and the owner's decision.
+4. `validate-assets` then reports that check as **ACCEPTED** (never PASS), and the overall result is
+   `ACCEPTED`. Any other difference, or any change to the accepted values, still fails.
+
+The golden regression tests stay strict (1 frame) on the golden package's own proxy inputs.

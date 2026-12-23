@@ -131,3 +131,39 @@ def test_gemini_director_matches_the_approved_pro_plan() -> None:
         (k["pre"], k["word"]) for k in pro_ap["keyword_text"]["items"]
     ]
     assert abs(len(pro.camera.shots) - len(pro_ap["camera"]["shots"])) <= 3
+
+
+@pytest.mark.parametrize("vid", VIDEOS)
+def test_cut_from_the_golden_proxy_audio_matches_the_approved_cut(vid: str) -> None:
+    """Strict regression on identical inputs, end to end: the golden plain.wav is the proxy's audio
+    (from which the approved cut was made). Trim pauses re-detected on it, through the cut rules, must
+    give the approved keep ranges: same count, every edge within 1 frame. Original-audio differences on
+    DEV runs are handled only by reviewed entries in evals/accepted_differences/ (never read here)."""
+    from shree_media.pauses import detect_pauses
+    from shree_media.plan import cut
+
+    v = VIDEOS[vid]
+    fix = ROOT / f"contracts/tests/fixtures/{vid}"
+    ap = json.loads((fix / "effects-plan_v3.json").read_text(encoding="utf-8"))
+    approved = [
+        (k["start"], k["end"])
+        for k in json.loads((fix / "plan_v3.json").read_text(encoding="utf-8"))["keepRanges"]
+    ]
+    trim = detect_pauses(
+        gold.golden_file(vid, "plain.wav"),
+        noise_db=cut.TRIM_NOISE_DB,
+        min_duration=cut.TRIM_MIN_PAUSE_S,
+        duration=v["duration"],
+    )
+    edges = v["edges"]
+    protected = [
+        (0.0, edges[3] / 30),
+        (edges[4] / 30, round(v["duration"], 6)),
+        *[(s["start"], s["end"]) for s in ap["protected_sections"] if "card" in s["label"]],
+    ]
+    keeps = cut.keep_ranges(
+        v["duration"], 30.0, cut.removals(trim, protected, [(r["start"], r["end"]) for r in v["retakes"]])
+    )
+    assert len(keeps) == len(approved)
+    worst = max(max(abs(a - c), abs(b - d)) for (a, b), (c, d) in zip(keeps, approved, strict=True)) * 30
+    assert worst <= 1.01, worst

@@ -16,6 +16,8 @@ change it). Every write is create-only, like the jobs: nothing is overwritten.
                                          assets-validation-VIDEO-RUN.json next to where it runs)
     fork-run    VIDEO FROM TO            a new run that reuses FROM's finished intake + analysis: new
                 [--through intake|analysis]  manifests (create-only) listing the same immutable files
+    verify-cut  VIDEO RUN                every join of the run's cut on its own audio + words: no word
+                                         clipped, joins in quiet audio, margins (verify-cut-VIDEO-RUN.json)
     diagnose-cut VIDEO RUN               which analysis audio (the run's original vs its proxy) gives
                                          the approved trim pauses and keep ranges (needs ffmpeg)
 
@@ -303,10 +305,15 @@ def diagnose_cut(storage: Storage, video: str, run: str, work: Path) -> dict[str
 
 
 FIXTURES = Path(__file__).resolve().parents[2] / "contracts" / "tests" / "fixtures"
+ACCEPTED = Path(__file__).resolve().parents[2] / "evals" / "accepted_differences"
 
 
-def validate_assets(storage: Storage, video: str, run: str, out_dir: Path = Path()) -> int:
-    """Compare the run's 5-assets package with the approved edit in contracts/tests/fixtures/VIDEO."""
+def validate_assets(
+    storage: Storage, video: str, run: str, out_dir: Path = Path(), accepted_dir: Path = ACCEPTED
+) -> int:
+    """Compare the run's 5-assets package with the approved edit in contracts/tests/fixtures/VIDEO,
+    then apply the reviewed accepted differences in evals/accepted_differences/VIDEO.json (if any)."""
+    from shree_jobs import acceptance
     from shree_jobs.compare import compare, verdict
 
     fix = FIXTURES / video
@@ -329,19 +336,63 @@ def validate_assets(storage: Storage, video: str, run: str, out_dir: Path = Path
         srt=load("subtitles.srt"), validation=json.loads(load("validation.json")),
         approved_pro=fixture(pro.name) if pro.is_file() else None,
     )  # fmt: skip
+    acc_file = accepted_dir / f"{video}.json"
+    checks, used = acceptance.apply(checks, acceptance.load(acc_file))
     result = verdict(checks)
     width = max(len(c.name) for c in checks)
     for c in checks:
-        print(f"{c.status:4}  {c.name:{width}}  {c.detail}")
+        print(f"{c.status:8}  {c.name:{width}}  {c.detail}")
     print(f"assets validation for {video} / {run}: {result}")
     report = {
         "video": video, "run": run, "manifest": manifest_uri(args, 0, Phase.ASSETS), "result": result,
         "checks": [c.__dict__ for c in checks], "checked_at": datetime.now(UTC).isoformat(),
+        "accepted_differences_file": str(acc_file) if acc_file.is_file() else None,
+        "accepted": [a.model_dump(mode="json") for a in used],
     }  # fmt: skip
     path = out_dir / f"assets-validation-{video}-{run}.json"
     path.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"report: {path.resolve()}")
     return 0 if result != "FAIL" else 1
+
+
+def verify_cut(storage: Storage, video: str, run: str, out_dir: Path = Path()) -> int:
+    """Every join of the run's cut against the run's own audio and words (shree_jobs.cutcheck)."""
+    from shree_contracts import Words
+    from shree_jobs.cutcheck import check_joins
+    from shree_media.audio import load_wav
+
+    a = job_args(JobName.ASSETS, video, run)
+
+    def outputs(phase: Phase) -> dict[str, str]:
+        m = PhaseManifest.model_validate_json(storage.read_bytes(manifest_uri(a, 0, phase)))
+        return {o.uri.rsplit("/", 1)[-1]: o.uri for o in m.outputs if "/assets/" not in o.uri}
+
+    plan = json.loads(storage.read_bytes(outputs(Phase.ASSETS)["plan.json"]))
+    keeps = [(k["start"], k["end"]) for k in plan["keepRanges"]]
+    words = Words.model_validate_json(storage.read_bytes(outputs(Phase.ANALYSIS)["words.json"]))
+    work = Path(f".diagnose-{video}-{run}")
+    work.mkdir(exist_ok=True)
+    wav = work / "audio_plain_original.wav"
+    if not wav.exists():
+        storage.download_file(outputs(Phase.INTAKE)["audio_plain.wav"], wav)
+    x, sr = load_wav(wav)
+    joins = check_joins(keeps, x, sr, [(w.text, w.start, w.end) for w in words.words])
+    for j in joins:
+        clipped = f"  CLIPPED {j.clipped_words}" if j.clipped_words else ""
+        print(
+            f"{j.status:4} join {j.index:2} {j.out_point:9.3f} -> {j.in_point:9.3f}"
+            f"  peaks {j.out_peak_dbfs:6.1f}/{j.in_peak_dbfs:6.1f} dBFS"
+            f"  margins {j.margin_out_s}/{j.margin_in_s} s  heard pause {j.heard_pause_s} s{clipped}"
+        )
+    statuses = {j.status for j in joins}
+    result = "FAIL" if "FAIL" in statuses else "WARN" if "WARN" in statuses else "PASS"
+    print(f"cut check for {video} / {run}: {result} ({len(joins)} joins)")
+    path = out_dir / f"verify-cut-{video}-{run}.json"
+    report = {"video": video, "run": run, "result": result, "keep_ranges": keeps,
+              "joins": [j.as_dict() for j in joins]}  # fmt: skip
+    path.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    print(f"report: {path.resolve()}")
+    return 1 if result == "FAIL" else 0
 
 
 def status(storage: Storage, video: str, run: str) -> None:
@@ -397,6 +448,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("src_run", metavar="FROM")
     p.add_argument("dst_run", metavar="TO")
     p.add_argument("--through", choices=["intake", "analysis"], default="analysis")
+    p = sub.add_parser("verify-cut")
+    p.add_argument("video")
+    p.add_argument("run")
     p = sub.add_parser("diagnose-cut")
     p.add_argument("video")
     p.add_argument("run")
@@ -416,6 +470,8 @@ def main(argv: list[str] | None = None) -> int:
         through = Phase.INTAKE if a.through == "intake" else Phase.ANALYSIS
         fork_run(GcsStorage(), a.video, a.src_run, a.dst_run, through)
         create_run(a.video, a.dst_run)
+    elif a.cmd == "verify-cut":
+        return verify_cut(GcsStorage(), a.video, a.run)
     elif a.cmd == "diagnose-cut":
         diagnose_cut(GcsStorage(), a.video, a.run, Path(f".diagnose-{a.video}-{a.run}"))
     elif a.cmd == "validate-assets":
