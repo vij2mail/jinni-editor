@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 1,
+  "videoId": "fd8bc9bdad744be4b90b29f5220e784a",
+  "reference": "contracts/tests/fixtures/fd8bc9bdad744be4b90b29f5220e784a (approved Gemini v3 edit)",
+  "accepted": [
+    {
+      "id": "gemini-keep-4-original-audio",
+      "check": "keep ranges",
+      "item": "keep[4]",
+      "ours": [
+        365.7333,
+        376.4
+      ],
+      "approved": [
+        366.2667,
+        376.4333
+      ],
+      "cause": "Analysis audio source. The approved cut was computed on the proxy's audio (the golden plain.wav is sample-identical to audio extracted from Jinni's proxy); DEV analyses the original recording. A single tick at 366.043 s peaks at -37.8 dBFS in the original and -39.1 dBFS in the proxy, either side of the -38 dB trim threshold, so the pause 364.464 s ends at 366.043 s (original) instead of 366.559 s (proxy) and keep 4 starts 16 frames (0.53 s) earlier: more is kept, nothing more is cut. The end edge 376.4000 vs 376.4333 is the 1-frame rounding also seen on proxy inputs.",
+      "verification": "diagnose-cut on dev-gemini-01: proxy audio reproduces all 19 approved keep ranges within 1 frame (44 trim pauses); original audio differs only in keep 4 (43 trim pauses). Cut check of all 18 joins on the original audio: no word clipped at any join. Join 3 (into keep 4): out/in points at -48.7/-51.0 dBFS peak (quiet), 0.513 s after the last word and 0.952 s before 'लिवर' (narration rises from -47 to -27 dB at 366.55-366.70 s), heard pause 1.465 s (approved 0.931 s), within the range of approved joins (0.25-2.06 s); the retained extra 0.53 s is room tone at -57 to -63 dB RMS. Join 4 (out of keep 4): 0.297 s after the last word, -50.0 dBFS. 17 joins PASS; join 17 WARN (0.08 s before the next aligned word) is identical in the approved cut.",
+      "evidence": [
+        "cut-diagnosis-fd8bc9bdad744be4b90b29f5220e784a-dev-gemini-01.json sha256 cb036c7c948648307efa4d905be7d506ae66c286c8f979b44c71ecf3c9baca14",
+        "dev-gemini-01 1-intake audio_plain.wav (original) sha256 b516a3f6fed89d726b781bdc8ee855b175e4fedadd212cc3e29df1acce33e3e0",
+        "shree_jobs.cutcheck on that audio with the golden aligned words (PR adding this file); re-run on the run's own words: dev_run verify-cut"
+      ],
+      "decision": "Vijay (owner), 2026-12-23: continue using the original recording's audio for actual video editing; accept the info card width warnings within the established graphics tolerance.",
+      "accepted_by": "vij2mail",
+      "accepted_on": "2026-12-23"
+    },
+    {
+      "id": "gemini-card-width-overall-energy-2027",
+      "check": "info card width",
+      "item": "card:OVERALL ENERGY 2027",
+      "ours": 697,
+      "approved": 696,
+      "cause": "Graphics dimensions: the card's text measures +1 px against the laptop's card script (not available; M1-07 reverse-engineered it). The card stays right/bottom anchored with the approved time on screen (checked exactly).",
+      "verification": "Reproduced locally with golden inputs and measured card sizes: exactly these three cards differ (+1, +1, +5 px); within the M1-07 graphics standard (all but one card within 1 px, every card within 5 px; media/tests/test_graphics.py::test_card_sizes_match_the_approved_cards). Anchoring and length check PASS on dev-gemini-01.",
+      "evidence": [
+        "assets-validation-fd8bc9bdad744be4b90b29f5220e784a-dev-gemini-01.json (info card width WARN, anchoring PASS)"
+      ],
+      "decision": "Vijay (owner), 2026-12-23: continue using the original recording's audio for actual video editing; accept the info card width warnings within the established graphics tolerance.",
+      "accepted_by": "vij2mail",
+      "accepted_on": "2026-12-23"
+    },
+    {
+      "id": "gemini-card-width-love-in-contact",
+      "check": "info card width",
+      "item": "card:LOVE • IN CONTACT",
+      "ours": 638,
+      "approved": 637,
+      "cause": "Graphics dimensions: the card's text measures +1 px against the laptop's card script (not available; M1-07 reverse-engineered it). The card stays right/bottom anchored with the approved time on screen (checked exactly).",
+      "verification": "Reproduced locally with golden inputs and measured card sizes: exactly these three cards differ (+1, +1, +5 px); within the M1-07 graphics standard (all but one card within 1 px, every card within 5 px; media/tests/test_graphics.py::test_card_sizes_match_the_approved_cards). Anchoring and length check PASS on dev-gemini-01.",
+      "evidence": [
+        "assets-validation-fd8bc9bdad744be4b90b29f5220e784a-dev-gemini-01.json (info card width WARN, anchoring PASS)"
+      ],
+      "decision": "Vijay (owner), 2026-12-23: continue using the original recording's audio for actual video editing; accept the info card width warnings within the established graphics tolerance.",
+      "accepted_by": "vij2mail",
+      "accepted_on": "2026-12-23"
+    },
+    {
+      "id": "gemini-card-width-no-contact-outcome",
+      "check": "info card width",
+      "item": "card:NO CONTACT • OUTCOME",
+      "ours": 763,
+      "approved": 758,
+      "cause": "Graphics dimensions: the card's text measures +5 px against the laptop's card script (not available; M1-07 reverse-engineered it). The card stays right/bottom anchored with the approved time on screen (checked exactly).",
+      "verification": "Reproduced locally with golden inputs and measured card sizes: exactly these three cards differ (+1, +1, +5 px); within the M1-07 graphics standard (all but one card within 1 px, every card within 5 px; media/tests/test_graphics.py::test_card_sizes_match_the_approved_cards). Anchoring and length check PASS on dev-gemini-01.",
+      "evidence": [
+        "assets-validation-fd8bc9bdad744be4b90b29f5220e784a-dev-gemini-01.json (info card width WARN, anchoring PASS)"
+      ],
+      "decision": "Vijay (owner), 2026-12-23: continue using the original recording's audio for actual video editing; accept the info card width warnings within the established graphics tolerance.",
+      "accepted_by": "vij2mail",
+      "accepted_on": "2026-12-23"
+    }
+  ]
+}

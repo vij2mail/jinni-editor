@@ -196,7 +196,8 @@ def _approved_as_package(s: LocalStorage, run: str) -> dict:
 def test_validate_assets_passes_the_approved_edit(tmp_path: Path) -> None:
     s = LocalStorage(tmp_path / "gcs")
     _approved_as_package(s, "dev-gemini-01")
-    assert dev.validate_assets(s, GEMINI, "dev-gemini-01", out_dir=tmp_path) == 0
+    no_acceptances = tmp_path / "no-acceptances"
+    assert dev.validate_assets(s, GEMINI, "dev-gemini-01", out_dir=tmp_path, accepted_dir=no_acceptances) == 0
     report = json.loads((tmp_path / f"assets-validation-{GEMINI}-dev-gemini-01.json").read_text())
     assert report["result"] == "PASS" and len(report["checks"]) >= 15
 
@@ -351,3 +352,19 @@ def test_fork_run_reuses_finished_phases_without_copying(tmp_path: Path) -> None
     )
     with pytest.raises(SystemExit):
         dev.fork_run(s, GEMINI, "dev-gemini-01", "dev-gemini-01")
+
+
+def test_validate_assets_applies_the_reviewed_acceptances(tmp_path: Path) -> None:
+    s = LocalStorage(tmp_path / "gcs")
+    eff = _approved_as_package(s, "dev-gemini-01")
+    # the golden package itself: every acceptance is stale -> WARN, never hidden, exit 0
+    assert dev.validate_assets(s, GEMINI, "dev-gemini-01", out_dir=tmp_path) == 0
+    report = json.loads((tmp_path / f"assets-validation-{GEMINI}-dev-gemini-01.json").read_text())
+    assert report["result"] == "WARN" and report["accepted"] == []
+    assert report["accepted_differences_file"].endswith(f"evals/accepted_differences/{GEMINI}.json")
+    # without the file: plain PASS
+    assert (
+        dev.validate_assets(s, GEMINI, "dev-gemini-01", out_dir=tmp_path, accepted_dir=tmp_path / "none") == 0
+    )
+    report = json.loads((tmp_path / f"assets-validation-{GEMINI}-dev-gemini-01.json").read_text())
+    assert report["result"] == "PASS" and eff["beauty"]["preset"] == "Shimmer"

@@ -131,3 +131,25 @@ def test_gemini_director_matches_the_approved_pro_plan() -> None:
         (k["pre"], k["word"]) for k in pro_ap["keyword_text"]["items"]
     ]
     assert abs(len(pro.camera.shots) - len(pro_ap["camera"]["shots"])) <= 3
+
+
+@pytest.mark.parametrize("vid", VIDEOS)
+def test_pauses_on_the_golden_proxy_audio_are_exactly_the_fixtures(vid: str) -> None:
+    """Strict regression on identical inputs: the golden plain.wav is the proxy's audio (from which the
+    approved cut was made); re-detecting on it must give the fixture pauses exactly. Original-audio
+    differences on DEV runs are handled only by reviewed entries in evals/accepted_differences/."""
+    from shree_media.pauses import detect_pauses
+    from shree_media.plan import cut
+
+    v = VIDEOS[vid]
+    plain = gold.golden_file(vid, "plain.wav")
+
+    def flat(spans: list[tuple[float, float]]) -> list[float]:
+        return [t for span in spans for t in span]
+
+    pauses = detect_pauses(plain, duration=v["duration"])
+    assert flat(pauses) == pytest.approx(flat(_pauses(f"{v['pauses']}_pauses.json")), abs=1e-4)
+    trim = detect_pauses(
+        plain, noise_db=cut.TRIM_NOISE_DB, min_duration=cut.TRIM_MIN_PAUSE_S, duration=v["duration"]
+    )
+    assert flat(trim) == pytest.approx(flat(_pauses(f"{v['pauses']}_trim_pauses.json")), abs=1e-4)

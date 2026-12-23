@@ -8,7 +8,7 @@ difference) or FAIL.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from shree_jobs import library
@@ -20,8 +20,9 @@ FRAME = 1 / FPS
 @dataclass(frozen=True)
 class Check:
     name: str
-    status: str  # PASS | WARN | FAIL
+    status: str  # PASS | WARN | FAIL, or ACCEPTED (shree_jobs.acceptance)
     detail: str
+    items: list[dict[str, Any]] = field(default_factory=list)  # each differing item: key, ours, approved
 
 
 def _frames(dt: float) -> float:
@@ -55,9 +56,16 @@ def _card_widths(ours: list[dict[str, Any]], approved: list[dict[str, Any]]) -> 
     detail = ", ".join(f"{t} {d:+d} px" for t, d in off) or f"{len(diffs)} cards exactly as wide as approved"
     if not off:
         return Check("info card width", "PASS", detail)
+    items = [
+        {"key": f"card:{o['text']['title']}", "ours": o["width"], "approved": g["width"]}
+        for o, g in zip(ours, approved, strict=True)
+        if o["width"] != g["width"]
+    ]
     within = sum(abs(d) <= CARD_WIDTH_PX for _, d in diffs) >= len(diffs) - 1
     status = "WARN" if within and max(abs(d) for _, d in off) <= CARD_WIDTH_MAX_PX else "FAIL"
-    return Check("info card width", status, f"text measured wider/narrower than the laptop's cards: {detail}")
+    return Check(
+        "info card width", status, f"text measured wider/narrower than the laptop's cards: {detail}", items
+    )
 
 
 def compare(
@@ -81,7 +89,18 @@ def compare(
         worst = max(
             max(_frames(a - c), _frames(b - d)) for (a, b), (c, d) in zip(ours_k, gold_k, strict=True)
         )
-        checks.append(_graded("keep ranges", worst, 1, 5, f"{len(ours_k)} ranges as approved"))
+        graded = _graded("keep ranges", worst, 1, 5, f"{len(ours_k)} ranges as approved")
+        moved = [
+            {
+                "key": f"keep[{i}]",
+                "ours": [a, b],
+                "approved": [c, d],
+                "frames": max(_frames(a - c), _frames(b - d)),
+            }
+            for i, ((a, b), (c, d)) in enumerate(zip(ours_k, gold_k, strict=True))
+            if max(_frames(a - c), _frames(b - d)) > 1 + 1e-6
+        ]
+        checks.append(Check(graded.name, graded.status, graded.detail, moved))
 
     # 2. effect-free sections, found frame-exactly
     ours_p, gold_p = _effect_free(ours_effects), _effect_free(approved_effects)
@@ -246,6 +265,8 @@ def compare(
 
 
 def verdict(checks: list[Check]) -> str:
-    if any(c.status == "FAIL" for c in checks):
-        return "FAIL"
-    return "WARN" if any(c.status == "WARN" for c in checks) else "PASS"
+    """FAIL > WARN > ACCEPTED > PASS: accepted differences stay visible in the overall result."""
+    for status in ("FAIL", "WARN", "ACCEPTED"):
+        if any(c.status == status for c in checks):
+            return status
+    return "PASS"
