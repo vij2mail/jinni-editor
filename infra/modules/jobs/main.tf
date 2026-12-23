@@ -37,8 +37,8 @@ locals {
       max_retries = 1
     }
     render = {
-      description = "Shimmer + pro pass per chunk (task index), then composite + concat"
-      cpu         = "4"
+      description = "Stages: shimmer, pro (N tasks, 60 s chunks), then the final overlay encode + verify (1 task)"
+      cpu         = "8" # the final overlay encode is one task (M2-05); Shimmer/pro chunks use it too
       memory      = "16Gi"
       timeout     = "3600s"
       max_retries = 1

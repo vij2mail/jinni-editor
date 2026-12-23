@@ -107,7 +107,8 @@ class JobContext:
         uris = [u for u in self.storage.list(prefix) if u.rsplit("/", 1)[-1].startswith("manifest")
                 and "/" not in u[len(prefix):]]  # fmt: skip
         found = sorted(
-            (PhaseManifest.model_validate_json(self.storage.read_bytes(u)) for u in uris), key=lambda m: m.task_index
+            (PhaseManifest.model_validate_json(self.storage.read_bytes(u)) for u in uris),
+            key=lambda m: m.task_index,
         )
         if not found:
             raise FileNotFoundError(f"no manifests under {prefix}")

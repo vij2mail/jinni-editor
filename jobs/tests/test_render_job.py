@@ -12,7 +12,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-
 from shree_contracts import JobArgs, JobName, JobStatus, MediaProbe, OutputFile, Phase, PhaseManifest
 from shree_jobs import library, render
 from shree_jobs.runtime import LocalStorage, MemoryEvents, MemoryStatus, TaskEnv, run_task
@@ -31,7 +30,9 @@ LIB = "gs://p-shree-library"
 W, H, FPS, DUR = 640, 360, 30, 30.0
 FRAMES = int(FPS * DUR)
 APPROVED = json.loads(
-    (ROOT / "contracts/tests/fixtures/fd8bc9bdad744be4b90b29f5220e784a/effects-plan_v3.json").read_text(encoding="utf-8")
+    (ROOT / "contracts/tests/fixtures/fd8bc9bdad744be4b90b29f5220e784a/effects-plan_v3.json").read_text(
+        encoding="utf-8"
+    )
 )["beauty"]["parameters"]
 
 
@@ -75,21 +76,45 @@ def commit(s: LocalStorage, phase: Phase, files: dict[str, Path], inputs: list[O
     for rel, path in files.items():
         info = s.upload_file(path, f"{WORK}/{phase.value}/attempt-1.0/{rel}")
         outs.append(OutputFile(uri=info.uri, sha256=info.sha256 or "", bytes=info.bytes))
-    m = PhaseManifest(video_id=VIDEO, run_id=RUN, phase=phase, job=JobName.ASSETS, attempt="1.0", inputs=inputs,
-                      outputs=outs, seconds=1, finished_at="2026-12-23T00:00:00Z")  # fmt: skip
+    m = PhaseManifest(
+        video_id=VIDEO,
+        run_id=RUN,
+        phase=phase,
+        job=JobName.ASSETS,
+        attempt="1.0",
+        inputs=inputs,
+        outputs=outs,
+        seconds=1,
+        finished_at="2026-12-23T00:00:00Z",
+    )
     a = JobArgs(job=JobName.RENDER, video_id=VIDEO, run_id=RUN, phase=Phase.RENDER, work_prefix=WORK)
     s.write_bytes(manifest_uri(a, 0, phase), m.model_dump_json().encode())
 
 
 def effects_plan(sha: str, pro: bool) -> dict[str, Any]:
     return {
-        "videoId": VIDEO, "sourceFile": "rec.mov", "sourceSha256": sha, "fps": FPS, "width": W, "height": H,
+        "videoId": VIDEO,
+        "sourceFile": "rec.mov",
+        "sourceSha256": sha,
+        "fps": FPS,
+        "width": W,
+        "height": H,
         "keepRanges": [{"start": 0.0, "end": 12.0}, {"start": 12.5, "end": 30.0}],
-        "effects_free_sections": [{"start": 0.0, "end": 2.0, "label": "intro"},
-                                  {"start": 28.0, "end": 30.0, "label": "THANK YOU end card"}],
+        "effects_free_sections": [
+            {"start": 0.0, "end": 2.0, "label": "intro"},
+            {"start": 28.0, "end": 30.0, "label": "THANK YOU end card"},
+        ],
         "beauty": {"preset": "Shimmer", "parameters": APPROVED, "ranges": [[2.0, 27.9667]]},
-        "broll": [{"id": "broll_01", "file": "assets/broll.mp4", "source_start": 20.0, "source_end": 23.0,
-                   "duration": 3.0, "fade": 0.5}],
+        "broll": [
+            {
+                "id": "broll_01",
+                "file": "assets/broll.mp4",
+                "source_start": 20.0,
+                "source_end": 23.0,
+                "duration": 3.0,
+                "fade": 0.5,
+            }
+        ],
         "graphics": [],
         "static_layers": [{"id": "branding", "file": "assets/static.png", "ranges": [[2.0, 27.9667]]}],
         "pro": {
@@ -97,10 +122,14 @@ def effects_plan(sha: str, pro: bool) -> dict[str, Any]:
             "grade": {"enabled": pro, "range": [2.0, 28.0]},
             "keyword_text": {"enabled": False, "items": []},
             "transitions": {"enabled": True, "audio_micro_crossfade_ms": 6, "dissolves": []},
-            "audio": {"enabled": True, "params": json.loads(
-                (ROOT / "media/shree_media/data/preset_pro.json").read_text(encoding="utf-8"))["audio"]},
+            "audio": {
+                "enabled": True,
+                "params": json.loads(
+                    (ROOT / "media/shree_media/data/preset_pro.json").read_text(encoding="utf-8")
+                )["audio"],
+            },
         },
-    }  # fmt: skip
+    }
 
 
 @pytest.fixture
@@ -115,19 +144,68 @@ def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[LocalStorage
     d = tmp_path / "f"
     d.mkdir()
     src = d / "rec.mov"
-    ff("-f", "lavfi", "-i", f"testsrc2=s={W}x{H}:r={FPS}:d={DUR}", "-f", "lavfi",
-       "-i", f"anoisesrc=d={DUR}:c=pink:r=48000:a=0.2:seed=3", "-c:v", "libx264", "-preset", "ultrafast",
-       "-crf", "18", "-g", "30", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-shortest", str(src))  # fmt: skip
+    ff(
+        "-f",
+        "lavfi",
+        "-i",
+        f"testsrc2=s={W}x{H}:r={FPS}:d={DUR}",
+        "-f",
+        "lavfi",
+        "-i",
+        f"anoisesrc=d={DUR}:c=pink:r=48000:a=0.2:seed=3",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        "-crf",
+        "18",
+        "-g",
+        "30",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "192k",
+        "-shortest",
+        str(src),
+    )
     s.upload_file(src, f"{RAW}/rec.mov")
     sha = sha256_file(src)
-    probe = MediaProbe(videoId=VIDEO, sourceSha256=sha, width=W, height=H, fps_num=FPS, fps_den=1,
-                       total_frames=count_frames(src), duration=DUR, audio_offset=0.0)  # fmt: skip
+    probe = MediaProbe(
+        videoId=VIDEO,
+        sourceSha256=sha,
+        width=W,
+        height=H,
+        fps_num=FPS,
+        fps_den=1,
+        total_frames=count_frames(src),
+        duration=DUR,
+        audio_offset=0.0,
+    )
     (d / "probe.json").write_text(probe.model_dump_json())
     original = OutputFile(uri=f"{RAW}/rec.mov", sha256=sha, bytes=src.stat().st_size)
     commit(s, Phase.INTAKE, {"probe.json": d / "probe.json"}, [original])
-    ff("-f", "lavfi", "-i", "color=c=blue:s=320x180:r=30:d=4", "-c:v", "libx264", "-pix_fmt", "yuv420p",
-       str(d / "broll.mp4"))  # fmt: skip
-    ff("-f", "lavfi", "-i", "color=c=white@0.0:s=1920x1080,format=rgba", "-frames:v", "1", str(d / "static.png"))
+    ff(
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=blue:s=320x180:r=30:d=4",
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        str(d / "broll.mp4"),
+    )
+    ff(
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=white@0.0:s=1920x1080,format=rgba",
+        "-frames:v",
+        "1",
+        str(d / "static.png"),
+    )
     s.write_bytes(f"{LIB}/presets/Shimmer.json", json.dumps({"name": "Shimmer", **APPROVED}).encode())
     return s, d
 
@@ -135,16 +213,42 @@ def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[LocalStorage
 def package(s: LocalStorage, d: Path, pro: bool) -> None:
     sha = sha256_file(d.parent / "f" / "rec.mov")
     (d / "effects-plan.json").write_text(json.dumps(effects_plan(sha, pro)))
-    commit(s, Phase.ASSETS, {"effects-plan.json": d / "effects-plan.json", "assets/broll.mp4": d / "broll.mp4",
-                             "assets/static.png": d / "static.png"}, [])  # fmt: skip
+    commit(
+        s,
+        Phase.ASSETS,
+        {
+            "effects-plan.json": d / "effects-plan.json",
+            "assets/broll.mp4": d / "broll.mp4",
+            "assets/static.png": d / "static.png",
+        },
+        [],
+    )
 
 
-def run_stage(s: LocalStorage, stage: str | None, tasks: int, events: MemoryEvents | None = None) -> list[JobStatus]:
-    args = JobArgs(job=JobName.RENDER, video_id=VIDEO, run_id=RUN, phase=Phase.RENDER, work_prefix=WORK,
-                   task_count=tasks, stage=stage)  # fmt: skip
+def run_stage(
+    s: LocalStorage, stage: str | None, tasks: int, events: MemoryEvents | None = None
+) -> list[JobStatus]:
+    args = JobArgs(
+        job=JobName.RENDER,
+        video_id=VIDEO,
+        run_id=RUN,
+        phase=Phase.RENDER,
+        work_prefix=WORK,
+        task_count=tasks,
+        stage=stage,
+    )
     ev = events or MemoryEvents()
-    return [run_task(args, render.work, storage=s, status=MemoryStatus([RUN]), events=ev,
-                     task=TaskEnv(index=i, count=tasks)) for i in range(tasks)]  # fmt: skip
+    return [
+        run_task(
+            args,
+            render.work,
+            storage=s,
+            status=MemoryStatus([RUN]),
+            events=ev,
+            task=TaskEnv(index=i, count=tasks),
+        )
+        for i in range(tasks)
+    ]
 
 
 def test_shimmer_pro_final_in_parallel_tasks(setup: tuple[LocalStorage, Path]) -> None:
@@ -186,10 +290,26 @@ def test_a_retried_task_is_skipped_and_gaps_are_refused(setup: tuple[LocalStorag
     s, d = setup
     package(s, d, pro=False)
     run_stage(s, "shimmer", 2)
-    args = JobArgs(job=JobName.RENDER, video_id=VIDEO, run_id=RUN, phase=Phase.RENDER, work_prefix=WORK,
-                   task_count=2, stage="shimmer")  # fmt: skip
-    assert run_task(args, render.work, storage=s, status=MemoryStatus([RUN]), events=MemoryEvents(),
-                    task=TaskEnv(index=1, count=2)) is JobStatus.SKIPPED  # fmt: skip
+    args = JobArgs(
+        job=JobName.RENDER,
+        video_id=VIDEO,
+        run_id=RUN,
+        phase=Phase.RENDER,
+        work_prefix=WORK,
+        task_count=2,
+        stage="shimmer",
+    )
+    assert (
+        run_task(
+            args,
+            render.work,
+            storage=s,
+            status=MemoryStatus([RUN]),
+            events=MemoryEvents(),
+            task=TaskEnv(index=1, count=2),
+        )
+        is JobStatus.SKIPPED
+    )
     s.path(manifest_uri(args, 1)).unlink()  # task 1's chunks are no longer committed
     with pytest.raises(RuntimeError, match="not complete"):
         run_stage(s, None, 1)

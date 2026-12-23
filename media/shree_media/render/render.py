@@ -91,7 +91,9 @@ def render(
     if opts.reference_intermediate and not ref_mode:
         raise RenderError("reference_intermediate is only allowed in proxy reference mode")
     if opts.prebuilt_intermediate and (opts.reference_intermediate or opts.test_until):
-        raise RenderError("prebuilt_intermediate cannot be combined with reference_intermediate or test_until")
+        raise RenderError(
+            "prebuilt_intermediate cannot be combined with reference_intermediate or test_until"
+        )
     if "Completed" in out.parts:
         raise RenderError("output must not be inside Completed")
     if out.exists():
@@ -138,7 +140,9 @@ def render(
 
     # 1b) pro preset: grade + virtual cameras
     pro = plan.get("pro") or {}
-    if (pro.get("camera", {}).get("enabled") or pro.get("grade", {}).get("enabled")) and not opts.prebuilt_has_pro:
+    if (
+        pro.get("camera", {}).get("enabled") or pro.get("grade", {}).get("enabled")
+    ) and not opts.prebuilt_has_pro:
         inter2 = work / "pro_intermediate.mp4"
         pp = pro_pass.prepare(inter, plan)
         crf, preset = (16, "veryfast") if ref_mode else (12, "slow")

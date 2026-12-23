@@ -7,7 +7,10 @@ change it). Every write is create-only, like the jobs: nothing is overwritten.
     create-run  VIDEO RUN                Firestore runs/RUN (the jobs record their status there)
     seed-decisions VIDEO RUN [--file F]  the fixed decisions file as phase 4-decisions (stands in
                                          for the M3 LLM nodes); every B-roll clip must be in the library
-    execute     JOB VIDEO RUN            start intake|analyze|assets on Cloud Run with its JobArgs, wait
+    execute     JOB VIDEO RUN            start intake|analyze|assets|render on Cloud Run with its JobArgs,
+                [--tasks N] [--stage S]  wait (render stages: shimmer, pro; none = the final step)
+    render      VIDEO RUN [--tasks N]    the whole render in order: shimmer (N tasks), pro (N tasks, when
+                                         the effects-plan has a grade or cameras), final (1 task)
     status      VIDEO RUN                which phases have a manifest, and the run's Firestore status
     validate-assets VIDEO RUN            compare the 5-assets package with the approved edit (writes
                                          assets-validation-VIDEO-RUN.json next to where it runs)
@@ -51,7 +54,9 @@ RAW = f"gs://{PROJECT}-shree-raw"
 WORK = f"gs://{PROJECT}-shree-work"
 LIBRARY = f"gs://{PROJECT}-shree-library"
 DECISIONS_DIR = Path(__file__).resolve().parent / "decisions"
-PHASES = {JobName.INTAKE: Phase.INTAKE, JobName.ANALYZE: Phase.ANALYSIS, JobName.ASSETS: Phase.ASSETS}
+PHASES = {JobName.INTAKE: Phase.INTAKE, JobName.ANALYZE: Phase.ANALYSIS, JobName.ASSETS: Phase.ASSETS,
+          JobName.RENDER: Phase.RENDER}  # fmt: skip
+RENDER_TASKS = 8
 OPS = "Oprations"  # the Workshop folder's own spelling
 
 
@@ -113,10 +118,15 @@ POLL_S = 20.0
 WAIT_MAX_S = 2 * 3600  # job timeout is 1 h, plus Cloud Run's one retry
 
 
-def run_request(job: JobName, video: str, run: str, tasks: int = 1) -> tuple[str, dict[str, Any]]:
+def run_request(
+    job: JobName, video: str, run: str, tasks: int = 1, stage: str | None = None
+) -> tuple[str, dict[str, Any]]:
     """(URL, body) for jobs:run with this execution's JobArgs as an environment override."""
     url = f"{RUN_API}/projects/{PROJECT}/locations/{REGION}/jobs/{job.value}-job:run"
-    raw = job_args(job, video, run).model_copy(update={"task_count": tasks}).model_dump_json()
+    args = JobArgs.model_validate(
+        {**job_args(job, video, run).model_dump(), "task_count": tasks, "stage": stage}
+    )
+    raw = args.model_dump_json()
     body: dict[str, Any] = {
         "overrides": {"containerOverrides": [{"env": [{"name": "SHREE_JOB_ARGS", "value": raw}]}]}
     }
@@ -134,12 +144,12 @@ def _session() -> Any:
 
 
 def execute(
-    job: JobName, video: str, run: str, *, tasks: int = 1, session: Any = None,
+    job: JobName, video: str, run: str, *, tasks: int = 1, stage: str | None = None, session: Any = None,
     sleep: Callable[[float], None] = time.sleep,
 ) -> int:  # fmt: skip
     """Start the job, wait for its execution to finish; 0 when every task succeeded."""
     session = session or _session()
-    url, body = run_request(job, video, run, tasks)
+    url, body = run_request(job, video, run, tasks, stage)
     r = session.post(url, json=body, timeout=60)
     if r.status_code != 200:
         print(f"could not start {job.value}-job: HTTP {r.status_code} {r.text[:500]}")
@@ -164,6 +174,25 @@ def execute(
     ok, failed = ex.get("succeededCount", 0), ex.get("failedCount", 0)
     print(f"{job.value}-job finished: {ok} task(s) succeeded, {failed} failed")
     return 0 if failed == 0 and ok >= tasks else 1
+
+
+def render_stages(storage: Storage, video: str, run: str) -> list[str | None]:
+    """shimmer, [pro,] final: pro only when the run's effects-plan has a grade or virtual cameras."""
+    args = job_args(JobName.ASSETS, video, run)
+    m = PhaseManifest.model_validate_json(storage.read_bytes(manifest_uri(args, 0, Phase.ASSETS)))
+    plan_uri = next(o.uri for o in m.outputs if o.uri.endswith("/effects-plan.json"))
+    pro = json.loads(storage.read_bytes(plan_uri)).get("pro") or {}
+    has_pro = pro.get("camera", {}).get("enabled") or pro.get("grade", {}).get("enabled")
+    return ["shimmer", "pro", None] if has_pro else ["shimmer", None]
+
+
+def render_all(storage: Storage, video: str, run: str, tasks: int, **kw: Any) -> int:
+    for stage in render_stages(storage, video, run):
+        n = tasks if stage else 1
+        print(f"--- render {stage or 'final'} ({n} task(s))", flush=True)
+        if (code := execute(JobName.RENDER, video, run, tasks=n, stage=stage, **kw)) != 0:
+            return code
+    return 0
 
 
 FIXTURES = Path(__file__).resolve().parents[2] / "contracts" / "tests" / "fixtures"
@@ -210,14 +239,19 @@ def validate_assets(storage: Storage, video: str, run: str, out_dir: Path = Path
 
 def status(storage: Storage, video: str, run: str) -> None:
     args = job_args(JobName.ASSETS, video, run)
-    for phase in (Phase.INTAKE, Phase.ANALYSIS, Phase.DECISIONS, Phase.ASSETS):
+    for phase in (Phase.INTAKE, Phase.ANALYSIS, Phase.DECISIONS, Phase.ASSETS, Phase.RENDER):
+        if phase is Phase.RENDER:
+            for stage in ("shimmer", "pro"):
+                n = sum(1 for u in storage.list(f"{args.work_prefix}/{phase.value}/{stage}/")
+                        if u.rsplit("/", 1)[-1].startswith("manifest"))  # fmt: skip
+                print(f"{phase.value + '/' + stage:16} {n} task manifest(s)")
         uri = manifest_uri(args, 0, phase)
         if storage.stat(uri) is None:
-            print(f"{phase.value:12} -")
+            print(f"{phase.value:16} -")
             continue
         m = PhaseManifest.model_validate_json(storage.read_bytes(uri))
         names = ", ".join(o.uri.rsplit("/", 1)[-1] for o in m.outputs[:8])
-        print(f"{phase.value:12} done (attempt {m.attempt}, {m.seconds:.0f} s, ${m.cost_usd:.2f}): {names}")
+        print(f"{phase.value:16} done (attempt {m.attempt}, {m.seconds:.0f} s, ${m.cost_usd:.2f}): {names}")
     from google.cloud import firestore
 
     snap = firestore.Client(project=PROJECT).collection("runs").document(run).get()
@@ -243,6 +277,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("video")
     p.add_argument("run")
     p.add_argument("--tasks", type=int, default=1, help="parallel tasks (render chunks)")
+    p.add_argument("--stage", choices=["shimmer", "pro"], help="render stage (none = the final step)")
+    p = sub.add_parser("render")
+    p.add_argument("video")
+    p.add_argument("run")
+    p.add_argument("--tasks", type=int, default=RENDER_TASKS)
     p = sub.add_parser("validate-assets")
     p.add_argument("video")
     p.add_argument("run")
@@ -255,7 +294,9 @@ def main(argv: list[str] | None = None) -> int:
     elif a.cmd == "seed-decisions":
         seed_decisions(GcsStorage(), a.video, a.run, a.file or DECISIONS_DIR / f"{a.video}.json")
     elif a.cmd == "execute":
-        return execute(JobName(a.job), a.video, a.run, tasks=a.tasks)
+        return execute(JobName(a.job), a.video, a.run, tasks=a.tasks, stage=a.stage)
+    elif a.cmd == "render":
+        return render_all(GcsStorage(), a.video, a.run, a.tasks)
     elif a.cmd == "validate-assets":
         return validate_assets(GcsStorage(), a.video, a.run)
     elif a.cmd == "status":
