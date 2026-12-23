@@ -58,6 +58,23 @@ def measure(path: str | Path, t0: float, t1: float, W: int, H: int) -> tuple[np.
     return m, n
 
 
+def luts_from(g: dict[str, Any], gains_bgr: list[float], gamma: float) -> np.ndarray:
+    """The grade LUT from recorded white-balance gains and gamma (a render's sidecar ``grade``), so a
+    window of the video can be graded exactly like the full render without measuring again."""
+    p = g["params"]
+    k = p["contrast"]
+    x = np.arange(256) / 255.0
+    luts = []
+    for c in range(3):
+        y = np.clip(x * gains_bgr[c], 0, 1) ** gamma
+        y = y + (k - 1) * (y - 0.5) * np.sin(np.pi * y)
+        if p.get("highlight_rolloff"):
+            kn = 0.86
+            y = np.where(y > kn, kn + (y - kn) * 0.8, y)
+        luts.append(np.clip(y * 255 + 0.5, 0, 255).astype(np.uint8))
+    return np.stack(luts, axis=1).reshape(256, 1, 3)
+
+
 def build_luts(
     g: dict[str, Any], mn: tuple[np.ndarray, np.ndarray | None]
 ) -> tuple[np.ndarray, dict[str, Any]]:
@@ -112,6 +129,8 @@ class ProPass:
     lut: np.ndarray | None = None
     grade_info: dict[str, Any] = field(default_factory=dict)
     camera_frames: dict[str, int] = field(default_factory=dict)
+    interpolation: str = "cubic"  # camera warp: "cubic" (laptop) or "lanczos" (sharper, less blocky)
+    sharpen_after_zoom: bool = False  # True: the grade's sharpen runs on the final framing, not before it
 
     def __post_init__(self) -> None:
         pro = self.plan.get("pro") or {}
@@ -141,9 +160,8 @@ class ProPass:
             if abs(self.sat - 1) > 1e-3:
                 gr = cv2.cvtColor(cv2.cvtColor(f, cv2.COLOR_BGR2GRAY), cv2.COLOR_GRAY2BGR)
                 f = cv2.addWeighted(f, self.sat, gr, 1 - self.sat, 0)
-            if self.sharp > 0:
-                bl = cv2.GaussianBlur(f, (0, 0), 1.1)
-                f = cv2.addWeighted(f, 1 + self.sharp, bl, -self.sharp, 0)
+            if self.sharp > 0 and not self.sharpen_after_zoom:
+                f = self._sharpen(f)
         i = bisect.bisect_right(self.starts, t) - 1
         if 0 <= i < len(shots) and t < shots[i]["end"]:
             s = shots[i]
@@ -151,11 +169,18 @@ class ProPass:
             z = s["zoom_from"] + (s["zoom_to"] - s["zoom_from"]) * ease(u, s["ease"])
             if z > 1.0005:
                 M = np.float32([[z, 0, self.ax * (1 - z)], [0, z, self.ay * (1 - z)]])
-                f = cv2.warpAffine(
-                    f, M, (self.W, self.H), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REFLECT
-                )
+                flags = cv2.INTER_LANCZOS4 if self.interpolation == "lanczos" else cv2.INTER_CUBIC
+                f = cv2.warpAffine(f, M, (self.W, self.H), flags=flags, borderMode=cv2.BORDER_REFLECT)
             self.camera_frames[s["camera"]] = self.camera_frames.get(s["camera"], 0) + 1
+        if self.sharp > 0 and self.sharpen_after_zoom and grd["range"][0] <= t < grd["range"][1]:
+            f = self._sharpen(f)
         return f
+
+    def _sharpen(self, f: np.ndarray) -> np.ndarray:
+        import cv2
+
+        bl = cv2.GaussianBlur(f, (0, 0), 1.1)
+        return cv2.addWeighted(f, 1 + self.sharp, bl, -self.sharp, 0)
 
 
 def prepare(src: str | Path, plan: dict[str, Any]) -> ProPass:
@@ -178,6 +203,8 @@ def run(
     frames: FrameRange | None = None,
     crf: int = 12,
     x264_preset: str = "slow",
+    pix_fmt: str = "yuv420p",
+    frame_offset: int = 0,
 ) -> dict[str, Any]:
     """Write ``frames`` (default: all) of ``src`` through the pass to ``dst`` (never overwritten)."""
     dst = Path(dst)
@@ -189,14 +216,14 @@ def run(
     tmp.unlink(missing_ok=True)
     enc_cmd = ["ffmpeg", "-v", "error", "-nostdin", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{pp.W}x{pp.H}",
                "-r", f"{pp.fps}", "-i", "-", "-c:v", "libx264", "-preset", x264_preset, "-crf", str(crf),
-               "-pix_fmt", "yuv420p", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
+               "-pix_fmt", pix_fmt, "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
                str(tmp)]  # fmt: skip
     enc = subprocess.Popen(enc_cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)  # noqa: S603
     assert enc.stdin is not None
     n = 0
     try:
         for f in _frames(src, rng, pp.W, pp.H):
-            enc.stdin.write(np.ascontiguousarray(pp.apply(f, rng.start + n)).tobytes())
+            enc.stdin.write(np.ascontiguousarray(pp.apply(f, frame_offset + rng.start + n)).tobytes())
             n += 1
     finally:
         enc.stdin.close()
