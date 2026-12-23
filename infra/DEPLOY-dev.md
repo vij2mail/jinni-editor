@@ -149,7 +149,16 @@ scripts\dev\dev_run.cmd seed-decisions %V% %R%
 scripts\dev\dev_run.cmd execute assets %V% %R%
 scripts\dev\dev_run.cmd status %V% %R%
 scripts\dev\dev_run.cmd validate-assets %V% %R%
+scripts\dev\dev_run.cmd render %V% %R% --tasks 8
+scripts\dev\dev_run.cmd status %V% %R%
 ```
+
+`render` runs render-job three times: `shimmer` (8 tasks), `pro` (8 tasks, when the effects-plan has
+a grade or virtual cameras), then the final step (1 task). The final step only keeps a render whose
+verify passes (frame count, A/V length, audio sync <= 1 frame, picture on the planned frame), and
+writes `6-render/.../<video>_edited.mp4` and `render_report.json`. Cost (list prices, 8 vCPU / 16 GiB):
+0.0648 USD per vCPU-hour of task time plus 0.0072 USD per GiB-hour (about 0.63 USD per task-hour at
+8 vCPU / 16 GiB, before the free tier); each execution logs its task time.
 
 `execute` starts the job through the Cloud Run Admin API with this run's JobArgs and waits for it
 (no `gcloud` subprocess, so the JSON arguments survive Windows' cmd.exe). `validate-assets` compares

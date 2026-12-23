@@ -222,3 +222,30 @@ def test_validate_assets_fails_b_roll_past_its_sentence(tmp_path: Path) -> None:
     assert checks["B-roll never runs past its sentence"].status == "FAIL"
     assert checks["nothing over effect-free sections"].status == "FAIL"
     assert verdict(list(checks.values())) == "FAIL"
+
+
+def test_render_runs_its_stages_in_order(tmp_path: Path) -> None:
+    s = LocalStorage(tmp_path / "gcs")
+    eff = _approved_as_package(s, "dev-gemini-01")
+    assert dev.render_stages(s, GEMINI, "dev-gemini-01") == ["shimmer", None]  # approved v3: no pro section
+    calls: list[tuple[int, str | None]] = []
+
+    def fake_execute(job: JobName, video: str, run: str, *, tasks: int, stage: str | None) -> int:
+        calls.append((tasks, stage))
+        return 0
+
+    dev.execute, real = fake_execute, dev.execute
+    try:
+        assert dev.render_all(s, GEMINI, "dev-gemini-01", 8) == 0
+    finally:
+        dev.execute = real
+    assert calls == [(8, "shimmer"), (1, None)]
+    assert eff["beauty"]["preset"] == "Shimmer"
+    url, body = dev.run_request(JobName.RENDER, GEMINI, "r00001", tasks=8, stage="shimmer")
+    a = JobArgs.model_validate_json(body["overrides"]["containerOverrides"][0]["env"][0]["value"])
+    assert url.endswith("/jobs/render-job:run") and (a.task_count, a.stage, a.phase) == (
+        8,
+        "shimmer",
+        Phase.RENDER,
+    )
+    assert body["overrides"]["taskCount"] == 8

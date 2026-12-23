@@ -61,6 +61,20 @@
       "title": "Run Id",
       "type": "string"
     },
+    "stage": {
+      "anyOf": [
+        {
+          "pattern": "^[a-z]{2,16}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "a parallel step inside a phase (render: 'shimmer', 'pro'); its files live under <phase>/<stage>/. None = the phase's own (final) step, which writes <phase>/manifest.json",
+      "title": "Stage"
+    },
     "task_count": {
       "default": 1,
       "description": "parallel tasks (render chunks)",

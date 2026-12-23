@@ -108,6 +108,19 @@
       "title": "Seconds",
       "type": "number"
     },
+    "stage": {
+      "anyOf": [
+        {
+          "pattern": "^[a-z]{2,16}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Stage"
+    },
     "task_count": {
       "default": 1,
       "maximum": 64,

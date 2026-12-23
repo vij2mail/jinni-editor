@@ -55,3 +55,16 @@ Phase `5-assets`. Reads intake + analysis outputs, the orchestrator's `4-decisio
 WebMs, keyword PNGs, static branding + logo, B-roll clips trimmed, muted, at most 1080p, at the video's
 frame rate). Contact details come only from `channel/reference.md`. The job fails if any file the
 effects-plan names is missing or an overlay is shorter than its time on screen.
+
+## render-job (M2-05)
+
+Phase `6-render`, in three executions (the orchestrator, or `scripts\dev\dev_run.cmd render`, starts them in order):
+
+| Execution | Tasks | Does |
+| --- | --- | --- |
+| `stage=shimmer` | N | Shimmer on the reading only, 60 s chunks of the ORIGINAL; task i does chunks i, i+N, ... |
+| `stage=pro` | N | joins all Shimmer chunks, measures the grade once (identical in every task), pro pass on its chunks (only when the plan has a grade or cameras) |
+| final | 1 | joins the last stage's chunks (exact frame count) and runs `shree_media.render` with them: SHA-256, plan validation, voice chain, overlays + frame/sample-exact trim, verify. Writes `<video>_edited.mp4` and `render_report.json` only if verify passes |
+
+Stage files live in `6-render/<stage>/`, one manifest per task. A retried task redoes only its own
+chunks, and a finished stage is skipped. render-job has 8 vCPU for the final encode, so every task stays under 1 h.

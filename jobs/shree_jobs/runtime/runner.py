@@ -5,6 +5,7 @@ Layout under ``JobArgs.work_prefix`` (the video's folder in the work bucket)::
     <phase>/manifest.json                      written last, once: the phase is complete
     <phase>/manifest.task-NNN.json             instead, one per task when task_count > 1
     <phase>/attempt-<a>.<t>/[task-NNN/]<file>  outputs of orchestrator attempt a, Cloud Run attempt t
+    <phase>/<stage>/...                        the same, for a parallel step inside a phase (JobArgs.stage)
 
 Every write is create-only. A retry writes into its own attempt folder, so it never meets a half-
 written file from the attempt that failed; the manifest decides which attempt counts. If the manifest
@@ -43,13 +44,17 @@ ERROR_MAX = 2000
 ARGS_ENV = "SHREE_JOB_ARGS"
 
 
-def phase_dir(args: JobArgs, phase: Phase | None = None) -> str:
-    return join(args.work_prefix, (phase or args.phase).value)
+def phase_dir(args: JobArgs, phase: Phase | None = None, stage: str | None = None) -> str:
+    """``<work_prefix>/<phase>[/<stage>]``; without ``phase``, this execution's own phase and stage."""
+    if phase is None:
+        phase, stage = args.phase, args.stage
+    base = join(args.work_prefix, phase.value)
+    return join(base, stage) if stage else base
 
 
-def manifest_uri(args: JobArgs, task_index: int, phase: Phase | None = None) -> str:
+def manifest_uri(args: JobArgs, task_index: int, phase: Phase | None = None, stage: str | None = None) -> str:
     name = "manifest.json" if args.task_count == 1 else f"manifest.task-{task_index:03d}.json"
-    return join(phase_dir(args, phase), name)
+    return join(phase_dir(args, phase, stage), name)
 
 
 @dataclass
@@ -94,6 +99,23 @@ class JobContext:
         args = self.args.model_copy(update={"task_count": task_count})
         data = self.storage.read_bytes(manifest_uri(args, task_index, phase))
         return PhaseManifest.model_validate_json(data)
+
+    def stage_manifests(self, phase: Phase, stage: str) -> list[PhaseManifest]:
+        """Every task manifest of a parallel stage (``<phase>/<stage>/manifest[.task-NNN].json``),
+        in task order; all tasks of one execution must agree on the task count and all be there."""
+        prefix = phase_dir(self.args, phase, stage) + "/"
+        uris = [u for u in self.storage.list(prefix) if u.rsplit("/", 1)[-1].startswith("manifest")
+                and "/" not in u[len(prefix):]]  # fmt: skip
+        found = sorted(
+            (PhaseManifest.model_validate_json(self.storage.read_bytes(u)) for u in uris),
+            key=lambda m: m.task_index,
+        )
+        if not found:
+            raise FileNotFoundError(f"no manifests under {prefix}")
+        count = found[0].task_count
+        if [m.task_index for m in found] != list(range(count)) or any(m.task_count != count for m in found):
+            raise RuntimeError(f"{prefix}: tasks {[m.task_index for m in found]} of {count} are not complete")
+        return found
 
     def fetch(self, f: OutputFile, name: str | None = None) -> Path:
         """Download an earlier output into ``in_dir``, check its SHA-256 and record it as an input."""
@@ -175,7 +197,8 @@ def run_task(
     if task.count != args.task_count:
         raise ValueError(f"Cloud Run started {task.count} task(s) but JobArgs.task_count={args.task_count}")
     attempt = f"{args.attempt}.{task.attempt}"
-    track = args.task_count == 1  # multi-task phases are tracked by the orchestrator from events
+    # parallel stages and multi-task executions are tracked by the orchestrator from their events
+    track = args.task_count == 1 and args.stage is None
     started = time.monotonic()
     m_uri = manifest_uri(args, task.index)
     outputs: list[OutputFile] = []
@@ -199,6 +222,7 @@ def run_task(
                 finished_at=at,
                 task_index=task.index,
                 task_attempt=task.attempt,
+                stage=args.stage,
             )
         )
 
@@ -221,6 +245,7 @@ def run_task(
                     job=args.job,
                     task_index=task.index,
                     task_count=args.task_count,
+                    stage=args.stage,
                     attempt=attempt,
                     inputs=ctx.inputs,
                     outputs=outputs,
