@@ -1,0 +1,260 @@
+{
+  "schemaVersion": 1,
+  "videoId": "fd8bc9bdad744be4b90b29f5220e784a",
+  "sourceSha256": "165293e3c1851046c196989bd035b0ba7dc0de12c347a056355236a028fb86c3",
+  "retakes": [],
+  "card_drawing": [
+    {
+      "start": 103.7,
+      "end": 135.4,
+      "reason": "card drawing (approved v3)"
+    },
+    {
+      "start": 232.0,
+      "end": 238.5,
+      "reason": "card drawing (approved v3)"
+    },
+    {
+      "start": 381.5,
+      "end": 386.6,
+      "reason": "card drawing (approved v3)"
+    },
+    {
+      "start": 523.5,
+      "end": 526.7,
+      "reason": "card drawing (approved v3)"
+    },
+    {
+      "start": 638.0,
+      "end": 642.7,
+      "reason": "card drawing (approved v3)"
+    },
+    {
+      "start": 676.5,
+      "end": 682.3,
+      "reason": "card drawing (approved v3)"
+    },
+    {
+      "start": 748.8,
+      "end": 754.3,
+      "reason": "card drawing (approved v3)"
+    },
+    {
+      "start": 802.0,
+      "end": 819.0,
+      "reason": "card drawing (approved v3)"
+    }
+  ],
+  "cards": [
+    {
+      "start": 141.6,
+      "title": "OVERALL ENERGY 2027",
+      "lines": [
+        "Creative energy",
+        "Express what's in your heart",
+        "New love • A proposal"
+      ],
+      "duration": 10.0
+    },
+    {
+      "start": 211.0,
+      "title": "CAREER",
+      "lines": [
+        "Job seekers: delays & overtime till August",
+        "Better opportunities after August",
+        "In a job: client site / abroad • Visa sorted"
+      ],
+      "duration": 10.0
+    },
+    {
+      "start": 287.7,
+      "title": "BUSINESS",
+      "lines": [
+        "Creative ideas",
+        "New association / additions",
+        "Business expansion"
+      ],
+      "duration": 9.0
+    },
+    {
+      "start": 313.0,
+      "title": "STUDENTS",
+      "lines": [
+        "Preparation not enough yet",
+        "Increase your pace",
+        "Avoid distractions"
+      ],
+      "duration": 9.0
+    },
+    {
+      "start": 344.5,
+      "title": "HEALTH",
+      "lines": [
+        "Existing issues may increase – see a doctor",
+        "Knee / leg pain",
+        "Stomach • Liver • Digestion"
+      ],
+      "duration": 10.0
+    },
+    {
+      "start": 386.4,
+      "title": "OBSTACLES",
+      "lines": [
+        "Effort without results",
+        "Efforts not returned",
+        "Disappointment"
+      ],
+      "duration": 9.0
+    },
+    {
+      "start": 433.2,
+      "title": "LOVE • SINGLES",
+      "lines": [
+        "Someone from the past returns",
+        "One more try"
+      ],
+      "duration": 9.0
+    },
+    {
+      "start": 479.7,
+      "title": "LOVE • CRUSH",
+      "lines": [
+        "They may propose",
+        "Short-lived • Stay focused on you"
+      ],
+      "duration": 9.0
+    },
+    {
+      "start": 504.7,
+      "title": "LOVE • IN CONTACT",
+      "lines": [
+        "You try hard to keep balance",
+        "Partner may trigger you",
+        "Your efforts are more"
+      ],
+      "duration": 9.0
+    },
+    {
+      "start": 537.3,
+      "title": "LOVE • MARRIED",
+      "lines": [
+        "Arguments • Work-life juggling",
+        "Blame game • Victim mindset",
+        "Third-party interference"
+      ],
+      "duration": 10.0
+    },
+    {
+      "start": 609.5,
+      "title": "NO CONTACT",
+      "lines": [
+        "Ego & protective energy",
+        "Controlling • Karmic triggers",
+        "Frustration taken out on you"
+      ],
+      "duration": 10.0
+    },
+    {
+      "start": 685.1,
+      "title": "NO CONTACT • OUTCOME",
+      "lines": [
+        "Slowly coming towards you",
+        "Wants to win you back",
+        "Contact from their side"
+      ],
+      "duration": 10.0
+    },
+    {
+      "start": 818.5,
+      "title": "GUIDANCE 2027",
+      "lines": [
+        "Strength • Inner power",
+        "New beginning • New start",
+        "Leading you to your higher version"
+      ],
+      "duration": 10.0
+    }
+  ],
+  "broll": [
+    {
+      "phrase_start": 201.3,
+      "sentence_end": 205.46,
+      "phrase": "कुछ लोगों के लिए ये न्यू लव हो सकता है … प्रपोज करना चाहते हैं",
+      "emotion": "Love",
+      "moment": "new love / proposal",
+      "clip": "broll/Love/claude-crush-proposing-with-a-rose.mp4",
+      "clip_duration": 6.0
+    },
+    {
+      "phrase_start": 218.3,
+      "sentence_end": 224.35,
+      "phrase": "बहुत ज़्यादा एक्सास्शन होगा जॉब में, बहुत ओवरटाइम … एक्सास्ट हो जाओगे",
+      "emotion": "Determination",
+      "moment": "job: exhaustion and overtime",
+      "clip": "broll/Determination/claude-working-hard-never-giving-up.mp4",
+      "clip_duration": 6.0
+    },
+    {
+      "phrase_start": 258.9,
+      "sentence_end": 264.52,
+      "phrase": "क्लाइंट साइट जाने का मौका मिले और आप अब्राड सेटल हो सके …",
+      "emotion": "Happiness",
+      "moment": "client site / settle abroad",
+      "clip": "broll/Happiness/claude-travel-abroad-airplane-window.mp4",
+      "clip_duration": 6.0
+    },
+    {
+      "phrase_start": 291.4,
+      "sentence_end": 296.38,
+      "phrase": "कोई कोलैबोरेशन कर सकते हो या बहुत क्रिएटिव हो सकते हो बिजनेस को लेके",
+      "emotion": "Happiness",
+      "moment": "business: collaboration, creative",
+      "clip": "broll/Happiness/claude-creative-work-brings-success.mp4",
+      "clip_duration": 6.0
+    },
+    {
+      "phrase_start": 333.6,
+      "sentence_end": 338.76,
+      "phrase": "वो preparation आपको success नहीं दिलाएगा … prepare करना होगा exams के लिए",
+      "emotion": "Neutral",
+      "moment": "students: preparation not enough",
+      "clip": "broll/Neutral/claude-distracted-student-preparation-not-enough.mp4",
+      "clip_duration": 6.0
+    },
+    {
+      "phrase_start": 454.9,
+      "sentence_end": 459.01,
+      "phrase": "उनके life में past के कोई इंसान आते हुए दिख रहे हैं, जिनके साथ एक और effort …",
+      "emotion": "Love",
+      "moment": "singles: someone from the past returns",
+      "clip": "broll/Love/claude-reconciliation-with-partner.mp4",
+      "clip_duration": 6.0
+    },
+    {
+      "phrase_start": 540.5667,
+      "sentence_end": 544.93,
+      "phrase": "बहुत आरगुमेंट्स वगैरह दिख रहे हैं और कंफ्यूज … जगलिंग करते दिख रहे हो",
+      "emotion": "Anger",
+      "moment": "married: arguments, juggling",
+      "clip": "broll/Anger/claude-married-couple-arguing-at-home.mp4",
+      "clip_duration": 6.0
+    },
+    {
+      "phrase_start": 819.0,
+      "sentence_end": 825.04,
+      "phrase": "स्ट्रेंथ में आने की जरूरत है … अंदर की शक्ति, इनर स्ट्रेंथ वो यहाँ पे जरूरी होगा",
+      "emotion": "Neutral-calm",
+      "moment": "guidance: inner strength",
+      "clip": "broll/Neutral-calm/claude-meditation-third-eye-glow.mp4",
+      "clip_duration": 6.0
+    }
+  ],
+  "sign_panel": {
+    "start": 106.6,
+    "title": "MITHUN • GEMINI",
+    "subtitle": "2027",
+    "sign": "gemini"
+  },
+  "subscribe_at": 834.4,
+  "reading": "Mithun (Gemini) 2027"
+}

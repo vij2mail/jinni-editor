@@ -229,3 +229,27 @@ def test_validate_refuses_a_short_overlay(storage: LocalStorage, monkeypatch: py
     with pytest.raises(assets.AssetsError, match="shorter"):
         run_task(args(), assets.work, storage=storage, status=MemoryStatus([RUN]), events=MemoryEvents())
     assert storage.stat(f"{WORK}/5-assets/manifest.json") is None
+
+
+def test_instagram_handle_from_a_profile_link() -> None:
+    # the channel reference file (Dec 2026) gives Instagram as a link, not an @handle
+    line = "- **Instagram:** https://www.instagram.com/shree_miracle"
+    assert library.instagram_handle(line) == "@shree_miracle"
+
+
+def test_library_naming_rules() -> None:
+    assert library.broll_object("Claude", "Love", "Crush proposing with a rose.mp4") == (
+        "broll/Love/claude-crush-proposing-with-a-rose.mp4"
+    )
+    assert library.broll_object("pexels", "Relationship", "6028842-hd_1920_1080_25fps.mp4") == (
+        "broll/Love/pexels-6028842-hd-1920-1080-25fps.mp4"
+    )
+    assert library.broll_object("Claude", "Neutral-calm", "Meditation, third-eye glow.mp4").startswith(
+        "broll/Neutral-calm/"
+    )
+    assert library.emblem_object("Gemini Twins Emblem-3.gif") == "horoscope/gemini.gif"
+    assert library.emblem_object("Capricorn Gold Emblem.png") == "horoscope/capricorn.png"
+    with pytest.raises(library.LibraryError):
+        library.broll_object("pexels", "New folder", "x.mp4")
+    with pytest.raises(library.LibraryError):
+        library.emblem_object("Golden Lotus.png")
