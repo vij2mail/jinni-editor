@@ -128,3 +128,33 @@ Removing the jobs needs `deletion_protection = false` applied first, then removi
   free tier covers the first few videos a month.
 - Same-region traffic (bucket to job, registry to job) is free. The dev budget ($50) alerts at 50, 90
   and 100%.
+
+## Validate intake, analyze and assets in DEV (before the M3 orchestrator)
+
+Uses `scripts\dev\dev_run.cmd`. It targets `jinni-editor-dev` only, every write is create-only,
+and each run id has its own work folder. Prerequisites:
+- the M2-03/M2-04 Terraform is applied (9 IAM grants);
+- an image built from main is rolled out to the jobs (`scripts\deploy\roll_dev_image.cmd`);
+- the library is seeded (`scripts\library\seed_library.cmd upload`, M4-04);
+- `gcloud auth login` and `gcloud auth application-default login` are done.
+
+```
+set V=fd8bc9bdad744be4b90b29f5220e784a
+set R=dev-gemini-01
+scripts\dev\dev_run.cmd upload-raw %V% --workshop "C:\SRC\SEEMA VIJAY\claude_Edited_videos\Workshop"
+scripts\dev\dev_run.cmd create-run %V% %R%
+scripts\dev\dev_run.cmd execute intake %V% %R%
+scripts\dev\dev_run.cmd execute analyze %V% %R%
+scripts\dev\dev_run.cmd seed-decisions %V% %R%
+scripts\dev\dev_run.cmd execute assets %V% %R%
+scripts\dev\dev_run.cmd status %V% %R%
+```
+
+`seed-decisions` writes the fixed `scripts/dev/decisions/<video>.json`, which is Gemini's approved v3 decisions
+(cards, card-drawing pauses, narration-synchronized B-roll moments, sign panel, subscribe), as phase
+`4-decisions`. It stands in for the LLM nodes, so the assets job is tested on its own. analyze reuses
+the existing transcribe.so transcript of this recording, so nothing is paid.
+
+Pass: every phase shows `done`, and `5-assets/.../validation.json` lists no skipped B-roll. The
+effects-plan keeps the effect-free intro, welcome, DISCLAIMER and THANK YOU sections, and the beauty
+block shows the Shimmer preset.
