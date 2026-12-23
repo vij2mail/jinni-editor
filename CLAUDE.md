@@ -89,8 +89,8 @@ check **`ci-ok`**. Any change under `.github/workflows/` runs every job.
 
 - Channel/brand: on screen she is **Shree**. Never use anything from Bharti Singh / The Divine Tarot
   (style reference only). Contacts only from the channel reference file in `shree-library`
-  (Instagram @shree_miracle, Facebook Psychic Drishty, WhatsApp +91 90370 59303,
-  Shreespiritual111@gmail.com). No avatars.
+  (Instagram @shree_miracle, Facebook Psychic Drishty, email shreetarotreadings@gmail.com). No WhatsApp or
+  phone number anywhere. No avatars.
 - Protected, effect-free sections: intro, welcome card, DISCLAIMER, THANK YOU end card (incl. its
   dissolve). No beauty filter, grade or overlay there; found frame-exactly per video.
 - Keep natural pauses during card drawing/shuffling; cut silences, mistakes and confirmed retakes
