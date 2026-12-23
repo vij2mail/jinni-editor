@@ -446,3 +446,15 @@ def test_validate_fresh_checks_a_package_with_its_own_decisions_and_analysis(tmp
         (tmp_path / f"fresh-validation-{GEMINI}-dev-fresh-01.json").read_text(encoding="utf-8")
     )
     assert report["result"] in ("PASS", "WARN") and len(report["checks"]) >= 18
+
+
+def test_output_survives_a_cp1252_console(monkeypatch: pytest.MonkeyPatch) -> None:
+    import io
+    import sys
+
+    raw = io.BytesIO()
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(raw, encoding="cp1252"))
+    dev._utf8_output()
+    print("SINGH • LEO नमस्ते")
+    sys.stdout.flush()
+    assert raw.getvalue().decode("utf-8").strip() == "SINGH • LEO नमस्ते"
