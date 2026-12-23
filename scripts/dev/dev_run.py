@@ -14,6 +14,10 @@ change it). Every write is create-only, like the jobs: nothing is overwritten.
     status      VIDEO RUN                which phases have a manifest, and the run's Firestore status
     validate-assets VIDEO RUN            compare the 5-assets package with the approved edit (writes
                                          assets-validation-VIDEO-RUN.json next to where it runs)
+    fork-run    VIDEO FROM TO            a new run that reuses FROM's finished intake + analysis: new
+                [--through intake|analysis]  manifests (create-only) listing the same immutable files
+    diagnose-cut VIDEO RUN               which analysis audio (the run's original vs its proxy) gives
+                                         the approved trim pauses and keep ranges (needs ffmpeg)
 
 Jobs are started through the Cloud Run Admin API (no gcloud subprocess): on Windows gcloud is a .cmd
 file, and cmd.exe re-parses the JSON job arguments (quotes, ^, commas), which broke them.
@@ -195,6 +199,109 @@ def render_all(storage: Storage, video: str, run: str, tasks: int, **kw: Any) ->
     return 0
 
 
+def fork_run(
+    storage: Storage, video: str, src_run: str, dst_run: str, through: Phase = Phase.ANALYSIS
+) -> None:
+    """Reuse src_run's finished phases (intake, and analysis unless through=intake) in dst_run.
+
+    Nothing is copied or changed: dst_run gets new manifests (create-only) that list the same files,
+    with their SHA-256s, under src_run's folder. Jobs read files by the URIs in the manifests, so
+    assets-job in dst_run uses them as they are; the dst_run phases after ``through`` start empty."""
+    if src_run == dst_run:
+        raise SystemExit("FROM and TO must differ")
+    phases = [Phase.INTAKE] if through is Phase.INTAKE else [Phase.INTAKE, Phase.ANALYSIS]
+    src, dst = job_args(JobName.ASSETS, video, src_run), job_args(JobName.ASSETS, video, dst_run)
+    for phase in phases:
+        m = PhaseManifest.model_validate_json(storage.read_bytes(manifest_uri(src, 0, phase)))
+        forked = m.model_copy(update={"run_id": dst_run, "attempt": f"fork:{src_run}:{m.attempt}",
+                                      "finished_at": datetime.now(UTC), "cost_usd": 0.0})  # fmt: skip
+        uri = manifest_uri(dst, 0, phase)
+        storage.write_bytes(uri, forked.model_dump_json(indent=2).encode(), "application/json")
+        print(f"{phase.value}: {len(m.outputs)} file(s) of {src_run} reused by {dst_run} ({uri})")
+
+
+def diagnose_cut(storage: Storage, video: str, run: str, work: Path) -> dict[str, Any]:
+    """Trim pauses and keep ranges from the run's analysis audio (the original) and from its proxy,
+    each compared with the approved edit. The approved Gemini/Cancer cuts were made on proxy audio."""
+    from shree_media.audio import Variant, extract_speech
+    from shree_media.pauses import detect_pauses
+    from shree_media.plan import cut
+    from shree_media.probe import probe
+
+    fix = FIXTURES / video
+    approved_keeps = [
+        (k["start"], k["end"])
+        for k in json.loads((fix / "plan_v3.json").read_text(encoding="utf-8"))["keepRanges"]
+    ]
+    a = job_args(JobName.ASSETS, video, run)
+    intake = {
+        o.uri.rsplit("/", 1)[-1]: o
+        for o in PhaseManifest.model_validate_json(
+            storage.read_bytes(manifest_uri(a, 0, Phase.INTAKE))
+        ).outputs
+    }
+    assets = PhaseManifest.model_validate_json(storage.read_bytes(manifest_uri(a, 0, Phase.ASSETS)))
+    eff = json.loads(
+        storage.read_bytes(next(o.uri for o in assets.outputs if o.uri.endswith("/effects-plan.json")))
+    )
+    protected = [(p["start"], p["end"]) for p in eff["protected_sections"]]  # as plan.build protects them
+    decided = PhaseManifest.model_validate_json(storage.read_bytes(manifest_uri(a, 0, Phase.DECISIONS)))
+    decisions = EditDecisions.model_validate_json(storage.read_bytes(decided.outputs[0].uri))
+    retakes = [(r.start, r.end) for r in decisions.retakes]
+    duration = eff["timeline"]["source_duration"]
+    fps = float(eff["fps"])
+    work.mkdir(parents=True, exist_ok=True)
+    original = work / "audio_plain_original.wav"
+    if not original.exists():
+        storage.download_file(intake["audio_plain.wav"].uri, original)
+    proxy_wav = work / "audio_plain_proxy.wav"
+    if not proxy_wav.exists():
+        proxy = work / "proxy.mp4"
+        if not proxy.exists():
+            storage.download_file(intake["proxy.mp4"].uri, proxy)
+        extract_speech(proxy, proxy_wav, variant=Variant.PLAIN, audio_offset=probe(proxy).audio_offset)
+
+    def frames(x: float) -> float:
+        return round(abs(x) * fps, 1)
+
+    report: dict[str, Any] = {"video": video, "run": run}
+    for name, wav in (("original", original), ("proxy", proxy_wav)):
+        trim = detect_pauses(
+            wav, noise_db=cut.TRIM_NOISE_DB, min_duration=cut.TRIM_MIN_PAUSE_S, duration=duration
+        )
+        keeps = cut.keep_ranges(duration, fps, cut.removals(trim, protected, retakes))
+        moved = [
+            {"keep": i, "ours": k, "approved": g, "frames": max(frames(k[0] - g[0]), frames(k[1] - g[1]))}
+            for i, (k, g) in enumerate(zip(keeps, approved_keeps, strict=False))
+            if max(frames(k[0] - g[0]), frames(k[1] - g[1])) > 1
+        ]
+        report[name] = {
+            "trim_pauses": len(trim),
+            "keep_ranges": len(keeps),
+            "approved_keep_ranges": len(approved_keeps),
+            "moved_more_than_1_frame": moved,
+            "trim": trim,
+        }
+        largest = max((m["frames"] for m in moved), default=0)
+        state = (
+            "matches the approved cut (all edges within 1 frame)"
+            if not moved and len(keeps) == len(approved_keeps)
+            else f"{len(moved)} keep edge(s) moved; largest {largest} frames"
+        )
+        print(f"{name:9} audio: {len(trim)} trim pauses, {len(keeps)} keep ranges -> {state}")
+        for m in moved:
+            print(f"          keep {m['keep']}: ours {m['ours']} approved {m['approved']} ({m['frames']} fr)")
+    o, pr = report["original"]["trim"], report["proxy"]["trim"]
+    only_o = [x for x in o if not any(abs(x[0] - y[0]) < 0.05 and abs(x[1] - y[1]) < 0.05 for y in pr)]
+    only_p = [y for y in pr if not any(abs(x[0] - y[0]) < 0.05 and abs(x[1] - y[1]) < 0.05 for x in o)]
+    report["trim_pauses_differ"] = {"original_only": only_o, "proxy_only": only_p}
+    print(f"trim pauses that differ: original-only {only_o}; proxy-only {only_p}")
+    out = Path(f"cut-diagnosis-{video}-{run}.json")
+    out.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    print(f"report: {out.resolve()}")
+    return report
+
+
 FIXTURES = Path(__file__).resolve().parents[2] / "contracts" / "tests" / "fixtures"
 
 
@@ -285,6 +392,14 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("validate-assets")
     p.add_argument("video")
     p.add_argument("run")
+    p = sub.add_parser("fork-run")
+    p.add_argument("video")
+    p.add_argument("src_run", metavar="FROM")
+    p.add_argument("dst_run", metavar="TO")
+    p.add_argument("--through", choices=["intake", "analysis"], default="analysis")
+    p = sub.add_parser("diagnose-cut")
+    p.add_argument("video")
+    p.add_argument("run")
     a = ap.parse_args(argv)
 
     if a.cmd == "upload-raw":
@@ -297,6 +412,12 @@ def main(argv: list[str] | None = None) -> int:
         return execute(JobName(a.job), a.video, a.run, tasks=a.tasks, stage=a.stage)
     elif a.cmd == "render":
         return render_all(GcsStorage(), a.video, a.run, a.tasks)
+    elif a.cmd == "fork-run":
+        through = Phase.INTAKE if a.through == "intake" else Phase.ANALYSIS
+        fork_run(GcsStorage(), a.video, a.src_run, a.dst_run, through)
+        create_run(a.video, a.dst_run)
+    elif a.cmd == "diagnose-cut":
+        diagnose_cut(GcsStorage(), a.video, a.run, Path(f".diagnose-{a.video}-{a.run}"))
     elif a.cmd == "validate-assets":
         return validate_assets(GcsStorage(), a.video, a.run)
     elif a.cmd == "status":

@@ -42,6 +42,24 @@ def _effect_free(effects: dict[str, Any]) -> list[tuple[float, float, str]]:
     return [(s["start"], s["end"], s["label"]) for s in effects.get("effects_free_sections", [])]
 
 
+#: The graphics port's accepted standard for card text width against the laptop's cards (M1-07,
+#: media/tests/test_graphics.py::test_card_sizes_match_the_approved_cards): the laptop's card script
+#: is not available, and its text measurement is reproduced to within 1 px on all cards but one, and
+#: within 5 px on every card.
+CARD_WIDTH_PX, CARD_WIDTH_MAX_PX = 1, 5
+
+
+def _card_widths(ours: list[dict[str, Any]], approved: list[dict[str, Any]]) -> Check:
+    diffs = [(o["text"]["title"], o["width"] - g["width"]) for o, g in zip(ours, approved, strict=True)]
+    off = [(t, d) for t, d in diffs if d != 0]
+    detail = ", ".join(f"{t} {d:+d} px" for t, d in off) or f"{len(diffs)} cards exactly as wide as approved"
+    if not off:
+        return Check("info card width", "PASS", detail)
+    within = sum(abs(d) <= CARD_WIDTH_PX for _, d in diffs) >= len(diffs) - 1
+    status = "WARN" if within and max(abs(d) for _, d in off) <= CARD_WIDTH_MAX_PX else "FAIL"
+    return Check("info card width", status, f"text measured wider/narrower than the laptop's cards: {detail}")
+
+
 def compare(
     ours_effects: dict[str, Any],
     ours_plan: dict[str, Any],
@@ -158,10 +176,13 @@ def compare(
         checks.append(Check("info cards", "FAIL", f"{len(oc)} cards, approved {len(gc)}"))
     else:
         text = [o["text"]["title"] for o, g in zip(oc, gc, strict=True) if o["text"] != g["text"]]
+        # Placement rule (exact): cards are anchored at the right and bottom edges, and keep their time on
+        # screen. x itself follows from the measured text width, which is checked on its own below.
         place = [
             o["text"]["title"]
             for o, g in zip(oc, gc, strict=True)
-            if (o["x"], o["y"], o["duration"]) != (g["x"], g["y"], g["duration"])
+            if (o["x"] + o["width"], o["y"], o["y"] + o["height"], o["duration"])
+            != (g["x"] + g["width"], g["y"], g["y"] + g["height"], g["duration"])
         ]
         worst = max(
             (_frames(o["source_start"] - g["source_start"]) for o, g in zip(oc, gc, strict=True)), default=0
@@ -175,9 +196,12 @@ def compare(
         )
         checks.append(
             Check(
-                "info card place and length", "FAIL" if place else "PASS", ", ".join(place) or "as approved"
+                "info card anchoring and length",
+                "FAIL" if place else "PASS",
+                ", ".join(place) or "right/bottom edges and time on screen as approved",
             )
         )
+        checks.append(_card_widths(oc, gc))
         checks.append(_graded("info card timing", worst, 1, 1, "card starts"))
     for kind, label in (("sun_sign_panel", "sun-sign panel"), ("subscribe_button", "subscribe button")):
         o, g = of(ours_effects, kind), of(approved_effects, kind)

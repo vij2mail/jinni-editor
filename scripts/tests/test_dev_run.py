@@ -249,3 +249,105 @@ def test_render_runs_its_stages_in_order(tmp_path: Path) -> None:
         Phase.RENDER,
     )
     assert body["overrides"]["taskCount"] == 8
+
+
+def _cards(eff: dict) -> list[dict]:
+    return [g for g in eff["graphics"] if g["type"] == "info_card"]
+
+
+def test_card_width_is_checked_on_its_own_and_placement_stays_exact() -> None:
+    from shree_jobs.compare import compare
+
+    fix = ROOT / f"contracts/tests/fixtures/{GEMINI}"
+    gold = json.loads((fix / "effects-plan_v3.json").read_text(encoding="utf-8"))
+    plan = json.loads((fix / "plan_v3.json").read_text(encoding="utf-8"))
+
+    def checks_for(edit) -> dict:  # type: ignore[no-untyped-def]
+        ours = json.loads(json.dumps(gold))
+        for b in ours["broll"]:
+            parts = b["library_file"].replace("\\", "/").split("/")
+            b["library_file"] = library.broll_object(parts[-3], parts[-2], parts[-1])
+        edit(_cards(ours))
+        return {
+            c.name: c
+            for c in compare(
+                ours, plan, gold, plan, srt=" --> " * 350, validation={"files": ["a"], "skipped_broll": []}
+            )
+        }
+
+    def dev_gemini_01(cards: list[dict]) -> None:  # what the DEV run measured: +1, +1, +5 px, right-anchored
+        for c in cards:
+            d = {"OVERALL ENERGY 2027": 1, "LOVE • IN CONTACT": 1, "NO CONTACT • OUTCOME": 5}.get(
+                c["text"]["title"], 0
+            )
+            c["width"] += d
+            c["x"] -= d
+
+    c = checks_for(dev_gemini_01)
+    assert c["info card anchoring and length"].status == "PASS"
+    assert (
+        c["info card width"].status == "WARN" and "NO CONTACT • OUTCOME +5 px" in c["info card width"].detail
+    )
+
+    def too_wide(cards: list[dict]) -> None:
+        cards[0]["width"] += 6
+        cards[0]["x"] -= 6
+
+    assert checks_for(too_wide)["info card width"].status == "FAIL"
+
+    def two_off(cards: list[dict]) -> None:  # the standard allows only one card beyond 1 px
+        for c in cards[:2]:
+            c["width"] += 3
+            c["x"] -= 3
+
+    assert checks_for(two_off)["info card width"].status == "FAIL"
+
+    def moved(cards: list[dict]) -> None:  # same width, but no longer anchored at the right edge
+        cards[1]["x"] -= 4
+
+    assert checks_for(moved)["info card anchoring and length"].status == "FAIL"
+
+    def shorter(cards: list[dict]) -> None:
+        cards[2]["duration"] -= 1 / 30
+
+    assert checks_for(shorter)["info card anchoring and length"].status == "FAIL"
+    assert checks_for(lambda cards: None)["info card width"].status == "PASS"
+
+
+def test_fork_run_reuses_finished_phases_without_copying(tmp_path: Path) -> None:
+    s = LocalStorage(tmp_path / "gcs")
+    src = dev.job_args(JobName.ASSETS, GEMINI, "dev-gemini-01")
+    for phase in (Phase.INTAKE, Phase.ANALYSIS):
+        info = s.write_bytes(f"{src.work_prefix}/{phase.value}/attempt-1.0/x.json", b"{}")
+        m = PhaseManifest(
+            video_id=GEMINI,
+            run_id="dev-gemini-01",
+            phase=phase,
+            job=JobName.ANALYZE,
+            attempt="1.0",
+            outputs=[{"uri": info.uri, "sha256": info.sha256, "bytes": 2}],
+            seconds=60,
+            cost_usd=0.5,
+            finished_at="2026-12-22T00:00:00Z",
+        )
+        s.write_bytes(manifest_uri(src, 0, phase), m.model_dump_json().encode())
+    before = sorted(s.list(f"{src.work_prefix}/"))
+
+    dev.fork_run(s, GEMINI, "dev-gemini-01", "dev-gemini-02")
+    dst = dev.job_args(JobName.ASSETS, GEMINI, "dev-gemini-02")
+    for phase in (Phase.INTAKE, Phase.ANALYSIS):
+        m = PhaseManifest.model_validate_json(s.read_bytes(manifest_uri(dst, 0, phase)))
+        assert m.run_id == "dev-gemini-02" and m.attempt == "fork:dev-gemini-01:1.0" and m.cost_usd == 0
+        assert m.outputs[0].uri.startswith(f"{src.work_prefix}/")  # the same immutable file, not a copy
+    assert sorted(s.list(f"{src.work_prefix}/")) == before  # the source run is untouched
+    assert s.list(f"{dst.work_prefix}/") == sorted(
+        manifest_uri(dst, 0, p) for p in (Phase.INTAKE, Phase.ANALYSIS)
+    )
+    with pytest.raises(FileExistsError):  # never overwritten
+        dev.fork_run(s, GEMINI, "dev-gemini-01", "dev-gemini-02")
+    dev.fork_run(s, GEMINI, "dev-gemini-01", "dev-gemini-03", Phase.INTAKE)
+    assert (
+        s.stat(manifest_uri(dev.job_args(JobName.ASSETS, GEMINI, "dev-gemini-03"), 0, Phase.ANALYSIS)) is None
+    )
+    with pytest.raises(SystemExit):
+        dev.fork_run(s, GEMINI, "dev-gemini-01", "dev-gemini-01")
