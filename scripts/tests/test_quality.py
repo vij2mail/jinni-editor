@@ -35,9 +35,12 @@ def test_a_failed_side_by_side_is_recorded_not_raised(
         raise subprocess.CalledProcessError(3221225477, ["ffmpeg"])
 
     monkeypatch.setattr(quality, "ffmpeg", boom)
-    monkeypatch.setattr(quality, "stills", lambda r, out, n0: [{"still": 0}])
-    r = SimpleNamespace(effects={"pro": {"camera": {"anchor": {"x": 960}}}}, W=1920, H=1080)
+    monkeypatch.setattr(quality, "stills", lambda r, out, n0, n1: [{"still": 0}])
+    r = SimpleNamespace(effects={"pro": {"camera": {"anchor": {"x": 960}}}}, W=1920, H=1080, fps=30.0)
     res = quality.compare(r, tmp_path, 0)
     assert res["stills"] == [{"still": 0}]
     assert len(res["side_by_side"]) == len(quality.PAIRS)
-    assert all(v.startswith("skipped") for v in res["side_by_side"].values())
+    assert all(v.startswith(("skipped", "not rendered")) for v in res["side_by_side"].values())
+    assert (
+        sum(v.startswith("skipped") for v in res["side_by_side"].values()) == 5
+    )  # rendered pairs that failed

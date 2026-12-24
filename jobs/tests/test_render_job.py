@@ -139,7 +139,7 @@ def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[LocalStorage
     monkeypatch.setattr(render, "CRF", 18)
     monkeypatch.setattr(render, "X264_PRESET", "ultrafast")
     monkeypatch.setattr(render, "FACTORIES", {"engine_factory": Engine, "tracker_factory": Tracker})
-    monkeypatch.setattr(render.pro_pass, "prepare", lambda src, plan: FakePro())
+    monkeypatch.setattr(render.pro_pass, "prepare", lambda src, plan, profile=None: FakePro())
     s = LocalStorage(tmp_path / "gcs")
     d = tmp_path / "f"
     d.mkdir()

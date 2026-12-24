@@ -32,7 +32,7 @@ from shree_media.beauty import runner as beauty
 from shree_media.ffmpeg import filter_complex_file_args, require_tools, run_tool
 from shree_media.hashing import sha256_file
 from shree_media.probe import count_frames
-from shree_media.render import audio, graph, pro_pass, verify
+from shree_media.render import audio, graph, pro_pass, profile, verify
 from shree_media.timebase import FrameRange
 
 log = logging.getLogger("shree_media.render")
@@ -54,6 +54,8 @@ class Options:
     # exactly the source's frame count. Used in place (not copied).
     prebuilt_intermediate: Path | None = None
     prebuilt_has_pro: bool = False
+    # profile.HQ_1080: overlays converted to YUV with the BT.709 matrix, the output tagged BT.709
+    exact_color: bool = False
 
 
 def asset_resolver(asset_root: str | Path) -> Callable[[str], str]:
@@ -162,7 +164,7 @@ def render(
 
     # 2) overlays + frame/sample-exact trim in one ffmpeg pass
     inputs, fc = graph.build_graph(plan, info["w"], info["h"], fps, info["dur"], franges, a_offset, vg, vl,
-                                   P=asset_resolver(asset_root))  # fmt: skip
+                                   P=asset_resolver(asset_root), exact_color=opts.exact_color)  # fmt: skip
     gpath = work / "graph.txt"
     gpath.write_text(";\n".join(fc), encoding="utf-8", newline="\n")
     tmp = work / "render.mp4"
@@ -171,6 +173,7 @@ def render(
     run_tool(["ffmpeg", "-n", "-v", "error", "-nostdin", "-i", str(inter), "-i", str(src), *inputs,
               *filter_complex_file_args(gpath), "-map", "[vout]", "-map", "[aout]",
               "-c:v", "libx264", *enc, "-pix_fmt", "yuv420p", "-r", str(fps),
+              *(profile.BT709_TAGS if opts.exact_color else []),
               "-c:a", "aac", "-b:a", "256k", "-ar", str(graph.SR), "-movflags", "+faststart", str(tmp)])  # fmt: skip
 
     # 3) verify, then publish (never overwrite)

@@ -41,6 +41,7 @@ from shree_media.pauses import detect_pauses
 from shree_media.plan import cut
 from shree_media.plan.build import Edit, Inputs, build
 from shree_media.probe import count_frames
+from shree_media.render.profile import framing
 
 from shree_jobs import library
 from shree_jobs.runtime import JobContext
@@ -143,12 +144,15 @@ def work(ctx: JobContext) -> None:
     beauty["name"] = BEAUTY_PRESET
 
     source_file = source.uri.rsplit("/", 1)[-1]
+    # render-job delivers the original resolution: no virtual camera may upscale (profile.framing)
+    pro_preset, framing_note = framing(_pro_preset(), probe.width, probe.height, delivery_h=probe.height)
+    print(f"framing: {framing_note}", flush=True)
     edit = build(
         Inputs(
             video_id=probe.videoId, source_sha256=probe.sourceSha256, source_file=source_file,
             fps=probe.fps, width=probe.width, height=probe.height, duration=round(duration, 6),
             sections=sections, trim_pauses=trim_pauses, pauses=pauses, words=words, decisions=decisions,
-            beauty_preset=beauty, pro_preset=_pro_preset(), speech_16k=x16,
+            beauty_preset=beauty, pro_preset=pro_preset, speech_16k=x16,
             proxy_sha256=intake["proxy.mp4"].sha256 if "proxy.mp4" in intake else None,
         )
     )  # fmt: skip
@@ -187,6 +191,7 @@ def work(ctx: JobContext) -> None:
         frames[b.file] = count_frames(out / b.file)
 
     report = validate(edit, out, probe.fps, frames)
+    report["framing"] = framing_note
     (out / "plan.json").write_text(edit.plan.model_dump_json(indent=2), encoding="utf-8")
     (out / "effects-plan.json").write_text(
         edit.effects.model_dump_json(indent=2, exclude_none=True), encoding="utf-8"
