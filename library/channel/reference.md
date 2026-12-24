@@ -4,18 +4,19 @@ This file is uploaded to shree-library as `channel/reference.md` and is the **on
 details and branding for the pipeline. Change it here (reviewed in a pull request), then upload the
 new version with `scripts\library\seed_library.cmd upload`.
 
-Based on the laptop reference `Workshop\Ref\TAROT_WITH_SHREE_111_Claude_Reference.md` (Dec 2026), with
-the approved consultation email added.
+Based on the laptop reference `Workshop\Ref\TAROT_WITH_SHREE_111_Claude_Reference.md` (Dec 2026).
+Updated 2026-12-23 (owner decision): the consultation email is shreetarotreadings@gmail.com, as on the
+recorded THANK YOU end card, and no WhatsApp number is shown anywhere.
 
 ## Channel information
 - **Channel name:** TAROT WITH SHREE 111
 - **Presenter on screen:** Shree (never any other name)
 - **Instagram:** @shree_miracle (https://www.instagram.com/shree_miracle)
 - **Facebook:** Psychic Drishty (https://www.facebook.com/people/Psychic-Drishty/61569340265995/)
-- **WhatsApp:** +91 90370 59303
-- **Email (book a consultation / personal reading / appointment):** Shreespiritual111@gmail.com
+- **Email (book a consultation / personal reading / appointment):** shreetarotreadings@gmail.com
 
-Use only these details. Never add contact information that is not listed here. Never use anything
+Use only these details. Never add contact information that is not listed here: no WhatsApp or
+phone number, on any card, pill or end card. Never use anything
 from Bharti Singh / The Divine Tarot (style reference only). No avatars.
 
 ## Branding
@@ -24,7 +25,6 @@ from Bharti Singh / The Divine Tarot (style reference only). No avatars.
 - Static layer on the reading only: Instagram pill top-left; `(c) <year> TAROT WITH SHREE 111 | All
   Rights Reserved` bottom-right.
 - Palette: deep purple #2A0F3D, gold #E8B84A, light gold #FFDD8C.
-- WhatsApp appears only on the end card, never as a pill during the reading.
 
 ## Editing rules the pipeline keeps
 - **Effect-free sections:** intro, welcome card, DISCLAIMER and the THANK YOU end card (including its

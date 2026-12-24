@@ -100,12 +100,17 @@ def test_the_reference_file_has_every_approved_kind_of_contact() -> None:
     text = seed.REFERENCE.read_text(encoding="utf-8")
     seed.check_reference(text)
     assert library.instagram_handle(text) == "@shree_miracle"
-    for k in ("TAROT WITH SHREE 111", "Psychic Drishty", "+91 90370 59303", "Shreespiritual111@gmail.com"):
+    for k in ("TAROT WITH SHREE 111", "Psychic Drishty", "shreetarotreadings@gmail.com"):
         assert k in text
+    assert "90370" not in text and "Shreespiritual111" not in text  # no WhatsApp; the old email is gone
     for rule in ("Effect-free sections", "Narration-synchronized B-roll", "Shimmer"):
         assert rule in text
     with pytest.raises(seed.SeedError, match="email"):
-        seed.check_reference("Instagram @shree_miracle\nFacebook: Psychic Drishty\nWhatsApp: +91 90370 59303")
+        seed.check_reference("Instagram @shree_miracle\nFacebook: Psychic Drishty")
+    with pytest.raises(seed.SeedError, match="phone"):
+        seed.check_reference(
+            "Instagram @shree_miracle\nFacebook: Psychic Drishty\nWhatsApp: +91 90370 59303\nEmail: a@b.com"
+        )
 
 
 def test_upload_is_create_only(ws: Path, tmp_path: Path) -> None:

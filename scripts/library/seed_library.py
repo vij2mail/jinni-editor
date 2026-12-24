@@ -15,8 +15,9 @@ Layout and names follow shree_jobs.library (approved Dec 2026):
     templates/intro.mp4             Workshop/intro-video/<the one .mp4>
     music/<slug>.<ext>              Workshop/background-music/*
 
-Checks (both commands): the reference names an Instagram handle, a Facebook page, a WhatsApp number
-and an email; Shimmer.json has exactly the approved settings; all 12 signs have an emblem; no two files
+Checks (both commands): the reference names an Instagram handle, a Facebook page and an email, and
+no WhatsApp or phone number (owner decision, Dec 2026); Shimmer.json has exactly the approved
+settings; all 12 signs have an emblem; no two files
 claim one object name with different content. Duplicates (same content, same folder) are uploaded once.
 Fonts and the Face Landmarker are not uploaded: they are pinned in the repo and baked into the image.
 """
@@ -117,12 +118,13 @@ def check_reference(text: str) -> None:
     phone, email = re.compile(r"\+\d[\d ]{8,}"), re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+")
     found = {
         "Facebook": any("facebook" in line for line in lines),
-        "WhatsApp number": any("whatsapp" in line and phone.search(line) for line in lines),
         "email": any(email.search(line) for line in lines),
     }
     missing = [name for name, ok in found.items() if not ok]
     if missing:
         raise SeedError(f"{library.CHANNEL_REFERENCE} is missing: {', '.join(missing)}")
+    if any(phone.search(line) for line in lines):
+        raise SeedError(f"{library.CHANNEL_REFERENCE} lists a phone number; only the email is shown")
 
 
 def check_shimmer(path: Path) -> None:
