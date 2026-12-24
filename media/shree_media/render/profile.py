@@ -27,9 +27,12 @@ from typing import Any
 SWS_FLAGS = "accurate_rnd+full_chroma_int"
 #: container/stream tags plus the H.264 VUI itself (h264_metadata): some FFmpeg builds drop primaries and
 #: transfer when a filter graph set the frame properties; the bitstream filter writes them regardless
+_VUI = (
+    "h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:"
+    "video_full_range_flag=0"
+)
 BT709_TAGS = ["-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
-              "-color_range", "tv", "-bsf:v", "h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:"
-              "video_full_range_flag=0"]  # fmt: skip
+              "-color_range", "tv", "-bsf:v", _VUI]  # fmt: skip
 FINAL_ENCODE_TAGS = BT709_TAGS  # the delivered file says what it is (players then never guess)
 DECODE_BGR = f"scale=in_color_matrix=bt709:in_range=tv:flags={SWS_FLAGS}"  # YUV (BT.709, TV) -> BGR
 ENCODE_YUV = f"scale=out_color_matrix=bt709:out_range=tv:flags={SWS_FLAGS}"  # BGR/RGBA -> YUV (BT.709, TV)
