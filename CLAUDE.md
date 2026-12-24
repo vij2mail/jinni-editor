@@ -93,8 +93,11 @@ check **`ci-ok`**. Any change under `.github/workflows/` runs every job.
   phone number anywhere. No avatars.
 - Protected, effect-free sections: intro, welcome card, DISCLAIMER, THANK YOU end card (incl. its
   dissolve). No beauty filter, grade or overlay there; found frame-exactly per video.
-- Keep natural pauses during card drawing/shuffling; cut silences, mistakes and confirmed retakes
-  (keep the last take).
+- Silence/pause removal is OFF by default (owner decision, Dec 2026; `SHREE_SILENCE_REMOVAL=on` on
+  assets-job turns it back on): a silence is often her shuffling, arranging, selecting or showing cards.
+  The timeline is the original's except confirmed retakes (clearly repeated or abandoned takes; keep the
+  intended complete take; never an uncertain one). Natural self-corrections and card handling stay.
+- B-roll never covers card drawing, selection, reveal or display (the `card_drawing` spans).
 - **Shimmer** beauty preset on the reading only; natural skin tones (grade must not make skin paler).
 - **Narration-synchronized B-roll**: never a fixed duration. Start with the phrase, fade out at or before
   the sentence end, return to Shree for the next sentence; skip phrases under ~2 s or with unclear

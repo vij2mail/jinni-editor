@@ -110,3 +110,19 @@ def test_subtitles_must_cover_the_kept_reading() -> None:
     assert _run(eff, plan, words=words)["subtitles"].status == "WARN"  # 3 of 10 words in the cues
     unordered = "1\n00:00:05,000 --> 00:00:06,000\na\n\n2\n00:00:01,000 --> 00:00:02,000\nb\n"
     assert _run(eff, plan, srt=unordered)["subtitles"].status == "FAIL"
+
+
+def test_with_silence_removal_off_only_retakes_may_be_cut() -> None:
+    eff, plan = _approved()  # the approved edit trims pauses
+    off = _run(eff, plan, validation={"files": ["a"], "skipped_broll": [], "silence_removal": "off"})
+    assert off["only confirmed retakes removed"].status == "FAIL"
+    uncut = {**plan, "keepRanges": [{"start": 0.0, "end": eff["timeline"]["source_duration"]}]}
+    ok = _run(eff, uncut, validation={"files": ["a"], "skipped_broll": [], "silence_removal": "off"})
+    assert ok["only confirmed retakes removed"].status == "PASS"
+
+
+def test_b_roll_over_card_handling_fails() -> None:
+    eff, plan = _approved()
+    a, b = DECISIONS.card_drawing[0].start, DECISIONS.card_drawing[0].end
+    eff["broll"][0].update(source_start=a + 1, source_end=min(b, a + 4))
+    assert _run(eff, plan)["B-roll never covers card drawing/handling"].status == "FAIL"

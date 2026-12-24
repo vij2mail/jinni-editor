@@ -185,7 +185,9 @@ def test_assets_builds_a_complete_validated_package(storage: LocalStorage) -> No
         assert Image.open(files[s.file]).size == (1920, 1080)
 
     plan = Plan.model_validate_json(files["plan.json"].read_text())
-    assert not any(k.start < 30.6 < k.end for k in plan.keepRanges)  # the 1.2 s silence was shortened
+    # silence removal is off by default: the 1.2 s silence (her handling cards, say) stays
+    assert any(k.start < 30.6 < k.end for k in plan.keepRanges)
+    assert json.loads(files["validation.json"].read_text())["silence_removal"] == "off"
     assert read_edl_csv(files["EDL.csv"].read_text()).rows
     report = json.loads(files["validation.json"].read_text())
     assert report["skipped_broll"] == [] and br.file in report["files"]
@@ -253,3 +255,14 @@ def test_library_naming_rules() -> None:
         library.broll_object("pexels", "New folder", "x.mp4")
     with pytest.raises(library.LibraryError):
         library.emblem_object("Golden Lotus.png")
+
+
+def test_silence_removal_is_configurable(storage: LocalStorage, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(assets.SILENCE_REMOVAL_ENV, "on")
+    status, events = MemoryStatus([RUN]), MemoryEvents()
+    assert run_task(args(), assets.work, storage=storage, status=status, events=events) is JobStatus.SUCCEEDED
+    m = PhaseManifest.model_validate_json(storage.read_bytes(f"{WORK}/5-assets/manifest.json"))
+    files = {o.uri.split("/attempt-1.0/", 1)[1]: storage.path(o.uri) for o in m.outputs}
+    plan = Plan.model_validate_json(files["plan.json"].read_text())
+    assert not any(k.start < 30.6 < k.end for k in plan.keepRanges)  # on: the 1.2 s silence is shortened
+    assert json.loads(files["validation.json"].read_text())["silence_removal"] == "on"

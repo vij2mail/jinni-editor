@@ -461,3 +461,30 @@ def test_output_survives_a_cp1252_console(monkeypatch: pytest.MonkeyPatch) -> No
     print("SINGH • LEO नमस्ते")
     sys.stdout.flush()
     assert raw.getvalue().decode("utf-8").strip() == "SINGH • LEO नमस्ते"
+
+
+TAURUS = "0e16025fe5c1472690cf997db3e40bb6"
+
+
+def test_taurus_decisions_are_its_own_and_follow_the_library() -> None:
+    t = EditDecisions.model_validate_json((dev.DECISIONS_DIR / f"{TAURUS}.json").read_text(encoding="utf-8"))
+    assert t.videoId == TAURUS
+    assert (
+        t.sourceSha256 == "528687820f901c353f53cbc74d0563993a11a8fc477c29754f973861d3a81f7e"
+    )  # Taurus probe.json
+    assert t.sign_panel is not None and t.sign_panel.sign == "taurus"
+    others = [EditDecisions.model_validate_json((dev.DECISIONS_DIR / f"{v}.json").read_text(encoding="utf-8"))
+              for v in (GEMINI, LEO)]  # fmt: skip
+    assert not {b.phrase_start for b in t.broll} & {b.phrase_start for o in others for b in o.broll}
+    clips = [b.clip for b in t.broll]
+    assert len(set(clips)) == len(clips)
+    seconds = {**CLIP_SECONDS, "relaxed-about-money-investments": 5.0}
+    for b in t.broll:
+        emotion, name = b.clip.split("/")[1:]
+        assert emotion == b.emotion and name.startswith("claude-")
+        assert b.clip_duration <= seconds.get(name[len("claude-") : -4], 6.042)
+        assert b.sentence_end - b.phrase_start >= 2.0
+    end_card = 30985 / 30  # sections.json
+    for c, nxt in zip(t.cards, [c.start for c in t.cards][1:], strict=False):
+        assert c.start + (c.duration or 10) <= nxt + 1e-6
+    assert t.subscribe_at is not None and t.subscribe_at + 9.5 <= end_card

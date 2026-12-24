@@ -67,8 +67,10 @@ def place_broll(
     fps: float,
     *,
     file_of: Callable[[int, BrollDecision], str],
+    avoid: Sequence[Span] = (),
 ) -> tuple[list[BRoll], list[str]]:
-    """(placed clips, reasons for the skipped ones). ``breaks``: pauses >= 0.25 s."""
+    """(placed clips, reasons for the skipped ones). ``breaks``: pauses >= 0.25 s. ``avoid``: spans
+    where B-roll must never cover her (card drawing, selection, reveal and display)."""
     out: list[BRoll] = []
     skipped: list[str] = []
     breaks = sorted(breaks)
@@ -86,6 +88,9 @@ def place_broll(
         end = min(end, snap_down(keep[1], fps))  # never across a cut
         if end - start < MIN_BROLL_S:
             skipped.append(f"{d.moment}: only {end - start:.2f} s before the sentence ends")
+            continue
+        if any(start < b and a < end for a, b in avoid):
+            skipped.append(f"{d.moment}: would cover card drawing/handling at {start} s")
             continue
         if out and start < out[-1].source_end:
             skipped.append(f"{d.moment}: overlaps the previous clip")

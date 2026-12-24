@@ -1,0 +1,395 @@
+{
+  "schemaVersion": 1,
+  "videoId": "0e16025fe5c1472690cf997db3e40bb6",
+  "sourceSha256": "528687820f901c353f53cbc74d0563993a11a8fc477c29754f973861d3a81f7e",
+  "retakes": [],
+  "card_drawing": [
+    {
+      "start": 104.5,
+      "end": 142.0,
+      "reason": "invocation ('please guide, one more time'), shuffle and the spread placed"
+    },
+    {
+      "start": 234.8,
+      "end": 239.3,
+      "reason": "clarifier card handled ('kya hai ye')"
+    },
+    {
+      "start": 283.9,
+      "end": 285.7,
+      "reason": "card pulled for 'if you are in a job'"
+    },
+    {
+      "start": 509.6,
+      "end": 514.8,
+      "reason": "obstacle card drawn"
+    },
+    {
+      "start": 632.2,
+      "end": 635.0,
+      "reason": "card for 'in contact' drawn"
+    },
+    {
+      "start": 644.5,
+      "end": 651.0,
+      "reason": "looking at the clarifier card (fragmented speech)"
+    },
+    {
+      "start": 746.6,
+      "end": 782.6,
+      "reason": "no-contact invocation (incl. her restarted 'please guide' line), shuffle, partner's signs pulled"
+    },
+    {
+      "start": 962.9,
+      "end": 970.6,
+      "reason": "guidance card pulled and shown (Strength)"
+    }
+  ],
+  "cards": [
+    {
+      "start": 141.03,
+      "title": "OVERALL ENERGY 2027",
+      "lines": [
+        "Loneliness, some rudeness",
+        "Want to provide & protect",
+        "Restrictions around you"
+      ],
+      "duration": 10.0
+    },
+    {
+      "start": 170.96,
+      "title": "PITRA DOSH • REMEDY",
+      "lines": [
+        "Pending rituals for ancestors",
+        "Annadaan: Amavasya, Purnima",
+        "Kshama prarthana"
+      ],
+      "duration": 10.0
+    },
+    {
+      "start": 264.05,
+      "title": "CAREER • JOB SEEKERS",
+      "lines": [
+        "A job is coming",
+        "Luxury – uplifts your life",
+        "Two offers – you choose"
+      ],
+      "duration": 10.0
+    },
+    {
+      "start": 285.81,
+      "title": "CAREER • IN A JOB",
+      "lines": [
+        "Full justice to your work",
+        "Hard work, deadlines met",
+        "Strong team player"
+      ],
+      "duration": 6.0
+    },
+    {
+      "start": 308.61,
+      "title": "BUSINESS",
+      "lines": [
+        "Mental peace after losses",
+        "Wiser investments",
+        "King of Pentacles – stability"
+      ],
+      "duration": 10.0
+    },
+    {
+      "start": 378.23,
+      "title": "STUDENTS",
+      "lines": [
+        "Exams in 2027 – stay focused",
+        "Goals at 100%, efforts aren't",
+        "Give your 100%"
+      ],
+      "duration": 9.0
+    },
+    {
+      "start": 402.44,
+      "title": "HEALTH",
+      "lines": [
+        "Old issues can heal",
+        "Release burnout & stress",
+        "Weight loss, walking, dance"
+      ],
+      "duration": 10.0
+    },
+    {
+      "start": 458.18,
+      "title": "HEALTH • EYES & SUN",
+      "lines": [
+        "Eye issues need care",
+        "Surya Namaskar daily",
+        "Morning sun, 6–7 am"
+      ],
+      "duration": 10.0
+    },
+    {
+      "start": 520.49,
+      "title": "OBSTACLE",
+      "lines": [
+        "Peace of mind missing",
+        "Big dreams, efforts lacking",
+        "Always wanting more"
+      ],
+      "duration": 10.0
+    },
+    {
+      "start": 556.54,
+      "title": "LOVE • SINGLES",
+      "lines": [
+        "Friendship turns romantic",
+        "Fear: will it last?",
+        "Friends first, then love"
+      ],
+      "duration": 10.0
+    },
+    {
+      "start": 587.07,
+      "title": "LOVE • CRUSH",
+      "lines": [
+        "Slow to propose",
+        "Controlling, possessive",
+        "Third-party situation"
+      ],
+      "duration": 10.0
+    },
+    {
+      "start": 635.14,
+      "title": "LOVE • IN CONTACT",
+      "lines": [
+        "Mixed signals – no effort",
+        "Won't let you go either",
+        "Ego: my way or highway"
+      ],
+      "duration": 10.0
+    },
+    {
+      "start": 664.68,
+      "title": "LOVE • MARRIED",
+      "lines": [
+        "You focus on yourself",
+        "Spouse grows suspicious",
+        "Checks your phone"
+      ],
+      "duration": 10.0
+    },
+    {
+      "start": 716.76,
+      "title": "NO CONTACT",
+      "lines": [
+        "Same painful pattern",
+        "Mentally exhausted",
+        "They feel sorry, won't say it"
+      ],
+      "duration": 10.0
+    },
+    {
+      "start": 782.79,
+      "title": "PARTNER'S SIGNS",
+      "lines": [
+        "Libra • Aquarius • Gemini",
+        "Cancer • Scorpio • Pisces",
+        "Capricorn"
+      ],
+      "duration": 9.0
+    },
+    {
+      "start": 804.1,
+      "title": "THEIR FEELINGS",
+      "lines": [
+        "No peace in their life",
+        "Want to express their love",
+        "Manifesting you"
+      ],
+      "duration": 10.0
+    },
+    {
+      "start": 847.8,
+      "title": "HOW THEY SEE YOU",
+      "lines": [
+        "They hurt you deeply",
+        "You want justice & commitment",
+        "A firm boundary"
+      ],
+      "duration": 10.0
+    },
+    {
+      "start": 891.64,
+      "title": "YOUR ENERGY",
+      "lines": [
+        "King of Wands",
+        "Want to cut them off",
+        "Torn between heart & mind"
+      ],
+      "duration": 10.0
+    },
+    {
+      "start": 912.92,
+      "title": "THEIR OBSTACLE",
+      "lines": [
+        "Justice not given yet",
+        "No effort until you get it"
+      ],
+      "duration": 8.0
+    },
+    {
+      "start": 927.72,
+      "title": "OUTCOME",
+      "lines": [
+        "Knight of Pentacles",
+        "Slowly coming towards you",
+        "May arrive too late"
+      ],
+      "duration": 10.0
+    },
+    {
+      "start": 970.72,
+      "title": "GUIDANCE 2027",
+      "lines": [
+        "Strength – inner courage",
+        "A new chapter begins",
+        "Release what's toxic"
+      ],
+      "duration": 8.0
+    }
+  ],
+  "broll": [
+    {
+      "phrase_start": 277.35,
+      "sentence_end": 280.72,
+      "phrase": "दो job आपके पास हो और आपको choose करना पड़े",
+      "emotion": "Neutral",
+      "moment": "job: two offers, choose",
+      "clip": "broll/Neutral/claude-choosing-between-two-paths.mp4",
+      "clip_duration": 6.042
+    },
+    {
+      "phrase_start": 293.27,
+      "sentence_end": 299.64,
+      "phrase": "hard work करोगे … deadline सबको बहुत follow करोगे",
+      "emotion": "Determination",
+      "moment": "job: hard work, deadlines",
+      "clip": "broll/Determination/claude-working-hard-never-giving-up.mp4",
+      "clip_duration": 6.042
+    },
+    {
+      "phrase_start": 300.58,
+      "sentence_end": 307.56,
+      "phrase": "team work भी करते हुए दिख रहे हो … team के साथ भी अच्छा perform",
+      "emotion": "Happiness",
+      "moment": "job: team work",
+      "clip": "broll/Happiness/claude-team-celebrating-success.mp4",
+      "clip_duration": 6.042
+    },
+    {
+      "phrase_start": 366.52,
+      "sentence_end": 371.48,
+      "phrase": "और फाइनैंशियल ग्रोथ दिख रहा है … प्रॉफिटेबल हो सकता है",
+      "emotion": "Neutral-calm",
+      "moment": "business: financial growth",
+      "clip": "broll/Neutral-calm/claude-relaxed-about-money-investments.mp4",
+      "clip_duration": 5.0
+    },
+    {
+      "phrase_start": 373.62,
+      "sentence_end": 377.47,
+      "phrase": "पढ़ाई में बहुत फोकस करने की ज़रूरत है",
+      "emotion": "Neutral",
+      "moment": "students: need focus",
+      "clip": "broll/Neutral/claude-distracted-student-preparation-not-enough.mp4",
+      "clip_duration": 6.042
+    },
+    {
+      "phrase_start": 441.63,
+      "sentence_end": 444.04,
+      "phrase": "वॉकिंग करना या फिर डांस करना",
+      "emotion": "Happiness",
+      "moment": "health: walking, dancing",
+      "clip": "broll/Happiness/claude-friends-smiling-and-walking.mp4",
+      "clip_duration": 5.0
+    },
+    {
+      "phrase_start": 516.84,
+      "sentence_end": 520.32,
+      "phrase": "जो मन की एक शांति होती है ना वो … मिसिंग दिख रही है",
+      "emotion": "Neutral",
+      "moment": "obstacle: mind not at peace",
+      "clip": "broll/Neutral/claude-awake-at-night-with-a-big-dream.mp4",
+      "clip_duration": 6.042
+    },
+    {
+      "phrase_start": 579.49,
+      "sentence_end": 586.52,
+      "phrase": "किसी से फ्रेंडशिप होगी पहले और उसके बाद आप रिलेशनशिप में",
+      "emotion": "Love",
+      "moment": "singles: friendship to relationship",
+      "clip": "broll/Love/claude-two-hearts-joining.mp4",
+      "clip_duration": 6.0
+    },
+    {
+      "phrase_start": 603.61,
+      "sentence_end": 608.38,
+      "phrase": "कोई और भी इनके लाइफ में हो सकता है … फॉरग्रांटेड ले सकते हैं",
+      "emotion": "Fear",
+      "moment": "crush: someone else in their life",
+      "clip": "broll/Fear/claude-sensing-betrayal-from-people-around.mp4",
+      "clip_duration": 6.042
+    },
+    {
+      "phrase_start": 700.67,
+      "sentence_end": 706.52,
+      "phrase": "इनको आपके पर डाउट हो सकता है इस साल",
+      "emotion": "Anger",
+      "moment": "married: spouse's doubt",
+      "clip": "broll/Anger/claude-married-couple-arguing-at-home.mp4",
+      "clip_duration": 6.042
+    },
+    {
+      "phrase_start": 830.42,
+      "sentence_end": 833.99,
+      "phrase": "अपने प्यार को एक्सप्रेस करना चाहते हैं",
+      "emotion": "Love",
+      "moment": "their feelings: want to express love",
+      "clip": "broll/Love/claude-crush-proposing-with-a-rose.mp4",
+      "clip_duration": 6.042
+    },
+    {
+      "phrase_start": 837.09,
+      "sentence_end": 843.77,
+      "phrase": "ये आपको मैनिफेस्ट कर रहे हैं",
+      "emotion": "Happiness",
+      "moment": "they are manifesting you",
+      "clip": "broll/Happiness/claude-manifesting-dreams-in-a-journal.mp4",
+      "clip_duration": 6.042
+    },
+    {
+      "phrase_start": 979.08,
+      "sentence_end": 981.12,
+      "phrase": "आप इमोशनली भी बहुत बैलेंस हुए होंगे",
+      "emotion": "Neutral-calm",
+      "moment": "guidance: emotionally balanced",
+      "clip": "broll/Neutral-calm/claude-meditation-third-eye-glow.mp4",
+      "clip_duration": 6.042
+    },
+    {
+      "phrase_start": 1000.87,
+      "sentence_end": 1005.1,
+      "phrase": "न्यू स्टार्ट … एक न्यू जर्नी, एक नई कहानी",
+      "emotion": "Happiness",
+      "moment": "guidance: new journey",
+      "clip": "broll/Happiness/claude-travel-abroad-airplane-window.mp4",
+      "clip_duration": 6.042
+    }
+  ],
+  "sign_panel": {
+    "start": 82.97,
+    "title": "VRISHABH • TAURUS",
+    "subtitle": "2027",
+    "sign": "taurus"
+  },
+  "subscribe_at": 1023.31,
+  "reading": "Vrishabh (Taurus) 2027"
+}
