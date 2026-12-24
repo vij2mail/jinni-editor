@@ -86,8 +86,11 @@ def test_seed_decisions_is_create_only_and_needs_the_library(tmp_path: Path) -> 
     m = PhaseManifest.model_validate_json(s.read_bytes(manifest_uri(args, 0, Phase.DECISIONS)))
     (out,) = m.outputs
     assert out.uri.endswith("/4-decisions/attempt-manual/decisions.json") and out.sha256 == sha256_file(f)
-    with pytest.raises(FileExistsError):  # never overwritten
-        dev.seed_decisions(s, GEMINI, "dev-run-01", f)
+    dev.seed_decisions(s, GEMINI, "dev-run-01", f)  # a re-run with the same file: kept, nothing written
+    other = tmp_path / "other.json"
+    other.write_text(DECISIONS.model_copy(update={"subscribe_at": 1.0}).model_dump_json(), encoding="utf-8")
+    with pytest.raises(SystemExit, match="already has different decisions"):  # never overwritten
+        dev.seed_decisions(s, GEMINI, "dev-run-01", other)
     with pytest.raises(SystemExit, match="is for video"):
         dev.seed_decisions(s, "806f84b81b9a403ba2d08a430cd56f2c", "dev-run-01", f)
 

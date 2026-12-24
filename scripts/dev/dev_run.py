@@ -20,6 +20,7 @@ change it). Every write is create-only, like the jobs: nothing is overwritten.
                 [--through intake|analysis]  manifests (create-only) listing the same immutable files
     verify-cut  VIDEO RUN                every join of the run's cut on its own audio + words: no word
                                          clipped, joins in quiet audio, margins (verify-cut-VIDEO-RUN.json)
+    prepare-raw / download-analysis / download-final / qc / report: see scripts/dev/delivery.py
     diagnose-cut VIDEO RUN               which analysis audio (the run's original vs its proxy) gives
                                          the approved trim pauses and keep ranges (needs ffmpeg)
 
@@ -55,6 +56,9 @@ from shree_contracts import (
 from shree_jobs.runtime import GcsStorage
 from shree_jobs.runtime.runner import manifest_uri
 from shree_jobs.runtime.storage import AlreadyExistsError, Storage, join, sha256_file
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import delivery
 
 PROJECT = "jinni-editor-dev"  # DEV only, by design
 REGION = "us-central1"
@@ -98,7 +102,11 @@ def create_run(video: str, run: str, client: object | None = None) -> None:
 
     db = client or firestore.Client(project=PROJECT)
     doc = RunDoc(run_id=run, video_id=video, created_at=datetime.now(UTC))
-    db.collection("runs").document(run).create(doc.model_dump())  # type: ignore[attr-defined]
+    ref = db.collection("runs").document(run)  # type: ignore[attr-defined]
+    if ref.get().exists:
+        print(f"runs/{run} already exists (kept)")
+        return
+    ref.create(doc.model_dump())
     print(f"created runs/{run} in {PROJECT}")
 
 
@@ -110,6 +118,13 @@ def seed_decisions(storage: Storage, video: str, run: str, file: Path) -> None:
     if missing:
         raise SystemExit("B-roll clips not in the library (seed it first): " + ", ".join(missing))
     args = job_args(JobName.ASSETS, video, run)
+    done = manifest_uri(args, 0, Phase.DECISIONS)
+    if storage.stat(done) is not None:  # a re-run: the same file is fine, a different one is refused
+        m = PhaseManifest.model_validate_json(storage.read_bytes(done))
+        if m.outputs and m.outputs[0].sha256 == sha256_file(file):
+            print(f"4-decisions already committed (same file): {done}")
+            return
+        raise SystemExit(f"{run} already has different decisions ({done}); fork a new run to change them")
     info = storage.upload_file(
         file, join(args.work_prefix, Phase.DECISIONS.value, "attempt-manual", "decisions.json")
     )
@@ -527,6 +542,27 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("diagnose-cut")
     p.add_argument("video")
     p.add_argument("run")
+    # delivery (scripts/dev/delivery.py)
+    p = sub.add_parser("prepare-raw")
+    p.add_argument("recording", type=Path)
+    p.add_argument("--workshop", type=Path, required=True)
+    p = sub.add_parser("download-analysis")
+    p.add_argument("video")
+    p.add_argument("run")
+    p.add_argument("--to", type=Path, required=True)
+    p = sub.add_parser("download-final")
+    p.add_argument("video")
+    p.add_argument("run")
+    p.add_argument("--as", dest="name", required=True)
+    p.add_argument("--to", type=Path, default=Path())
+    p = sub.add_parser("qc")
+    p.add_argument("video")
+    p.add_argument("run")
+    p.add_argument("--original", type=Path, required=True)
+    p.add_argument("--final", type=Path, required=True)
+    p = sub.add_parser("report")
+    p.add_argument("video")
+    p.add_argument("run")
     a = ap.parse_args(argv)
 
     if a.cmd == "upload-raw":
@@ -553,6 +589,17 @@ def main(argv: list[str] | None = None) -> int:
         return validate_fresh(GcsStorage(), a.video, a.run)
     elif a.cmd == "status":
         status(GcsStorage(), a.video, a.run)
+    elif a.cmd == "prepare-raw":
+        print(delivery.prepare_raw(a.recording, a.workshop))
+    elif a.cmd == "download-analysis":
+        delivery.download_analysis(GcsStorage(), a.video, a.run, a.to)
+    elif a.cmd == "download-final":
+        delivery.download_final(GcsStorage(), a.video, a.run, a.name, a.to)
+    elif a.cmd == "qc":
+        return delivery.qc(GcsStorage(), a.video, a.run, a.original, a.final)
+    elif a.cmd == "report":
+        r = delivery.report(GcsStorage(), a.video, a.run)
+        Path(f"report-{a.video}-{a.run}.json").write_text(json.dumps(r, indent=2), encoding="utf-8")
     return 0
 
 
