@@ -47,3 +47,9 @@ variable "transcribe_secret_id" {
   description = "Secret Manager secret holding the transcribe.so API key (core module); analyze-job reads it"
   type        = string
 }
+
+variable "analyze_timeout_s" {
+  description = "analyze-job task timeout. Whisper medium on 4 vCPU takes about 2.3x the audio length, and the ASR may wait for another video's transcription (one job at a time on the account)."
+  type        = number
+  default     = 3600
+}

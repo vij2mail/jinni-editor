@@ -258,3 +258,28 @@ def test_secret_from_env_or_secret_manager() -> None:
     assert calls == [("p", "s")]
     with pytest.raises(RuntimeError, match="GOOGLE_CLOUD_PROJECT"):
         secret("K", "s", env={}, access=access)
+
+
+def test_asr_waits_in_parallel_with_whisper(raw) -> None:  # type: ignore[no-untyped-def]
+    """ASR (waiting on the provider) overlaps Whisper: the ASR call only returns once Whisper has run."""
+    import threading
+
+    storage, src = raw
+    upload_raw(storage, src)
+    run(storage, JobName.INTAKE, Phase.INTAKE, intake.work)
+    whisper_ran = threading.Event()
+
+    class SlowAsr(FakeAsr):
+        def transcribe(self, req: Any) -> AsrTranscript:
+            assert whisper_ran.wait(timeout=20), "ASR ran before Whisper started: not in parallel"
+            return super().transcribe(req)
+
+    class SignallingWhisper(FakeWhisper):
+        def transcribe(self, audio: Any, **kw: Any) -> tuple[list[Seg], None]:
+            whisper_ran.set()
+            return super().transcribe(audio, **kw)
+
+    work = analyze.make_work(SlowAsr, lambda s: SignallingWhisper())
+    run(storage, JobName.ANALYZE, Phase.ANALYSIS, work)
+    assert sorted(outputs(storage, Phase.ANALYSIS)) == ["asr.json", "pauses.json", "sentences.json",
+                                                         "whisper.json", "words.json"]  # fmt: skip

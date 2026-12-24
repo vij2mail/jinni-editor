@@ -17,6 +17,7 @@ Whisper is the slow step. Each finished chunk is also saved under ``2-analysis/w
 from __future__ import annotations
 
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from pathlib import Path
 
@@ -102,22 +103,26 @@ def make_work(
         _write(out / "pauses.json", pauses_contract(pauses, **ids))
         print(f"pauses: {len(pauses)}", flush=True)
 
-        asr: AsrTranscript = asr_factory().transcribe(
-            AsrRequest(audio=normalised, duration=duration, video_id=probe.videoId,
-                       source_sha256=probe.sourceSha256)
-        )  # fmt: skip
+        # ASR is mostly waiting on the provider (and, with one job per account, on other videos'
+        # transcriptions): it runs in a thread while Whisper uses the CPUs, so the job takes the longer
+        # of the two, not their sum. A failed ASR still lets Whisper finish and cache its chunks for the
+        # retry.
+        request = AsrRequest(audio=normalised, duration=duration, video_id=probe.videoId,
+                             source_sha256=probe.sourceSha256)  # fmt: skip
+        with ThreadPoolExecutor(max_workers=1, thread_name_prefix="asr") as pool:
+            pending = pool.submit(asr_factory().transcribe, request)
+            sync = _CacheSync(ctx, ctx.work_dir / CACHE)
+            if n := sync.restore():
+                print(f"whisper: {n} chunk(s) restored from an earlier attempt", flush=True)
+            whisper = transcribe_words(
+                normalised, pauses, cache_dir=sync.local, model_factory=model_factory, log=sync.push, **ids
+            )
+            _write(out / "whisper.json", whisper)
+            asr: AsrTranscript = pending.result()
         ctx.cost_usd += asr.charged_usd or 0.0
         _write(out / "asr.json", asr)
         how = "reused" if asr.reused else f"paid ${asr.charged_usd or 0:.2f}"
         print(f"asr: {asr.provider}:{asr.provider_id}, {len(asr.words)} words ({how})", flush=True)
-
-        sync = _CacheSync(ctx, ctx.work_dir / CACHE)
-        if n := sync.restore():
-            print(f"whisper: {n} chunk(s) restored from an earlier attempt", flush=True)
-        whisper = transcribe_words(
-            normalised, pauses, cache_dir=sync.local, model_factory=model_factory, log=sync.push, **ids
-        )
-        _write(out / "whisper.json", whisper)
 
         words = align(asr, whisper, pauses, duration=duration)
         _write(out / "words.json", words)

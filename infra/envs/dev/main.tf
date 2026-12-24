@@ -41,6 +41,8 @@ module "jobs" {
   raw_bucket           = module.storage.bucket_names["raw"]
   job_events_topic     = module.core.job_events_topic
   transcribe_secret_id = module.core.secret_ids["transcribe-so-api-key"]
+  # DEV: 2 h. A 17-min recording plus a queued transcription went past 1 h (dev-taurus, Dec 2026).
+  analyze_timeout_s = 7200
 
   depends_on = [module.project_base]
 }

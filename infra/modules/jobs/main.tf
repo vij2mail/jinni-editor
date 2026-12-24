@@ -26,7 +26,7 @@ locals {
       description = "Pauses, transcript, Whisper, alignment, section boundaries"
       cpu         = "4"
       memory      = "8Gi"
-      timeout     = "3600s"
+      timeout     = "${var.analyze_timeout_s}s"
       max_retries = 1
     }
     assets = {
