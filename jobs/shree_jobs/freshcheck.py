@@ -342,6 +342,18 @@ def check(
 
     # 7. virtual cameras and keyword text (the pro block)
     cam = pro.get("camera") or {}
+    if pro and not cam.get("enabled"):
+        zoomed = [s for s in cam.get("shots", []) if max(s.get("zoom_from", 1), s.get("zoom_to", 1)) > 1.0005]
+        checks.append(
+            Check(
+                "virtual cameras",
+                "FAIL" if zoomed else "PASS",
+                "off: original framing, no digital zoom "
+                f"({validation.get('framing', 'no cameras in the plan')})"
+                if not zoomed
+                else f"cameras off but {len(zoomed)} shots still zoom",
+            )
+        )
     if cam.get("enabled"):
         scales = cam.get("scales", {})
         is_1080 = int(effects.get("height", 1080)) <= 1080

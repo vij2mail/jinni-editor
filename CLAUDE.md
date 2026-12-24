@@ -99,8 +99,14 @@ check **`ci-ok`**. Any change under `.github/workflows/` runs every job.
 - **Narration-synchronized B-roll**: never a fixed duration. Start with the phrase, fade out at or before
   the sentence end, return to Shree for the next sentence; skip phrases under ~2 s or with unclear
   boundaries. B-roll: real people aged 20-40, emotion-matched, muted, no watermark.
-- Virtual cameras: eye-anchored crops A 100% / B 110% / C 118% on 1080p (115/125% only for 4K); cuts only
-  inside pauses >= 0.25 s; greeting and card drawing stay wide; a jump cut gets a camera change.
+- Virtual cameras never upscale (owner decision, Dec 2026; `shree_media.render.profile.framing`): a crop needs
+  `source_height / zoom >= delivery_height`. 1080p delivered at 1080p = original framing, no digital zoom or
+  push-ins (jump cuts stay hard cuts in pauses, as in the approved edits). A 4K source delivered at 1080p may
+  use eye-anchored crops 115/125% from its own pixels. Camera cuts only inside pauses >= 0.25 s; greeting and
+  card drawing stay wide.
+- Render profile `HQ_1080` (render-job): colour-exact BT.709/TV-range conversions with accurate rounding at
+  every stage hand-off, 4:4:4 CRF 8 intermediates, one mild sharpen (0.12) on the final framing, final x264
+  slow CRF 16 yuv420p tagged BT.709. `LAPTOP` stays only for the golden regression tests.
 - Keyword text only for months/years actually spoken; never while a card or B-roll is on screen.
 - Final render from the ORIGINAL recording, original resolution; the proxy is only for previews.
 

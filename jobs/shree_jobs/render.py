@@ -4,7 +4,7 @@ One render is three executions of render-job (the orchestrator, or ``dev_run``, 
 
 1. ``stage="shimmer"``, N tasks: the recording is cut into 60 s chunks (``beauty.plan_chunks``);
    task i does chunks i, i+N, i+2N... Shimmer on the reading only (frames outside the beauty ranges
-   are passed through untouched), x264 slow CRF 12, frame count checked per chunk.
+   are passed through untouched), x264 slow, 4:4:4 CRF 8 (``PROFILE``), frame count checked per chunk.
 2. ``stage="pro"``, N tasks (only when the plan has a grade or virtual cameras): every task joins
    all Shimmer chunks (stream copy, exact frame count), measures the grade on the whole reading
    (``pro_pass.prepare``: 20 sampled frames, identical in every task), then runs the pro pass on its
@@ -34,6 +34,7 @@ from shree_contracts import MediaProbe, OutputFile, Phase
 from shree_media.beauty import load_preset
 from shree_media.beauty import runner as beauty
 from shree_media.render import Options, RenderError, beauty_frames, pro_pass, render
+from shree_media.render.profile import HQ_1080
 
 from shree_jobs import library
 from shree_jobs.runtime import JobContext
@@ -41,7 +42,10 @@ from shree_jobs.runtime.storage import download_verified, join
 
 STAGES = ("shimmer", "pro")
 CHUNK_S = beauty.CHUNK_S
-CRF, X264_PRESET = 12, "slow"  # as the laptop's full-quality intermediates
+#: the render profile (shree_media.render.profile): near-lossless 4:4:4 intermediates, colour-exact
+#: conversions, Lanczos camera warp, one mild sharpen on the final framing
+PROFILE = HQ_1080
+CRF, X264_PRESET = PROFILE.intermediate_crf, PROFILE.x264_preset
 _CHUNK = re.compile(r"^(?:beauty|pro)_(\d{4})_(\d{6})_(\d{6})\.mp4$")
 #: tests replace the beauty engine/face tracker (they need OpenCV + MediaPipe)
 FACTORIES: dict[str, Any] = {}
@@ -153,6 +157,7 @@ def shimmer(ctx: JobContext) -> None:
         src=src, work_dir=ctx.out_dir, cfg=cfg, model_path=_face_model(), width=inp.probe.width,
         height=inp.probe.height, fps=inp.fps, total_frames=inp.probe.total_frames,
         only=beauty_frames(inp.plan["beauty"]["ranges"], inp.fps), crf=CRF, x264_preset=X264_PRESET,
+        pix_fmt=PROFILE.intermediate_pix_fmt, exact_color=PROFILE.exact_color,
     )  # fmt: skip
     mine = _mine(inp.chunks, ctx)
     for c in mine:
@@ -167,11 +172,12 @@ def pro(ctx: JobContext) -> None:
         raise RenderJobError("the effects-plan has no grade or virtual cameras: skip the pro stage")
     inter = _join(ctx, _stage_chunks(ctx, "shimmer", inp.chunks), ctx.work_dir / "shimmer.mp4",
                   inp.probe.total_frames)  # fmt: skip
-    pp = pro_pass.prepare(inter, inp.plan)
+    pp = pro_pass.prepare(inter, inp.plan, PROFILE)
     mine = _mine(inp.chunks, ctx)
     for c in mine:
         name = f"pro_{c.index:04d}_{c.frames.start:06d}_{c.frames.end:06d}.mp4"
-        pro_pass.run(inter, ctx.out_dir / name, pp, frames=c.frames, crf=CRF, x264_preset=X264_PRESET)
+        pro_pass.run(inter, ctx.out_dir / name, pp, frames=c.frames, crf=CRF, x264_preset=X264_PRESET,
+                     pix_fmt=PROFILE.intermediate_pix_fmt, exact_color=PROFILE.exact_color)  # fmt: skip
     inter.unlink()
     print(f"pro: task {ctx.task.index}/{ctx.task.count} did chunks {[c.index for c in mine]}; "
           f"grade {pp.grade_info}", flush=True)  # fmt: skip
@@ -189,7 +195,7 @@ def final(ctx: JobContext) -> None:
     src = inp.fetch_original(ctx)
     out = ctx.work_dir / "render" / f"{inp.probe.videoId}_edited.mp4"
     opts = Options(beauty_cfg={}, face_model=Path("unused"), prebuilt_intermediate=inter,
-                   prebuilt_has_pro=inp.has_pro)  # fmt: skip
+                   prebuilt_has_pro=inp.has_pro, exact_color=PROFILE.exact_color)  # fmt: skip
     try:
         report = render(pkg / "effects-plan.json", src, out, asset_root=pkg, opts=opts)
     except RenderError as e:  # the work folder is temporary: put the failed checks in the error (logs)

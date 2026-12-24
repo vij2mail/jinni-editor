@@ -83,11 +83,18 @@ def _start(src: str | Path, frame: int) -> tuple[int, list[str]]:
     return best[0], ["-ss", f"{best[1] - 0.0005:.6f}"]  # accurate seek lands on that keyframe
 
 
-def _frames(src: str | Path, rng: FrameRange, w: int, h: int) -> Iterator[np.ndarray]:
+def _frames(
+    src: str | Path, rng: FrameRange, w: int, h: int, exact_color: bool = False
+) -> Iterator[np.ndarray]:
+    """BGR frames of ``rng``. ``exact_color``: decode with the BT.709 matrix, TV range and accurate
+    rounding (see shree_media.render.profile), not FFmpeg's defaults."""
+    from shree_media.render.profile import DECODE_BGR
+
     first, seek = _start(src, rng.start)
     a, b = rng.start - first, rng.end - 1 - first
+    vf = f"select='between(n\\,{a}\\,{b})'" + (f",{DECODE_BGR}" if exact_color else "")
     cmd = ["ffmpeg", "-v", "error", "-nostdin", *seek, "-i", str(src), "-map", "0:v:0",
-           "-vf", f"select='between(n\\,{a}\\,{b})'", "-fps_mode", "passthrough", "-frames:v", str(len(rng)),
+           "-vf", vf, "-fps_mode", "passthrough", "-frames:v", str(len(rng)),
            "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]  # fmt: skip
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)  # noqa: S603
     assert proc.stdout is not None
@@ -116,12 +123,17 @@ class Job:
     crf: int = 14
     x264_preset: str = "veryfast"
     pix_fmt: str = "yuv420p"  # intermediate chroma: yuv444p keeps full colour resolution between stages
+    exact_color: bool = False  # BT.709 / TV range / accurate rounding on decode and encode (profile.HQ_1080)
 
     @property
     def key(self) -> dict[str, Any]:
         only = None if self.only is None else [[r.start, r.end] for r in self.only]
         key = {"preset": preset_hash(self.cfg), "src": self.src.name, "only": only, "crf": self.crf}
-        return key if self.pix_fmt == "yuv420p" else {**key, "pix_fmt": self.pix_fmt}
+        if self.pix_fmt != "yuv420p":
+            key["pix_fmt"] = self.pix_fmt
+        if self.exact_color:
+            key["exact_color"] = True
+        return key
 
 
 def _sidecar(path: Path) -> Path:
@@ -145,6 +157,8 @@ def run_chunk(
     tracker_factory: Callable[[float, dict[str, Any], Path], Any] | None = None,
 ) -> Path:
     """Process one chunk (idempotent: returns at once if it is already done)."""
+    from shree_media.render.profile import encode_args
+
     out = job.work_dir / chunk.name
     if chunk_done(job, chunk):
         return out
@@ -164,13 +178,14 @@ def run_chunk(
     tmp.unlink(missing_ok=True)
     enc_cmd = ["ffmpeg", "-v", "error", "-nostdin", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24",
                "-s", f"{job.width}x{job.height}", "-r", f"{job.fps}", "-i", "-",
+               *encode_args(job.exact_color),
                "-c:v", "libx264", "-preset", job.x264_preset, "-crf", str(job.crf), "-pix_fmt", job.pix_fmt,
                "-fps_mode", "cfr", str(tmp)]  # fmt: skip
     enc = subprocess.Popen(enc_cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)  # noqa: S603
     assert enc.stdin is not None
     n, misses, t0 = 0, 0, time.time()
     try:
-        for frame in _frames(job.src, chunk.frames, job.width, job.height):
+        for frame in _frames(job.src, chunk.frames, job.width, job.height, job.exact_color):
             idx = chunk.frames.start + n
             if not _inside(idx, job.only):
                 out_frame = frame  # effect-free: untouched

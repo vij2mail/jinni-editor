@@ -26,9 +26,16 @@ def frame_ranges(plan, fps, nframes):
     return fr
 
 
-def build_graph(plan, W, H, fps, D, franges, a_offset, voice_gain_db=None, voice_lat=0, P=str):
+def build_graph(
+    plan, W, H, fps, D, franges, a_offset, voice_gain_db=None, voice_lat=0, P=str, exact_color=False
+):
     """(extra ffmpeg inputs, filter lines). Input 0 = the Shimmer/pro intermediate, input 1 = the ORIGINAL
-    (audio). ``P`` maps a plan file path (assets/...) to a local path."""
+    (audio). ``P`` maps a plan file path (assets/...) to a local path. ``exact_color`` (profile.HQ_1080):
+    RGBA overlays are converted to YUV with the BT.709 matrix and accurate rounding (FFmpeg's automatic
+    conversion would use BT.601), the picture itself is never converted. Off: the laptop graph, unchanged."""
+    from shree_media.render.profile import ENCODE_YUV
+
+    rgba = f"format=rgba,{ENCODE_YUV},format=yuva420p" if exact_color else "format=rgba"
     inputs, fc = [], []
     fc.append(
         f"[0:v]setpts=N/({fps}*TB),format=yuv420p[v0]"
@@ -55,7 +62,7 @@ def build_graph(plan, W, H, fps, D, franges, a_offset, voice_gain_db=None, voice
     for g in plan["graphics"]:
         inputs += ["-c:v", "libvpx-vp9", "-i", P(g["file"])]
         sc = f"scale=iw*{sx}:ih*{sy}," if (W, H) != (1920, 1080) else ""
-        fc.append(f"[{idx}:v]fps={fps},{sc}format=rgba,setpts=PTS-STARTPTS+{g['source_start']}/TB[q{idx}]")
+        fc.append(f"[{idx}:v]fps={fps},{sc}{rgba},setpts=PTS-STARTPTS+{g['source_start']}/TB[q{idx}]")
         ov(f"q{idx}", g["x"], g["y"])
         idx += 1
     pro = plan.get("pro", {})
@@ -67,7 +74,7 @@ def build_graph(plan, W, H, fps, D, franges, a_offset, voice_gain_db=None, voice
         inputs += ["-loop", "1", "-framerate", str(fps), "-t", f"{d:.3f}", "-i", P(k["file"])]
         sc = f"scale=iw*{sx}:ih*{sy}," if (W, H) != (1920, 1080) else ""
         fc.append(
-            f"[{idx}:v]{sc}format=rgba,fade=t=in:st=0:d={an['fade_in_s']}:alpha=1,"
+            f"[{idx}:v]{sc}{rgba},fade=t=in:st=0:d={an['fade_in_s']}:alpha=1,"
             f"fade=t=out:st={d - an['fade_out_s']:.3f}:d={an['fade_out_s']}:alpha=1,setpts=PTS-STARTPTS+{st}/TB[k{idx}]"
         )
         o = f"k{idx}o"
@@ -84,7 +91,7 @@ def build_graph(plan, W, H, fps, D, franges, a_offset, voice_gain_db=None, voice
         inputs += ["-loop", "1", "-framerate", str(fps), "-t", str(D), "-i", P(s["file"])]
         sc = f"scale={W}:{H}," if (W, H) != (1920, 1080) else ""
         en = "+".join(f"between(t,{a},{b})" for a, b in s["ranges"])
-        fc.append(f"[{idx}:v]{sc}format=rgba[s{idx}]")
+        fc.append(f"[{idx}:v]{sc}{rgba}[s{idx}]")
         ov(f"s{idx}", en=en)
         idx += 1
     n = len(franges)

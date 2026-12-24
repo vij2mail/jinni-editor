@@ -27,6 +27,7 @@ import numpy as np
 from shree_media.beauty.runner import _frames
 from shree_media.ffmpeg import FFmpegError
 from shree_media.probe import count_frames, probe
+from shree_media.render.profile import Profile, encode_args
 from shree_media.timebase import FrameRange
 
 
@@ -131,6 +132,7 @@ class ProPass:
     camera_frames: dict[str, int] = field(default_factory=dict)
     interpolation: str = "cubic"  # camera warp: "cubic" (laptop) or "lanczos" (sharper, less blocky)
     sharpen_after_zoom: bool = False  # True: the grade's sharpen runs on the final framing, not before it
+    sharpen_amount: float | None = None  # overrides the plan's grade sharpen amount (profile.HQ_1080: 0.12)
 
     def __post_init__(self) -> None:
         pro = self.plan.get("pro") or {}
@@ -141,9 +143,9 @@ class ProPass:
         sx, sy = self.W / self.plan["width"], self.H / self.plan["height"]
         self.ax, self.ay = ax * sx, ay * sy
         self.sat = self.grd.get("params", {}).get("saturation", 1.0) if self.lut is not None else 1.0
-        self.sharp = (
-            self.grd.get("params", {}).get("sharpen", {}).get("amount", 0) if self.lut is not None else 0
-        )
+        planned = self.grd.get("params", {}).get("sharpen", {}).get("amount", 0)
+        amount = planned if self.sharpen_amount is None or not planned else self.sharpen_amount
+        self.sharp = amount if self.lut is not None else 0
         self.starts = [s["start"] for s in self.shots]
 
     @property
@@ -183,8 +185,9 @@ class ProPass:
         return cv2.addWeighted(f, 1 + self.sharp, bl, -self.sharp, 0)
 
 
-def prepare(src: str | Path, plan: dict[str, Any]) -> ProPass:
-    """Probe the intermediate and measure the grade once on the whole reading."""
+def prepare(src: str | Path, plan: dict[str, Any], profile: Profile | None = None) -> ProPass:
+    """Probe the intermediate and measure the grade once on the whole reading. ``profile``: its camera
+    interpolation and sharpening (None: the laptop's)."""
     info = probe(src)
     W, H, fps = info.width, info.height, float(info.fps)
     grd = (plan.get("pro") or {}).get("grade", {})
@@ -192,7 +195,10 @@ def prepare(src: str | Path, plan: dict[str, Any]) -> ProPass:
     if grd.get("enabled"):
         g0, g1 = grd["range"]
         lut, ginfo = build_luts(grd, measure(src, g0, g1, W, H))
-    return ProPass(plan, W, H, fps, lut, ginfo)
+    if profile is None:
+        return ProPass(plan, W, H, fps, lut, ginfo)
+    return ProPass(plan, W, H, fps, lut, ginfo, interpolation=profile.interpolation,
+                   sharpen_after_zoom=profile.sharpen_after_zoom, sharpen_amount=profile.sharpen_amount)  # fmt: skip
 
 
 def run(
@@ -205,6 +211,7 @@ def run(
     x264_preset: str = "slow",
     pix_fmt: str = "yuv420p",
     frame_offset: int = 0,
+    exact_color: bool = False,
 ) -> dict[str, Any]:
     """Write ``frames`` (default: all) of ``src`` through the pass to ``dst`` (never overwritten)."""
     dst = Path(dst)
@@ -215,14 +222,15 @@ def run(
     tmp = dst.with_name(dst.stem + ".part" + dst.suffix)
     tmp.unlink(missing_ok=True)
     enc_cmd = ["ffmpeg", "-v", "error", "-nostdin", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{pp.W}x{pp.H}",
-               "-r", f"{pp.fps}", "-i", "-", "-c:v", "libx264", "-preset", x264_preset, "-crf", str(crf),
+               "-r", f"{pp.fps}", "-i", "-", *encode_args(exact_color),
+               "-c:v", "libx264", "-preset", x264_preset, "-crf", str(crf),
                "-pix_fmt", pix_fmt, "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
                str(tmp)]  # fmt: skip
     enc = subprocess.Popen(enc_cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)  # noqa: S603
     assert enc.stdin is not None
     n = 0
     try:
-        for f in _frames(src, rng, pp.W, pp.H):
+        for f in _frames(src, rng, pp.W, pp.H, exact_color):
             enc.stdin.write(np.ascontiguousarray(pp.apply(f, frame_offset + rng.start + n)).tobytes())
             n += 1
     finally:
