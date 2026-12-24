@@ -6,12 +6,30 @@ the cap -> create with ``max_charge_usd`` = cap and an ``Idempotency-Key`` -> lo
 -> page ``/words``. A completed earlier job is reused and nothing is charged; one still running
 is waited on.
 
+Rate limits and retries (Dec 2026 incident, dev-virgo-50438455): the account runs ONE transcription at a
+time (free tier ``max_concurrent_jobs = 1``). While another video's job ran, create returned 429 for
+longer than the old ~30 s of retries, and the job's automatic retry then sent the same Idempotency-Key
+with a new ``upload_id`` (a fresh upload), which the API refuses (400). Now:
+
+* 429/5xx/connection errors are retried with ``Retry-After`` (seconds or HTTP date) or exponential
+  backoff with jitter, capped per wait; a create refused for "too many in progress" keeps waiting up
+  to ``RATE_LIMIT_BUDGET_S`` for the other job to finish;
+* the Idempotency-Key is derived from the exact create body (``jinni:<sha>:<hash of body>``): HTTP
+  retries of one request reuse it, a different body (new upload) gets a new key, never a reused one;
+* before creating (and again after an ambiguous failure) jobs tagged with this recording are looked
+  up, so a retry - in the same job or a new attempt - waits on a job already created instead of
+  paying for a second one.
+
 The API key is never read from a file: the job gets it from Secret Manager as the env var
 ``TRANSCRIBE_SO_API_KEY`` (Cloud Run secret reference), and the client takes it as an argument.
 """
 
+import hashlib
+import json
+import random
 import time
 from collections.abc import Callable, Iterator
+from email.utils import parsedate_to_datetime
 from typing import Any
 
 import httpx
@@ -25,7 +43,9 @@ API_KEY_ENV = "TRANSCRIBE_SO_API_KEY"
 SECRET_ID = "transcribe-so-api-key"  # noqa: S105 - the secret's name, not its value
 WAIT_SECONDS = 45
 PAGE = 5000
-MAX_RETRIES = 5
+MAX_RETRIES = 8  # per request, for 5xx and connection errors
+BACKOFF_BASE_S, BACKOFF_CAP_S = 2.0, 60.0
+RATE_LIMIT_BUDGET_S = 45 * 60  # a 429 (another job in progress) is waited out this long in total
 TERMINAL_BAD = {"failed", "cancelled"}
 IN_FLIGHT = {"queued", "pending", "processing"}  # not "quoted": a quote never runs
 
@@ -53,17 +73,55 @@ class TranscribeSo:
         )
         self._deadline_s = deadline_s
         self._sleep = sleep
+        self._clock = time.monotonic
 
     # ------------------------------------------------------------------ http
 
+    @staticmethod
+    def _retry_after(r: httpx.Response) -> float | None:
+        v = r.headers.get("retry-after")
+        if not v:
+            return None
+        try:
+            return max(0.0, float(v))
+        except ValueError:
+            try:
+                return max(0.0, parsedate_to_datetime(v).timestamp() - time.time())
+            except (TypeError, ValueError):
+                return None
+
+    def _backoff(self, attempt: int, r: httpx.Response | None) -> float:
+        hinted = self._retry_after(r) if r is not None else None
+        base = min(BACKOFF_CAP_S, BACKOFF_BASE_S * 2**attempt)
+        wait = hinted if hinted is not None else base * (0.5 + random.random() / 2)  # noqa: S311 - jitter
+        return min(max(wait, 0.0), BACKOFF_CAP_S)
+
     def _call(self, method: str, url: str, **kw: Any) -> dict[str, Any]:
-        for attempt in range(MAX_RETRIES + 1):
-            r = self._http.request(method, url, **kw)
-            if r.status_code == 429 or r.status_code >= 500:
-                if attempt == MAX_RETRIES:
+        """One API request. 5xx and connection errors: up to MAX_RETRIES; 429: until RATE_LIMIT_BUDGET_S
+        of waiting is spent. Each wait honours Retry-After, else exponential backoff with jitter."""
+        attempt, limited_s, r = 0, 0.0, None
+        while True:
+            try:
+                r = self._http.request(method, url, **kw)
+            except httpx.TransportError as e:
+                if attempt >= MAX_RETRIES:
+                    raise AsrError(f"{method} {url}: {type(e).__name__} after {MAX_RETRIES} retries") from e
+                self._sleep(self._backoff(attempt, None))
+                attempt += 1
+                continue
+            if r.status_code == 429:
+                wait = self._backoff(attempt, r)
+                if limited_s + wait > RATE_LIMIT_BUDGET_S:
+                    raise AsrError(f"{method} {url}: rate-limited (429) for {limited_s:.0f} s; giving up")
+                self._sleep(wait)
+                limited_s += wait
+                attempt = min(attempt + 1, 10)
+                continue
+            if r.status_code >= 500:
+                if attempt >= MAX_RETRIES:
                     break
-                wait = float(r.headers.get("retry-after", 2**attempt))
-                self._sleep(min(wait, 60.0))
+                self._sleep(self._backoff(attempt, r))
+                attempt += 1
                 continue
             if r.status_code >= 400:
                 err = (r.json().get("error") or {}) if r.headers.get("content-type", "").startswith(
@@ -73,7 +131,8 @@ class TranscribeSo:
                 )
             body: dict[str, Any] = r.json()
             return body
-        raise AsrError(f"{method} {url}: still failing after {MAX_RETRIES} retries ({r.status_code})")
+        code = r.status_code if r is not None else "no response"
+        raise AsrError(f"{method} {url}: still failing after {MAX_RETRIES} retries ({code})")
 
     # ------------------------------------------------------------------ steps
 
@@ -119,14 +178,24 @@ class TranscribeSo:
             raise AsrError(f"upload PUT failed: {put.status_code}")
         return str(slot["upload_id"])
 
+    @staticmethod
+    def idempotency_key(req: AsrRequest, body: dict[str, Any]) -> str:
+        """Same key for the same create body only: ``jinni:<sha>:<16 hex of the canonical body>``."""
+        digest = hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        return f"{req.client_reference}:{digest[:16]}"
+
     def create(self, req: AsrRequest, upload_id: str) -> str:
-        body = self._call(
-            "POST",
-            "/api/v1/transcriptions",
-            json={**self._source(req, upload_id), "max_charge_usd": req.spend_cap_usd},
-            headers={"Idempotency-Key": req.client_reference},
-        )
-        return str(body["id"])
+        body = {**self._source(req, upload_id), "max_charge_usd": req.spend_cap_usd}
+        try:
+            created = self._call("POST", "/api/v1/transcriptions", json=body,
+                                 headers={"Idempotency-Key": self.idempotency_key(req, body)})  # fmt: skip
+        except AsrError:
+            # ambiguous (e.g. 5xx after the server accepted it): a job tagged with this recording
+            # may exist now - wait on it rather than fail or pay twice
+            if job := self.find_existing([req.client_reference], req.language):
+                return str(job["id"])
+            raise
+        return str(created["id"])
 
     def wait(self, job_id: str) -> dict[str, Any]:
         start = time.monotonic()
@@ -182,8 +251,11 @@ class TranscribeSo:
             price = self.quote(req, upload_id)
             if price > req.spend_cap_usd:
                 raise SpendCapExceededError(price, req.spend_cap_usd)
-            job_id = self.create(req, upload_id)
-            reused, charged = False, price
+            if job := self.find_existing([req.client_reference], req.language):  # created meanwhile
+                job_id = str(job["id"])
+            else:
+                job_id = self.create(req, upload_id)
+                reused, charged = False, price
         self.wait(job_id)
         return AsrTranscript(
             videoId=req.video_id,
