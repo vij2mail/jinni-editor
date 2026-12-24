@@ -25,7 +25,9 @@ def test_labels_are_drawn_without_fonts(tmp_path: Path) -> None:
     assert img[..., 3].max() == 255 and img[..., 3].min() == 0  # opaque text, transparent elsewhere
 
 
-def test_a_failed_side_by_side_is_recorded_not_raised(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_failed_side_by_side_is_recorded_not_raised(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     for n in ("approved", "gcp_production", "hq", "hq_nozoom", "current"):
         (tmp_path / f"{n}.mp4").write_bytes(b"x")
 
