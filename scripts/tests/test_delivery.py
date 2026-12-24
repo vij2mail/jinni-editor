@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """scripts/dev/delivery.py: prepare-raw (Jinni's job) and the laptop QC of a delivered file."""
 
 import importlib.util
@@ -38,7 +39,9 @@ def test_prepare_raw_links_the_recording_and_writes_a_valid_manifest(tmp_path: P
     vid = delivery.prepare_raw(rec, ws)
     q = ws / "Oprations/Queue" / f"{vid}_Taurus.mp4"
     m = Manifest.model_validate_json((ws / "Oprations/Proxies" / vid / "manifest.json").read_text())
-    assert q.read_bytes() == rec.read_bytes() and m.sourceFile == q.name and m.sourceBytes == rec.stat().st_size
+    assert (
+        q.read_bytes() == rec.read_bytes() and m.sourceFile == q.name and m.sourceBytes == rec.stat().st_size
+    )
     assert (m.source.width, m.source.height, m.source.space, m.source.audio) == (192, 108, "bt709", True)
     assert delivery.prepare_raw(rec, ws) == vid  # a re-run finds the same video
     assert rec.exists()
@@ -79,4 +82,6 @@ def test_qc_passes_a_faithful_cut_and_fails_a_tinted_one(tmp_path: Path, monkeyp
     rep = json.loads((tmp_path / f"qc-{VIDEO}-dev-x-01.json").read_text())
     assert {c["name"]: c["status"] for c in rep["checks"]}["frame count = cut"] == "PASS"
     (tmp_path / f"qc-{VIDEO}-dev-x-01.json").unlink()
-    assert delivery.qc(s, VIDEO, "dev-x-01", original, bad) == 1  # the tint shows on the effect-free sections too
+    assert (
+        delivery.qc(s, VIDEO, "dev-x-01", original, bad) == 1
+    )  # the tint shows on the effect-free sections too

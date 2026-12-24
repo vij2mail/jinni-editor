@@ -271,7 +271,9 @@ def qc(storage: Storage, video: str, run: str, original: Path, final: Path, out_
                      "blockiness": round(_block(f) - _block(o), 3)})  # fmt: skip
         cx0, cy0 = max(0, W // 2 - 320), H // 6
         cx1, cy1 = min(W, cx0 + 640), min(H, cy0 + 360)
-        sheet.append(np.hstack([cv2.resize(im[cy0:cy1, cx0:cx1], (640, 360)) for im in (o, f)]).astype(np.uint8))
+        sheet.append(
+            np.hstack([cv2.resize(im[cy0:cy1, cx0:cx1], (640, 360)) for im in (o, f)]).astype(np.uint8)
+        )
     ef = [r for r in rows if r["kind"].startswith("effect-free")]
     rd = [r for r in rows if r["kind"] == "reading"]
     worst_ef = max((max(abs(v) for v in r["bgr_shift"]) for r in ef), default=0.0)
