@@ -335,7 +335,7 @@ def ffmpeg(*a: str) -> None:
 
 
 def samples(r: Run, original: Path, approved: Path, gcp: Path, out: Path, start: float | None,
-            seconds: float, face_model: Path, preset_dir: Path) -> dict[str, Any]:  # fmt: skip
+            seconds: float, face_model: Path, preset_dir: Path, reuse: bool = True) -> dict[str, Any]:  # fmt: skip
     import time
 
     from shree_media.beauty import load_preset
@@ -356,6 +356,11 @@ def samples(r: Run, original: Path, approved: Path, gcp: Path, out: Path, start:
         vt = time.time()
         d = out / name
         d.mkdir(parents=True, exist_ok=True)
+        final = out / f"{name}.mp4"
+        if reuse and final.exists() and final.stat().st_size > 0:
+            results["variants"][name] = {**v, "reused": True, "bytes": final.stat().st_size}
+            print(f"  {name}: reused {final.name}", flush=True)
+            continue
         key = (v["pix_fmt"], v["crf"])
         if key not in shimmer_done:
             job = Job(src=original, work_dir=d, cfg=cfg, model_path=face_model, width=W, height=H, fps=fps,
@@ -382,7 +387,6 @@ def samples(r: Run, original: Path, approved: Path, gcp: Path, out: Path, start:
         pro_pass.run(
             shim, pro_out, pp, crf=v["crf"], x264_preset="slow", pix_fmt=v["pix_fmt"], frame_offset=n0
         )
-        final = out / f"{name}.mp4"
         ffmpeg("-i", str(pro_out), "-vf", "format=yuv420p", *FINAL_ENC, "-r", str(fps), "-an", str(final))
         results["variants"][name] = {
             **v,
@@ -393,31 +397,71 @@ def samples(r: Run, original: Path, approved: Path, gcp: Path, out: Path, start:
     # the same window from the real renders, frame-exact, near-lossless for viewing
     for name, src, keeps in (("gcp_production", gcp, r.keeps), ("approved", approved, r.approved_keeps),
                              ("original", original, None)):  # fmt: skip
+        if reuse and (out / f"{name}.mp4").exists() and (out / f"{name}.mp4").stat().st_size > 0:
+            print(f"  {name}: reused {name}.mp4", flush=True)
+            continue
         m0 = n0 if keeps is None else edited_index(keeps, n0, fps)
         assert m0 is not None
         # accurate input seek to half a frame before m0: the first decoded frame is exactly m0 (CFR)
         ffmpeg("-ss", f"{(m0 - 0.5) / fps:.6f}", "-i", str(src), "-frames:v", str(n1 - n0), "-c:v", "libx264",
                "-preset", "slow", "-crf", "8", "-pix_fmt", "yuv420p", "-an", str(out / f"{name}.mp4"))  # fmt: skip
-    side_by_side(r, out, n0)
+    (out / "report.json").write_text(
+        json.dumps(results, indent=2), encoding="utf-8"
+    )  # saved before comparisons
+    results.update(compare(r, out, n0))
     return results
 
 
-def side_by_side(r: Run, out: Path, n0: int) -> None:
-    """Face-centred 960x1080 halves at 100%, labelled; plus stills of every variant at 3 moments."""
+PAIRS = [("approved", "gcp_production"), ("approved", "hq"), ("gcp_production", "hq"), ("hq", "hq_nozoom"),
+         ("current", "gcp_production")]  # fmt: skip
+
+
+def label_png(path: Path, left: str, right: str, width: int = 1920, height: int = 72) -> Path:
+    """The two labels as a transparent PNG drawn with OpenCV's built-in font: no fontconfig, no font files
+    (FFmpeg's drawtext needs fontconfig, which a Windows FFmpeg build often can't load)."""
+    import cv2
+
+    img = np.zeros((height, width, 4), np.uint8)
+    for x, text in ((0, left), (width // 2, right)):
+        (tw, _), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, 1.1, 2)
+        img[8 : height - 8, x + 12 : x + 36 + tw] = (0, 0, 0, 160)
+        cv2.putText(img, text, (x + 24, height - 24), cv2.FONT_HERSHEY_SIMPLEX, 1.1, (255, 255, 255, 255), 2,
+                    cv2.LINE_AA)  # fmt: skip
+    cv2.imwrite(str(path), img)
+    return path
+
+
+def compare(r: Run, out: Path, n0: int) -> dict[str, Any]:
+    """Stills + detail metrics (always), then the optional side-by-side videos. A failed side-by-side is
+    recorded in the report; it never stops the analysis."""
+    result: dict[str, Any] = {"stills": stills(r, out, n0), "side_by_side": {}}
+    anchor = (r.effects.get("pro") or {}).get("camera", {}).get("anchor", {})
+    x0 = int(min(max(0, float(anchor.get("x", r.W / 2)) - 480), r.W - 960))
+    for a, b in PAIRS:
+        name = f"side_by_side_{a}_vs_{b}.mp4"
+        try:
+            if not ((out / f"{a}.mp4").exists() and (out / f"{b}.mp4").exists()):
+                raise FileNotFoundError(f"{a}.mp4 or {b}.mp4 missing")
+            lbl = label_png(out / f"label_{a}_vs_{b}.png", a, b)
+            ffmpeg("-i", str(out / f"{a}.mp4"), "-i", str(out / f"{b}.mp4"), "-i", str(lbl), "-filter_complex",
+                   f"[0:v]crop=960:1080:{x0}:0[l];[1:v]crop=960:1080:{x0}:0[r];[l][r]hstack[s];[s][2:v]overlay=0:0",
+                   "-c:v", "libx264", "-preset", "slow", "-crf", "10", "-pix_fmt", "yuv420p", "-an",
+                   str(out / name))  # fmt: skip
+            result["side_by_side"][name] = "ok"
+        except (subprocess.CalledProcessError, OSError) as e:
+            result["side_by_side"][name] = f"skipped: {e}"
+            print(f"  {name}: skipped ({e})", flush=True)
+    return result
+
+
+def stills(r: Run, out: Path, n0: int) -> list[dict[str, Any]]:
+    """Stills of every variant at the middle of each camera shot in the window, with detail kept per region."""
     import cv2
 
     anchor = (r.effects.get("pro") or {}).get("camera", {}).get("anchor", {})
     x0 = int(min(max(0, float(anchor.get("x", r.W / 2)) - 480), r.W - 960))
-    pairs = [("approved", "gcp_production"), ("approved", "hq"), ("gcp_production", "hq"), ("hq", "hq_nozoom"),
-             ("current", "gcp_production")]  # fmt: skip
-    for a, b in pairs:
-        label = (f"drawtext=text='{a}':x=20:y=20:fontsize=36:fontcolor=white:box=1:boxcolor=black@0.6,"
-                 f"drawtext=text='{b}':x=980:y=20:fontsize=36:fontcolor=white:box=1:boxcolor=black@0.6")  # fmt: skip
-        ffmpeg("-i", str(out / f"{a}.mp4"), "-i", str(out / f"{b}.mp4"), "-filter_complex",
-               f"[0:v]crop=960:1080:{x0}:0[l];[1:v]crop=960:1080:{x0}:0[r];[l][r]hstack,{label}",
-               "-c:v", "libx264", "-preset", "slow", "-crf", "10", "-pix_fmt", "yuv420p", "-an",
-               str(out / f"side_by_side_{a}_vs_{b}.mp4"))  # fmt: skip
-    names = ["original", "approved", "gcp_production", "current", "hq", "hq_nozoom"]
+    names = [n for n in ("original", "approved", "gcp_production", "current", "hq", "hq_nozoom")
+             if (out / f"{n}.mp4").exists()]  # fmt: skip
     ax, ay = float(anchor.get("x", r.W / 2)), float(anchor.get("y", r.H / 3))
     boxes = regions(r.effects, r.W, r.H)
     metrics: list[dict[str, Any]] = []
@@ -446,30 +490,58 @@ def side_by_side(r: Run, out: Path, n0: int) -> None:
     (out / "stills_detail.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
     for m in metrics:
         print(f"still {m['still']} (zoom {m['zoom']}):", json.dumps(m["regions"]), flush=True)
+    return metrics
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", choices=["stages", "samples"])
+    ap.add_argument(
+        "command",
+        choices=["stages", "samples", "compare"],
+        help="compare: stills, metrics and side-by-sides from existing samples (renders nothing)",
+    )
     ap.add_argument("video")
     ap.add_argument("run")
-    ap.add_argument("--original", type=Path, required=True)
-    ap.add_argument("--approved", type=Path, required=True)
-    ap.add_argument("--gcp", type=Path, required=True)
+    ap.add_argument("--original", type=Path)
+    ap.add_argument("--approved", type=Path)
+    ap.add_argument("--gcp", type=Path)
+    ap.add_argument("--fresh", action="store_true", help="samples: render again even if a sample exists")
     ap.add_argument("--start", type=float, help="samples: window start (source seconds)")
     ap.add_argument("--seconds", type=float, default=30.0)
     ap.add_argument("--face-model", type=Path)
     ap.add_argument("--presets", type=Path)
     a = ap.parse_args(argv)
-    out = Path(f"quality-{a.video}-{a.run}") / a.command
+    if a.command != "compare" and not (a.original and a.approved and a.gcp):
+        raise SystemExit(f"{a.command} needs --original, --approved and --gcp")
+    out = Path(f"quality-{a.video}-{a.run}") / ("samples" if a.command == "compare" else a.command)
     out.mkdir(parents=True, exist_ok=True)
     r = Run(GcsStorage(), a.video, a.run, Path(f"quality-{a.video}-{a.run}") / "cache")
     if a.command == "stages":
         report = stages(r, a.original, a.approved, a.gcp, out)
+    elif a.command == "compare":
+        saved = out / "report.json"
+        report = json.loads(saved.read_text(encoding="utf-8")) if saved.exists() else {}
+        # the window samples used: its saved report, --start, or the same deterministic pick
+        t0 = a.start if a.start is not None else None
+        n0 = round(t0 * r.fps) if t0 is not None else (report.get("frames") or [None])[0]
+        if n0 is None:
+            n0 = round(pick_window(r, a.seconds) * r.fps)
+        report.update(compare(r, out, n0))
     else:
         if not (a.face_model and a.presets):
             raise SystemExit("samples needs --face-model and --presets")
-        report = samples(r, a.original, a.approved, a.gcp, out, a.start, a.seconds, a.face_model, a.presets)
+        report = samples(
+            r,
+            a.original,
+            a.approved,
+            a.gcp,
+            out,
+            a.start,
+            a.seconds,
+            a.face_model,
+            a.presets,
+            reuse=not a.fresh,
+        )
     (out / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(f"wrote {out.resolve()}")
     return 0

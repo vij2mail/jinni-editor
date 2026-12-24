@@ -1,9 +1,11 @@
 @echo off
 rem DEV render-quality investigation on the laptop (no cloud jobs). Writes quality-<video>-<run>\ here.
 rem   scripts\dev\quality.cmd stages  fd8bc9bdad744be4b90b29f5220e784a dev-gemini-01
-rem   scripts\dev\quality.cmd samples fd8bc9bdad744be4b90b29f5220e784a dev-gemini-01 [--start SECONDS]
+rem   scripts\dev\quality.cmd samples fd8bc9bdad744be4b90b29f5220e784a dev-gemini-01 [--start SECONDS] [--fresh]
+rem   scripts\dev\quality.cmd compare fd8bc9bdad744be4b90b29f5220e784a dev-gemini-01   (existing samples only)
+rem samples reuses every sample video that already exists; --fresh renders them again.
 setlocal
-if "%~3"=="" (echo usage: %~nx0 stages^|samples VIDEO RUN [--start S] & exit /b 2)
+if "%~3"=="" (echo usage: %~nx0 stages^|samples^|compare VIDEO RUN [--start S] & exit /b 2)
 set "WS=C:\SRC\SEEMA VIJAY\claude_Edited_videos\Workshop"
 set "OPS=%WS%\Oprations"
 set "ORIGINAL="
