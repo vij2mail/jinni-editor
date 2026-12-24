@@ -219,6 +219,28 @@ def qc(storage: Storage, video: str, run: str, original: Path, final: Path, out_
     checks.append(
         Check("frame count = cut", "PASS" if abs(nb - kept) <= 1 else "FAIL", f"{nb} frames, cut {kept}")
     )
+    # silence removal off: the delivered timeline is the original's minus confirmed retakes only
+    validation = (
+        json.loads(storage.read_bytes(files["validation.json"])) if "validation.json" in files else {}
+    )
+    from dev_run import job_args
+
+    has_dec = storage.stat(manifest_uri(job_args(JobName.ASSETS, video, run), 0, Phase.DECISIONS)) is not None
+    dec_files = _outputs(storage, video, run, Phase.DECISIONS) if has_dec else {}
+    retakes = []
+    if dec_files:
+        d = json.loads(storage.read_bytes(next(iter(dec_files.values()))))
+        retakes = [(r["start"], r["end"]) for r in d.get("retakes", [])]
+    src_frames = round(float(eff["timeline"]["source_duration"]) * fps)
+    expected = src_frames - sum(round(b * fps) - round(a * fps) for a, b in retakes)
+    if validation.get("silence_removal") == "off":
+        ok = abs(nb - expected) <= 1 + len(retakes)
+        checks.append(Check("only confirmed retakes removed", "PASS" if ok else "FAIL",
+                            f"{nb} frames; original {src_frames} minus {len(retakes)} retake(s) = {expected}"))  # fmt: skip
+    else:
+        checks.append(Check("only confirmed retakes removed", "WARN" if validation else "PASS",
+                            f"silence removal {validation.get('silence_removal', 'not recorded')}: "
+                            f"{(src_frames - nb) / fps:.1f} s removed"))  # fmt: skip
     cam = (eff.get("pro") or {}).get("camera") or {}
     zoomed = [
         s for s in cam.get("shots", []) if cam.get("enabled") and max(s["zoom_from"], s["zoom_to"]) > 1.0005

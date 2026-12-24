@@ -17,6 +17,7 @@ The job fails rather than ship a package with a missing or wrong-length file.
 from __future__ import annotations
 
 import json
+import os
 from datetime import UTC, datetime
 from fractions import Fraction
 from pathlib import Path
@@ -52,6 +53,14 @@ BEAUTY_PRESET = "Shimmer"
 
 class AssetsError(RuntimeError):
     pass
+
+
+SILENCE_REMOVAL_ENV = "SHREE_SILENCE_REMOVAL"
+
+
+def silence_removal() -> bool:
+    """Automatic silence/pause removal: off unless the job's env says ``on`` (see work())."""
+    return os.environ.get(SILENCE_REMOVAL_ENV, "off").strip().lower() in ("on", "1", "true", "yes")
 
 
 def _pro_preset() -> dict[str, Any]:
@@ -133,8 +142,15 @@ def work(ctx: JobContext) -> None:
 
     plain = ctx.fetch(intake["audio_plain.wav"])
     duration = probe.total_frames * probe.fps_den / probe.fps_num
-    trim_pauses = detect_pauses(plain, noise_db=cut.TRIM_NOISE_DB, min_duration=cut.TRIM_MIN_PAUSE_S,
-                                duration=duration)  # fmt: skip
+    # Silence/pause removal is OFF by default (owner decision, Dec 2026): a silent stretch is often her
+    # shuffling, arranging, selecting or showing cards, which the audience must see. Only confirmed
+    # retakes are cut. SHREE_SILENCE_REMOVAL=on (job env) brings back the laptop's pause trim.
+    trim_pauses = (
+        detect_pauses(plain, noise_db=cut.TRIM_NOISE_DB, min_duration=cut.TRIM_MIN_PAUSE_S, duration=duration)
+        if silence_removal()
+        else []
+    )
+    print(f"silence removal: {'on' if trim_pauses or silence_removal() else 'off'}", flush=True)
     x16, _ = load_wav(ctx.fetch(intake["audio_normalised.wav"]))
 
     lib = library.prefix()
@@ -192,6 +208,7 @@ def work(ctx: JobContext) -> None:
 
     report = validate(edit, out, probe.fps, frames)
     report["framing"] = framing_note
+    report["silence_removal"] = "on" if silence_removal() else "off"
     (out / "plan.json").write_text(edit.plan.model_dump_json(indent=2), encoding="utf-8")
     (out / "effects-plan.json").write_text(
         edit.effects.model_dump_json(indent=2, exclude_none=True), encoding="utf-8"

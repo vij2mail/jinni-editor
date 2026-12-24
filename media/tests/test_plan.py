@@ -147,6 +147,20 @@ def test_broll_under_two_seconds_is_skipped() -> None:
     assert placed == [] and "only 1.50 s" in skipped[0]
 
 
+def test_broll_never_covers_card_handling() -> None:
+    keeps = [(0.0, 100.0)]
+    d = BrollDecision(
+        phrase_start=10.0, sentence_end=14.0, emotion="Love", moment="m", clip="c", clip_duration=9.0
+    )
+    breaks = [(14.0, 14.5)]
+    placed, skipped = place.place_broll(
+        [d], breaks, [], keeps, FPS, file_of=lambda n, d: "x", avoid=[(12.0, 20.0)]
+    )
+    assert placed == [] and "card drawing/handling" in skipped[0]
+    placed, _ = place.place_broll([d], breaks, [], keeps, FPS, file_of=lambda n, d: "x", avoid=[(14.5, 20.0)])
+    assert len(placed) == 1
+
+
 # ---------- graphics ----------
 
 

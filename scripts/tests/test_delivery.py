@@ -47,7 +47,7 @@ def test_prepare_raw_links_the_recording_and_writes_a_valid_manifest(tmp_path: P
     assert rec.exists()
 
 
-def _package(tmp_path: Path, keeps: list[tuple[float, float]]) -> LocalStorage:
+def _package(tmp_path: Path, keeps: list[tuple[float, float]], extra: dict | None = None) -> LocalStorage:
     s = LocalStorage(tmp_path / "gcs")
     args = dev_run.job_args(JobName.ASSETS, VIDEO, "dev-x-01")
     eff = {
@@ -56,15 +56,23 @@ def _package(tmp_path: Path, keeps: list[tuple[float, float]]) -> LocalStorage:
                                   {"start": 3.5, "end": 4.0, "label": "THANK YOU end card"}],
         "beauty": {"ranges": [[0.5, 3.4667]]}, "broll": [], "graphics": [],
         "pro": {"camera": {"enabled": False, "shots": []}},
+        "timeline": {"source_duration": 4.0},
     }  # fmt: skip
     plan = {"keepRanges": [{"start": a, "end": b} for a, b in keeps]}
     outs = []
-    for name, obj in (("effects-plan.json", eff), ("plan.json", plan)):
+    for name, obj in (("effects-plan.json", eff), ("plan.json", plan), *(extra or {}).get("assets", [])):
         info = s.write_bytes(f"{args.work_prefix}/5-assets/attempt-1.0/{name}", json.dumps(obj).encode())
         outs.append({"uri": info.uri, "sha256": info.sha256, "bytes": info.bytes})
     m = PhaseManifest(video_id=VIDEO, run_id="dev-x-01", phase=Phase.ASSETS, job=JobName.ASSETS, attempt="1.0",
                       outputs=outs, seconds=60, finished_at="2026-12-24T00:00:00Z")  # fmt: skip
     s.write_bytes(manifest_uri(args, 0, Phase.ASSETS), m.model_dump_json().encode())
+    if extra and "retakes" in extra:
+        info = s.write_bytes(f"{args.work_prefix}/4-decisions/attempt-manual/decisions.json",
+                             json.dumps({"retakes": extra["retakes"]}).encode())  # fmt: skip
+        d = PhaseManifest(video_id=VIDEO, run_id="dev-x-01", phase=Phase.DECISIONS, job=JobName.ASSETS,
+                          attempt="manual", seconds=0, finished_at="2026-12-24T00:00:00Z",
+                          outputs=[{"uri": info.uri, "sha256": info.sha256, "bytes": info.bytes}])  # fmt: skip
+        s.write_bytes(manifest_uri(args, 0, Phase.DECISIONS), d.model_dump_json().encode())
     return s
 
 
@@ -85,3 +93,20 @@ def test_qc_passes_a_faithful_cut_and_fails_a_tinted_one(tmp_path: Path, monkeyp
     assert (
         delivery.qc(s, VIDEO, "dev-x-01", original, bad) == 1
     )  # the tint shows on the effect-free sections too
+
+
+def test_qc_with_silence_removal_off_allows_only_retake_cuts(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    original = _clip(tmp_path / "orig.mp4")
+    good = tmp_path / "good.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(original), "-vf",
+                    "select='between(t,0,0.999)+between(t,2,4)',setpts=N/(30*TB)", "-an", "-c:v", "libx264",
+                    "-crf", "4", "-pix_fmt", "yuv420p", *BT709_TAGS, str(good)], check=True)  # fmt: skip
+    off = {"assets": [("validation.json", {"silence_removal": "off"})]}
+    s = _package(tmp_path / "a", [(0.0, 1.0), (2.0, 4.0)], {**off, "retakes": [{"start": 1.0, "end": 2.0}]})
+    assert delivery.qc(s, VIDEO, "dev-x-01", original, good) == 0  # the 1 s cut is a confirmed retake
+    rep = json.loads((tmp_path / f"qc-{VIDEO}-dev-x-01.json").read_text())
+    assert {c["name"]: c["status"] for c in rep["checks"]}["only confirmed retakes removed"] == "PASS"
+    (tmp_path / f"qc-{VIDEO}-dev-x-01.json").unlink()
+    s2 = _package(tmp_path / "b", [(0.0, 1.0), (2.0, 4.0)], off)  # the same cut, but no retake decided
+    assert delivery.qc(s2, VIDEO, "dev-x-01", original, good) == 1

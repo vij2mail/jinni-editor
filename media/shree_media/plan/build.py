@@ -88,7 +88,13 @@ def build(
 
     breaks = [(a, b) for a, b in inp.pauses if b - a >= SENTENCE_PAUSE_S]
     broll, skipped = place.place_broll(
-        dec.broll, breaks, inp.words.words, keeps, fps, file_of=lambda n, d: f"assets/broll_{n:02d}.mp4"
+        dec.broll,
+        breaks,
+        inp.words.words,
+        keeps,
+        fps,
+        file_of=lambda n, d: f"assets/broll_{n:02d}.mp4",
+        avoid=[(c.start, c.end) for c in dec.card_drawing],
     )
     graphics = place.place_cards(dec.cards, keeps, fps, inp.asset_prefix, card_size)
     if dec.sign_panel:

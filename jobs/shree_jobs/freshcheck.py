@@ -128,6 +128,36 @@ def check(
             or f"opening, end card and {len(drawing)} card-drawing spans (natural pauses kept)",
         )
     )
+    # silence removal off (default): the timeline is the original's except confirmed retakes
+    removed: list[Span] = []
+    t = 0.0
+    for a, b2 in keeps:
+        if a - t > FRAME / 2:
+            removed.append((t, a))
+        t = b2
+    if duration - t > FRAME / 2:
+        removed.append((t, duration))
+    retakes = [(r.start, r.end) for r in decisions.retakes]
+    policy = validation.get("silence_removal")
+    gone = sum(b2 - a for a, b2 in removed)
+    if policy == "off":
+        tol = FRAME + EPS
+        extra = [f"{a:.2f}-{b2:.2f}" for a, b2 in removed
+                 if not any(r0 - tol <= a and b2 <= r1 + tol for r0, r1 in retakes)]  # fmt: skip
+        checks.append(
+            Check(
+                "only confirmed retakes removed",
+                "FAIL" if extra else "PASS",
+                f"cut outside a retake: {_fmt(extra)}"
+                if extra
+                else f"silence removal off; {len(removed)} cut(s), {gone:.2f} s, all confirmed retakes",
+            )
+        )
+    else:
+        checks.append(
+            Check("only confirmed retakes removed", "PASS",
+                  f"silence removal {policy or 'not recorded'}: {gone:.1f} s removed, {len(removed)} cut(s)")
+        )  # fmt: skip
     kept_retakes = [f"{r.start}-{r.end}" for r in decisions.retakes
                     if any(_overlap(r.start + FRAME, r.end - FRAME, a, b) for a, b in keeps)]  # fmt: skip
     checks.append(
@@ -220,6 +250,15 @@ def check(
             "FAIL" if problems else "PASS",
             _fmt(problems)
             or f"{len(broll)} clips start with their phrase and fade out by their sentence end, muted",
+        )
+    )
+    covering = [f"{c['file']} over card handling {a}-{e}" for c in broll for a, e in drawing
+                if _overlap(c["source_start"], c["source_end"], a, e)]  # fmt: skip
+    checks.append(
+        Check(
+            "B-roll never covers card drawing/handling",
+            "FAIL" if covering else "PASS",
+            _fmt(covering) or f"{len(drawing)} card spans (selection, reveal, display) always show her",
         )
     )
     skipped = validation.get("skipped_broll", [])
