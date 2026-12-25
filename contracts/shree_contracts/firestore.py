@@ -81,3 +81,27 @@ class OrchestrationDoc(BaseModel):
     detail: str | None = None
     cost_usd: float = Field(default=0, ge=0)
     updated_at: datetime
+
+
+class UploadState(StrEnum):
+    ACCEPTED = "accepted"  # verified; its run was started
+    DUPLICATE = "duplicate"  # the same file (SHA-256) was already accepted under another video id
+    REJECTED = "rejected"  # size or SHA-256 does not match the manifest, or the manifest is invalid
+    CONFLICT = "conflict"  # the video id already belongs to a different file
+
+
+class UploadDoc(BaseModel):
+    """``uploads/{source_sha256}`` for accepted files (create-only, so one file starts one run), and
+    ``upload_events/{video_id}-{manifest generation}`` for every manifest intake-api handled."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    video_id: VideoId
+    source_uri: str
+    source_sha256: Sha256
+    source_bytes: int = Field(gt=0)
+    manifest_generation: str
+    state: UploadState
+    run_id: str | None = None
+    detail: str | None = None
+    at: datetime

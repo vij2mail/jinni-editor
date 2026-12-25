@@ -76,3 +76,17 @@ module "orchestration" {
 
   depends_on = [module.project_base]
 }
+
+# Ingestion (M4-01), DEV only: intake-api verifies an upload and starts exactly one cloud run.
+module "ingest" {
+  source                 = "../../modules/ingest"
+  project_id             = var.project_id
+  region                 = var.region
+  intake_service_account = module.core.service_account_emails["intake-api"]
+  intake_image           = var.intake_image
+  raw_bucket             = module.storage.bucket_names["raw"]
+  callback_service       = "callback-api"
+  callback_url           = module.orchestration.callback_url
+
+  depends_on = [module.project_base, module.orchestration]
+}

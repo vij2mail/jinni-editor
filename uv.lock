@@ -1380,11 +1380,21 @@ name = "intake-api"
 version = "0.1.0"
 source = { editable = "services/intake_api" }
 dependencies = [
+    { name = "fastapi" },
+    { name = "requests" },
     { name = "shree-contracts" },
+    { name = "shree-orchestrator" },
+    { name = "uvicorn" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "shree-contracts", editable = "contracts" }]
+requires-dist = [
+    { name = "fastapi", specifier = ">=0.115" },
+    { name = "requests", specifier = ">=2.32" },
+    { name = "shree-contracts", editable = "contracts" },
+    { name = "shree-orchestrator", editable = "orchestrator" },
+    { name = "uvicorn", specifier = ">=0.30" },
+]
 
 [[package]]
 name = "jinni-editor"

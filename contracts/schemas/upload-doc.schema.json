@@ -1,0 +1,84 @@
+{
+  "$defs": {
+    "UploadState": {
+      "enum": [
+        "accepted",
+        "duplicate",
+        "rejected",
+        "conflict"
+      ],
+      "title": "UploadState",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "``uploads/{source_sha256}`` for accepted files (create-only, so one file starts one run), and\n``upload_events/{video_id}-{manifest generation}`` for every manifest intake-api handled.",
+  "properties": {
+    "at": {
+      "format": "date-time",
+      "title": "At",
+      "type": "string"
+    },
+    "detail": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Detail"
+    },
+    "manifest_generation": {
+      "title": "Manifest Generation",
+      "type": "string"
+    },
+    "run_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Run Id"
+    },
+    "source_bytes": {
+      "exclusiveMinimum": 0,
+      "title": "Source Bytes",
+      "type": "integer"
+    },
+    "source_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Source Sha256",
+      "type": "string"
+    },
+    "source_uri": {
+      "title": "Source Uri",
+      "type": "string"
+    },
+    "state": {
+      "$ref": "#/$defs/UploadState"
+    },
+    "video_id": {
+      "pattern": "^[0-9a-f]{32}$",
+      "title": "Video Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "video_id",
+    "source_uri",
+    "source_sha256",
+    "source_bytes",
+    "manifest_generation",
+    "state",
+    "at"
+  ],
+  "title": "UploadDoc",
+  "type": "object"
+}
