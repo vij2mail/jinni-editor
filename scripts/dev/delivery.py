@@ -26,11 +26,10 @@ from shree_contracts import JobName, Manifest, Phase, PhaseManifest
 from shree_contracts.manifest import StreamInfo
 from shree_jobs.runtime.runner import manifest_uri
 from shree_jobs.runtime.storage import Storage, sha256_file
+from shree_orchestrator.cost import manifest_cost
 
 OPS = "Oprations"
 #: Cloud Run jobs (infra/modules/jobs): vCPU, GiB; list prices us-central1, instance billing
-JOB_RESOURCES = {"intake": (4, 8), "analyze": (4, 8), "assets": (2, 4), "render": (8, 16), "qc": (2, 4)}
-VCPU_S, GIB_S = 0.000018, 0.000002
 
 
 # ---------------------------------------------------------------- prepare-raw
@@ -143,8 +142,7 @@ def report(storage: Storage, video: str, run: str) -> dict[str, Any]:
 
     a = job_args(JobName.ASSETS, video, run)
     rows: list[dict[str, Any]] = []
-    jobs = {Phase.INTAKE: "intake", Phase.ANALYSIS: "analyze", Phase.ASSETS: "assets", Phase.RENDER: "render"}
-    for phase, job in jobs.items():
+    for phase in (Phase.INTAKE, Phase.ANALYSIS, Phase.ASSETS, Phase.RENDER):
         uris = []
         if phase is Phase.RENDER:
             for stage in ("shimmer", "pro"):
@@ -154,12 +152,9 @@ def report(storage: Storage, video: str, run: str) -> dict[str, Any]:
         for stage, uri in uris:
             if storage.stat(uri) is None:
                 continue
-            m = PhaseManifest.model_validate_json(storage.read_bytes(uri))
-            forked = str(m.attempt).startswith("fork:")
-            cpu, gib = JOB_RESOURCES[job]
-            compute = 0.0 if forked else m.seconds * (cpu * VCPU_S + gib * GIB_S)
-            rows.append({"phase": phase.value + (f"/{stage}" if stage else ""), "seconds": 0 if forked else m.seconds,
-                         "compute_usd": round(compute, 3), "api_usd": round(m.cost_usd, 3), "reused": forked})  # fmt: skip
+            c = manifest_cost(PhaseManifest.model_validate_json(storage.read_bytes(uri)))
+            rows.append({"phase": phase.value + (f"/{stage}" if stage else ""), "seconds": c.seconds,
+                         "compute_usd": round(c.compute_usd, 3), "api_usd": round(c.api_usd, 3), "reused": c.reused})  # fmt: skip
     total = {
         "seconds": sum(r["seconds"] for r in rows),
         "usd": round(sum(r["compute_usd"] + r["api_usd"] for r in rows), 2),

@@ -180,3 +180,23 @@ def test_execution_state_and_mirror_docs() -> None:
     assert not doc_for(V, RUN, Advance(Outcome.WAITING, "preflight")).active
     assert not doc_for(V, RUN, Advance(Outcome.FAILED, "assets")).active
     assert doc_for(V, RUN, Advance(Outcome.RUNNING, "render:shimmer", 1, "e")).active
+
+
+def test_events_of_runs_not_handed_to_the_cloud_are_left_alone(tmp_path: Path) -> None:
+    wf, jobs = cloud_flow(tmp_path)
+    mirror = MemoryMirror()
+    host = Host(wf, mirror, MemoryLedger())
+    # a laptop run (orchestrate.py) mirrors its state, but was never handed to the cloud flow
+    mirror.put(doc_for(V, RUN, Advance(Outcome.WAITING, "decisions")))
+
+    async def scenario() -> None:
+        handled = await host.on_event("l-1", event(JobName.INTAKE, Phase.INTAKE))
+        assert handled.status == "ignored" and "not handed" in handled.detail
+        assert await host.sweep() == {}
+        assert not jobs.calls
+        await host.start(V, RUN)  # cloud-start
+        assert len(jobs.calls) == 1
+        mirror.put(doc_for(V, RUN, Advance(Outcome.RUNNING, "intake", 1, "e")))  # a later laptop mirror write
+        assert mirror.is_cloud(RUN)
+
+    asyncio.run(scenario())
