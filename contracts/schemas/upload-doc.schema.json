@@ -52,6 +52,19 @@
       "title": "Source Bytes",
       "type": "integer"
     },
+    "source_generation": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "the original's object generation when it was accepted (same object = same generation)",
+      "title": "Source Generation"
+    },
     "source_sha256": {
       "pattern": "^[0-9a-f]{64}$",
       "title": "Source Sha256",

@@ -22,10 +22,26 @@ STREAM = {"duration": 900.0, "width": 1920, "height": 1080, "audio": True, "vide
           "transfer": "bt709", "primaries": "bt709", "space": "bt709", "range": "tv", "pixelFormat": "yuv420p"}  # fmt: skip
 
 
+class GenStore(LocalStorage):
+    """LocalStorage + the object generation Cloud Storage reports (changes whenever an object is rewritten)."""
+
+    def stat(self, uri: str) -> Any:
+        from types import SimpleNamespace
+
+        info = super().stat(uri)
+        return (
+            None
+            if info is None
+            else SimpleNamespace(
+                uri=info.uri, bytes=info.bytes, generation=str(self.path(uri).stat().st_mtime_ns)
+            )
+        )
+
+
 class World:
     def __init__(self, tmp: Path) -> None:
         self.root = tmp
-        self.store = LocalStorage(tmp)
+        self.store = GenStore(tmp)
         self.db = Client()
         self.started: list[tuple[str, str]] = []
         self.hashed: list[str] = []
@@ -105,7 +121,7 @@ def test_a_different_file_under_a_known_video_id_is_refused(tmp_path: Path) -> N
     (tmp_path / RAW / V1 / "manifest.json").chmod(0o644)
     (tmp_path / RAW / V1 / "manifest.json").write_text(json.dumps(m))
     r = w.intake.handle(RAW, f"{V1}/manifest.json", "2")
-    assert r.status == "conflict" and len(w.started) == 1 and len(w.hashed) == 1
+    assert r.status == "conflict" and len(w.started) == 1 and len(w.hashed) == 2  # verified, then refused
 
 
 @pytest.mark.parametrize(
@@ -306,3 +322,66 @@ def test_unwrapped_pubsub_push_of_bucket_notifications(tmp_path: Path) -> None:
     again = push(f"{V1}/manifest.json", "2", "m3")  # Pub/Sub redelivery
     assert again.json()["status"] == "already_accepted" and list(w.col("runs")) == [r.json()["run_id"]]
     assert len(w.hashed) == 1
+
+
+# ---- regression: ingest smoke test 2026-12-25 21:06 (claimed hashes were trusted before verification) ----
+
+
+def test_a_distinct_upload_claiming_a_known_hash_is_rejected_not_duplicate(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    accepted = w.intake.handle(RAW, w.upload(V1, b"the real recording"))
+    real_sha = hashlib.sha256(b"the real recording").hexdigest()
+    # another video id, different bytes, but its manifest claims the accepted file's SHA-256
+    r = w.intake.handle(
+        RAW, w.upload(V2, b"something else entirely", sha=real_sha, size=len(b"something else entirely")), "4"
+    )
+    assert r.status == "rejected" and "SHA-256" in r.detail
+    assert w.col("upload_events")[f"{V2}-4"]["state"] == "rejected"
+    assert w.col("uploads")[real_sha]["video_id"] == V1  # the dedup record is untouched
+    assert w.started == [(V1, accepted.run_id)] and V2 not in w.col("videos")
+
+
+def test_a_resent_manifest_pointing_at_other_bytes_is_verified_not_waved_through(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    w.intake.handle(RAW, w.upload(V1, b"first recording"))
+    real_sha = hashlib.sha256(b"first recording").hexdigest()
+    w.store.write_bytes(f"gs://{RAW}/{V1}/Swapped.mov", b"swapped bytes!!")
+    m = {
+        "videoId": V1,
+        "sourceFile": "Swapped.mov",
+        "sourceBytes": 15,
+        "sourceSha256": real_sha,
+        "source": STREAM,
+    }
+    (tmp_path / RAW / V1 / "manifest.json").chmod(0o644)
+    (tmp_path / RAW / V1 / "manifest.json").write_text(json.dumps(m))
+    r = w.intake.handle(RAW, f"{V1}/manifest.json", "6")
+    assert r.status == "rejected" and len(w.started) == 1
+
+
+def test_the_same_bytes_under_another_name_of_the_same_video_reuse_its_run(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    first = w.intake.handle(RAW, w.upload(V1, b"recording"))
+    w.store.write_bytes(f"gs://{RAW}/{V1}/Copy.mov", b"recording")
+    m = {
+        "videoId": V1,
+        "sourceFile": "Copy.mov",
+        "sourceBytes": 9,
+        "sourceSha256": hashlib.sha256(b"recording").hexdigest(),
+        "source": STREAM,
+    }
+    (tmp_path / RAW / V1 / "manifest.json").chmod(0o644)
+    (tmp_path / RAW / V1 / "manifest.json").write_text(json.dumps(m))
+    r = w.intake.handle(RAW, f"{V1}/manifest.json", "7")
+    assert r.status == "already_accepted" and r.run_id == first.run_id and len(w.hashed) == 2  # verified
+    assert list(w.col("runs")) == [first.run_id]
+
+
+def test_records_from_before_generations_are_verified_once_more(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    first = w.intake.handle(RAW, w.upload(V1, b"older record"))
+    sha = hashlib.sha256(b"older record").hexdigest()
+    del w.col("uploads")[sha]["source_generation"]  # an upload accepted by the #118 image
+    again = w.intake.handle(RAW, f"{V1}/manifest.json")
+    assert again.status == "already_accepted" and again.run_id == first.run_id and len(w.hashed) == 2
+    assert list(w.col("runs")) == [first.run_id]
