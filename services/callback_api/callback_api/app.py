@@ -34,6 +34,10 @@ class StartRun(BaseModel):
     resume: bool = False
 
 
+def cloud_checks_enabled() -> bool:
+    return os.environ.get("SHREE_CLOUD_CHECKS", "off").strip().lower() == "on"
+
+
 def build_host() -> Host:
     """The cloud wiring, from the service's environment (set by Terraform)."""
     from shree_orchestrator.decisions import NoDecisions
@@ -53,8 +57,11 @@ def build_host() -> Host:
         max_cost_usd=float(os.environ["SHREE_MAX_COST_USD"])
         if os.environ.get("SHREE_MAX_COST_USD")
         else None,
+        # SHREE_CLOUD_CHECKS=on (Terraform cloud_checks): preflight + final QC run as qc-job (#25);
+        # anything else: the checks wait for the laptop
+        cloud_checks=cloud_checks_enabled(),
         log=log.info,
-    )  # no checks here: preflight and QC wait for the laptop until qc-job (#25)
+    )
     return Host(flow, FirestoreMirror(project=project), FirestoreLedger(project=project))
 
 
