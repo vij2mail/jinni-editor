@@ -44,7 +44,11 @@ uv run pre-commit run --all-files      # same hooks CI runs in "lint"
 uv run mypy                            # strict on shree_contracts
 uv run python -m shree_contracts.export [--check]
 terraform -chdir=infra/envs/dev init -backend=false && terraform -chdir=infra/envs/dev validate
+uv run python -m shree_orchestrator demo   # phases 1-7 with stub jobs (resume, retries, decisions wait)
 ```
+
+DEV runs on real recordings: `scripts\dev\run_video.cmd RECORDING Name [TASKS]` (laptop; wraps
+`scripts/dev/orchestrate.py run|resume|status`). Resumable: finished steps come from the manifests.
 
 CI (`.github/workflows/ci.yml`): path-filtered jobs `lint`, `unit tests`, `contracts`, `media golden checks`,
 `orchestrator evals`, `docker build (shree-media)`, `terraform`, `security`, all gathered in the one required
@@ -57,7 +61,7 @@ check **`ci-ok`**. Any change under `.github/workflows/` runs every job.
 | `contracts/` | `shree_contracts` | Manifest, Plan, EffectsPlan (v3 + `pro`), EDL CSV, analysis files (pauses, words, sentences, sections), JobArgs, JobEvent, VideoDoc, RunDoc; schemas in `contracts/schemas/`; real golden packages in `contracts/tests/fixtures/` |
 | `media/` | `shree_media` | Port of the laptop scripts (M1). Pure functions, no cloud calls |
 | `jobs/` | `shree_jobs` + `jobs/Dockerfile` (`shree-media` image) | Cloud Run Jobs: intake, analyze, assets, render, qc (M2) |
-| `orchestrator/` | `shree_orchestrator` | ADK app on Agent Runtime (M3) |
+| `orchestrator/` | `shree_orchestrator` | Workflow of phases 1-7 over the jobs (M3-01); ADK app on Agent Runtime (M3-02, M3-09) |
 | `services/` | `intake_api`, `callback_api`, `review_ui` | Cloud Run services (M4, M5) |
 | `infra/` | Terraform | `modules/{project_base,storage,core}`, `envs/{dev,prd}`, provider `hashicorp/google ~> 8.12` |
 | `evals/` | `shree_evals` | Golden videos + LLM node evals |

@@ -1,0 +1,31 @@
+"""The DEV runner wires the workflow to DEV, the reviewed decisions files and the laptop checks."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+from shree_jobs.runtime import LocalStorage, MemoryStatus
+from shree_orchestrator.jobs import CloudRunJobs
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "dev"))
+import orchestrate
+
+
+def test_names_follow_the_existing_runs() -> None:
+    assert orchestrate.run_id("Virgo", "50438455cd25495ebbaa22239500c9d6") == "dev-virgo-50438455"
+    assert orchestrate.final_name("Virgo") == "Virgo-2027-HQ1080.mp4"
+
+
+def test_build_targets_dev_with_the_checks(tmp_path: Path) -> None:
+    flow = orchestrate.build(LocalStorage(tmp_path), original=None, name="Virgo", out_dir=tmp_path,
+                             tasks=4, max_cost=2.0, recorder=MemoryStatus())  # fmt: skip
+    assert isinstance(flow.jobs, CloudRunJobs) and flow.jobs.project == "jinni-editor-dev"
+    assert flow.work_bucket == "gs://jinni-editor-dev-shree-work"
+    assert flow.library_prefix == "gs://jinni-editor-dev-shree-library"
+    assert [n for n, _ in flow.preflight] == ["rules", "cut"] and [n for n, _ in flow.qc] == ["qc"]
+    assert flow.render_tasks == 4 and flow.max_cost_usd == 2.0
+    assert flow.decisions.folder == orchestrate.DECISIONS_DIR  # type: ignore[attr-defined]
+    # QC never passes without the original recording to compare against
+    result = flow.qc[0][1]("50438455cd25495ebbaa22239500c9d6", "dev-virgo-50438455")
+    assert not result.passed and "--original" in result.summary
