@@ -57,8 +57,10 @@ callback-api uses them when `cloud_checks` is on, otherwise they wait for the la
 Smoke test: `scripts\dev\cloud_smoke.cmd` (`--run RUN --check-only` / `--resume`). Full validation (checks on,
 HQ_1080 render, final QC, ledger, cost/time, awaiting approval; budget-capped): `scripts\dev\cloud_validate.cmd`.
 Cost = compute estimate + paid APIs (`shree_orchestrator.cost`), the same in the orchestrator and the delivery report.
-Ingestion (M4): `manifest.json` finalized in shree-raw -> Eventarc (#37) -> intake-api: size + SHA-256 checked,
+Ingestion (M4): shree-raw OBJECT_FINALIZE -> Pub/Sub `raw-uploads` (bucket notification) -> authenticated push
+(retry, dead letter) -> intake-api (only `<id>/manifest.json` counts): size + SHA-256 checked,
 `uploads/{sha256}` create-only (one run per file; duplicates, conflicts and bad uploads start nothing) -> cloud run.
+New runs wait for reviewed decisions (no AI decisions until approved). Trigger test: `scripts\dev\ingest_smoke.cmd`.
 
 CI (`.github/workflows/ci.yml`): path-filtered jobs `lint`, `unit tests`, `contracts`, `media golden checks`,
 `orchestrator evals`, `docker build (shree-media)`, `terraform`, `security`, all gathered in the one required

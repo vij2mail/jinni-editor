@@ -3,7 +3,10 @@
 Turns a finished upload into exactly one cloud run (M4-01). Cloud Run service, DEV.
 
 The uploader (laptop #38, phone #116) writes the original to `shree-raw/<videoId>/` first and
-`manifest.json` last. Eventarc (#37) sends the manifest's "object finalized" event to `POST /`.
+`manifest.json` last. The raw bucket's OBJECT_FINALIZE notifications go to Pub/Sub `raw-uploads`; the
+subscription `raw-uploads-intake` pushes them unwrapped (the object resource as the body) to `POST /`, with an
+OIDC token as `jinni-uploads-push`, retry 10 s–10 min, dead letter `raw-uploads-dead-letter` after 10 attempts (#37).
+New runs wait at decisions for reviewed decisions until the AI decisions are approved.
 
 | Rule | How |
 | --- | --- |

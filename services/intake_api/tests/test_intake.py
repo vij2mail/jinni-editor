@@ -284,3 +284,25 @@ def test_hand_off_activates_the_run_even_if_callback_is_down(monkeypatch: pytest
     ]  # no exception: the sweep starts it
     kick_callback(None)(V2, "auto-run-2")
     assert activated[-1] == (V2, "auto-run-2")
+
+
+def test_unwrapped_pubsub_push_of_bucket_notifications(tmp_path: Path) -> None:
+    """raw-uploads-intake pushes without the Pub/Sub envelope (no_wrapper, write_metadata): the body is the
+    notification's object resource and the attributes arrive as headers. The deployed #118 image's ``/``
+    route handles it as is."""
+    w = World(tmp_path)
+    c = TestClient(create_app(w.intake))
+    original = w.upload(V1, b"pushed upload").replace("manifest.json", "Leo.mov")
+
+    def push(name: str, gen: str, mid: str) -> Any:
+        headers = {"eventType": "OBJECT_FINALIZE", "bucketId": RAW, "objectId": name, "objectGeneration": gen,
+                   "payloadFormat": "JSON_API_V1", "x-goog-pubsub-message-id": mid}  # fmt: skip
+        return c.post("/", json={"kind": "storage#object", "bucket": RAW, "name": name, "generation": gen, "size": "13"},
+                      headers=headers)  # fmt: skip
+
+    assert push(original, "1", "m1").json()["status"] == "ignored"  # the original's own finalize comes first
+    r = push(f"{V1}/manifest.json", "2", "m2")
+    assert r.status_code == 200 and r.json()["status"] == "accepted"
+    again = push(f"{V1}/manifest.json", "2", "m3")  # Pub/Sub redelivery
+    assert again.json()["status"] == "already_accepted" and list(w.col("runs")) == [r.json()["run_id"]]
+    assert len(w.hashed) == 1
