@@ -99,6 +99,19 @@ def execution_uri(work_prefix: str, phase: Phase, stage: str | None, n: int) -> 
     return join(phase_dir(work_prefix, phase, stage), f"attempt-{n}.execution.json")
 
 
+def failure_uri(work_prefix: str, phase: Phase, stage: str | None, n: int, task_index: int) -> str:
+    """A job task's deterministic failure; equal to ``shree_jobs.runtime.runner.failure_uri`` (tested)."""
+    return join(phase_dir(work_prefix, phase, stage), f"attempt-{n}.failed-task-{task_index:03d}.json")
+
+
+def permanent_failures(
+    storage: Storage, work_prefix: str, phase: Phase, stage: str | None, n: int
+) -> list[dict[str, Any]]:
+    """The deterministic failures attempt ``n`` recorded (invalid media, wrong upload, integrity)."""
+    prefix = join(phase_dir(work_prefix, phase, stage), f"attempt-{n}.failed-task-")
+    return [json.loads(storage.read_bytes(u)) for u in sorted(storage.list(prefix))]
+
+
 def claims(storage: Storage, work_prefix: str, phase: Phase, stage: str | None) -> list[int]:
     """Attempt numbers the orchestrator claimed for this phase (or stage), in order."""
     prefix = phase_dir(work_prefix, phase, stage) + "/"

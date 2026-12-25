@@ -112,6 +112,10 @@ class JobEvent(BaseModel):
     seconds: float = Field(ge=0)
     cost_usd: float = Field(default=0, ge=0)
     error: str | None = None
+    permanent: bool = Field(
+        default=False,
+        description="the failure is deterministic (invalid media, wrong upload, integrity): not retried",
+    )
     finished_at: datetime
     task_index: int = Field(default=0, ge=0, description="which task of a multi-task execution")
     stage: Stage | None = Field(default=None, description="JobArgs.stage of the execution")

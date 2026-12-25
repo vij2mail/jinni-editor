@@ -301,3 +301,34 @@ def test_an_uploaded_recording_waits_for_reviewed_decisions(tmp_path: Path) -> N
         assert jobs.calls[-1].job is JobName.ASSETS
 
     asyncio.run(scenario())
+
+
+def test_a_permanent_job_failure_is_not_retried(tmp_path: Path) -> None:
+    """Like intake-job-g6279 / intake-job-9xvxb: a recording without its THANK YOU card fails the same way
+    every time. The job records it; the run stops after ONE execution; only a person's resume tries again."""
+    from shree_jobs.runtime.runner import failure_uri as job_failure_uri
+    from shree_orchestrator.layout import failure_uri
+
+    wf, jobs = cloud_flow(tmp_path)
+    jobs.permanent = {(JobName.INTAKE, None)}
+    host = Host(wf, MemoryMirror(), MemoryLedger())
+
+    async def scenario() -> None:
+        await host.start(V, RUN)
+        jobs.finish_all()
+        for i in range(3):  # its event, redeliveries, sweeps
+            await host.on_event(f"p-{i}", event(JobName.INTAKE, Phase.INTAKE))
+            await host.sweep()
+
+    asyncio.run(scenario())
+    a = wf.advance(V, RUN)
+    assert (
+        a.outcome is Outcome.FAILED
+        and a.step == "intake"
+        and "permanent failure, not retried" in (a.detail or "")
+    )
+    assert "THANK YOU" in (a.detail or "")
+    assert len(jobs.calls) == 1  # one execution, no automatic retry
+    assert wf.advance(V, RUN, manual=True).attempt == 2  # a person may still try again
+    args = jobs.calls[0]
+    assert failure_uri(PREFIX, Phase.INTAKE, None, 1, 0) == job_failure_uri(args, 0)

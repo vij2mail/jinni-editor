@@ -46,7 +46,11 @@ TEMPLATE_DRIFT = 25.0  # a video's THANK YOU card may differ from the stored one
 
 
 class SectionError(ValueError):
-    """The recording does not look like a Jinni recording; stop rather than mis-edit it."""
+    """The recording does not look like a Jinni recording; stop rather than mis-edit it.
+
+    ``permanent``: the same recording always fails the same way, so a job runtime does not retry it."""
+
+    permanent = True
 
 
 @cache

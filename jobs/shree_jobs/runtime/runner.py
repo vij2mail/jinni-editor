@@ -15,6 +15,7 @@ SKIPPED and announces the same outputs again.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import sys
@@ -204,7 +205,7 @@ def run_task(
     outputs: list[OutputFile] = []
     cost = 0.0
 
-    def announce(result: JobStatus, error: str | None = None) -> None:
+    def announce(result: JobStatus, error: str | None = None, permanent: bool = False) -> None:
         at = _now()
         if track:
             status.finish(args.run_id, args.phase, result, at, cost)
@@ -219,6 +220,7 @@ def run_task(
                 seconds=round(time.monotonic() - started, 3),
                 cost_usd=cost,
                 error=error,
+                permanent=permanent,
                 finished_at=at,
                 task_index=task.index,
                 task_attempt=task.attempt,
@@ -265,11 +267,35 @@ def run_task(
         return JobStatus.SUCCEEDED
     except BaseException as exc:
         error = f"{type(exc).__name__}: {exc}"[:ERROR_MAX]
+        permanent = getattr(exc, "permanent", False) is True
         try:
-            announce(JobStatus.FAILED, error)
+            if permanent:  # recorded first, so the orchestrator never retries it, whatever happens next
+                _record_permanent_failure(storage, args, task, error)
+            announce(JobStatus.FAILED, error, permanent)
         except Exception as report_exc:
             print(f"could not record the failure: {report_exc!r}", file=sys.stderr)
+            raise exc from report_exc
+        if permanent:
+            # Deterministic (invalid media, wrong upload, integrity): the task ends without an error exit,
+            # so Cloud Run does not retry it, and the orchestrator reads the record and stops the run.
+            print(f"PERMANENT FAILURE (not retried): {error}", file=sys.stderr)
+            return JobStatus.FAILED
         raise
+
+
+def failure_uri(args: JobArgs, task_index: int) -> str:
+    """``<phase>[/<stage>]/attempt-<n>.failed-task-<i>.json``: a deterministic failure of one task."""
+    folder = manifest_uri(args.model_copy(update={"task_count": 1}), 0).rsplit("/", 1)[0]
+    return f"{folder}/attempt-{args.attempt}.failed-task-{task_index:03d}.json"
+
+
+def _record_permanent_failure(storage: Storage, args: JobArgs, task: TaskEnv, error: str) -> None:
+    record = {"error": error, "permanent": True, "job": args.job.value, "task_index": task.index,
+              "task_attempt": task.attempt, "at": _now().isoformat()}  # fmt: skip
+    with contextlib.suppress(AlreadyExistsError):  # this task's failure is already on record
+        storage.write_bytes(
+            failure_uri(args, task.index), json.dumps(record, indent=2).encode(), "application/json"
+        )
 
 
 def load_args(argv: list[str], env: Mapping[str, str] | None = None) -> JobArgs:

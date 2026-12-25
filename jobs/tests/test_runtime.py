@@ -193,9 +193,13 @@ def test_tampered_output_fails_instead_of_skipping(env) -> None:  # type: ignore
     storage, status, events = env
     run_task(make_args(), write_two, storage=storage, status=status, events=events)
     storage.path(f"{PREFIX}/2-analysis/attempt-1.0/pauses.json").write_text("changed")
-    with pytest.raises(IntegrityError):
-        run_task(make_args(), write_two, storage=storage, status=status, events=events)
-    assert events.events[-1].status is JobStatus.FAILED
+    # an integrity mismatch is deterministic: recorded, announced as permanent, never treated as done
+    assert run_task(make_args(), write_two, storage=storage, status=status, events=events) is JobStatus.FAILED
+    assert events.events[-1].status is JobStatus.FAILED and events.events[-1].permanent
+    assert (
+        IntegrityError.__name__
+        in json.loads(storage.read_bytes(f"{PREFIX}/2-analysis/attempt-1.failed-task-000.json"))["error"]
+    )
 
 
 def test_lost_race_uses_winners_manifest(env, monkeypatch) -> None:  # type: ignore[no-untyped-def]
@@ -329,3 +333,42 @@ def test_pubsub_publishes_event_json_with_attributes() -> None:
         "status": "succeeded",
         "task_index": "0",
     }
+
+
+def test_a_permanent_failure_is_recorded_announced_and_not_raised(env) -> None:  # type: ignore[no-untyped-def]
+    """Deterministic failures (here the real SectionError) end the task without an error exit, so Cloud Run
+    does not retry them; the record tells the orchestrator not to retry either."""
+    from shree_jobs.runtime.runner import failure_uri
+    from shree_media.sections import SectionError
+
+    storage, status, events = env
+
+    def not_a_recording(ctx: JobContext) -> None:
+        raise SectionError("the last frame does not look like the THANK YOU card (distance 109.5)")
+
+    args = make_args()
+    assert run_task(args, not_a_recording, storage=storage, status=status, events=events) is JobStatus.FAILED
+    record = json.loads(storage.read_bytes(failure_uri(args, 0)))
+    assert record["permanent"] and "THANK YOU" in record["error"] and record["job"] == args.job.value
+    assert events.events[-1].status is JobStatus.FAILED and events.events[-1].permanent
+    assert failure_uri(args, 0) == f"{PREFIX}/2-analysis/attempt-1.failed-task-000.json"
+
+
+def test_a_transient_failure_still_raises_and_leaves_no_record(env) -> None:  # type: ignore[no-untyped-def]
+    storage, status, events = env
+
+    def flaky(ctx: JobContext) -> None:
+        raise ConnectionError("storage unavailable")
+
+    with pytest.raises(ConnectionError):
+        run_task(make_args(), flaky, storage=storage, status=status, events=events)
+    assert not [u for u in storage.list(f"{PREFIX}/2-analysis/") if ".failed-task-" in u]
+    assert events.events[-1].status is JobStatus.FAILED and not events.events[-1].permanent
+
+
+def test_deterministic_errors_are_marked_permanent() -> None:
+    from shree_jobs.intake import IntakeError
+    from shree_media.sections import SectionError
+
+    assert SectionError.permanent and IntakeError.permanent and IntegrityError.permanent
+    assert getattr(RuntimeError("x"), "permanent", False) is False

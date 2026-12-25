@@ -10,8 +10,6 @@ A job module only writes ``work(ctx)``; ``run(job_args_argv, work)`` wires the c
 
 from __future__ import annotations
 
-from shree_contracts import JobStatus
-
 from shree_jobs.runtime.events import EventPublisher, MemoryEvents, PubSubEvents
 from shree_jobs.runtime.runner import JobContext, TaskEnv, Work, load_args, manifest_uri, run_task
 from shree_jobs.runtime.status import FirestoreStatus, MemoryStatus, StatusStore
@@ -57,4 +55,6 @@ def run(argv: list[str], work: Work) -> int:
         task=TaskEnv.from_env(),
     )
     print(f"{args.job.value} {args.phase.value}: {result.value}")
-    return 0 if result in (JobStatus.SUCCEEDED, JobStatus.SKIPPED) else 1
+    # FAILED is only returned for a permanent failure (recorded); exit 0 so Cloud Run does not retry it.
+    # Any other failure raised, exits non-zero, and Cloud Run may retry the task.
+    return 0

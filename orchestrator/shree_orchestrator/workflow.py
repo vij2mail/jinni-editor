@@ -29,7 +29,9 @@ Rules:
   more round. Finished render tasks are skipped by the job; transcribe.so reuses its transcription.
   At most 10 attempts per phase (``JobArgs``).
 - **Failure isolation.** A failure stops this run at that step; finished phases are kept; no other run
-  is touched. Failed checks and invalid decisions are not retried automatically.
+  is touched. Failed checks, invalid decisions and deterministic job failures (a recording that is not a
+  Jinni recording, a wrong upload, an integrity mismatch: recorded by the job as
+  ``attempt-<n>.failed-task-<i>.json``) are not retried automatically.
 - **Spend cap.** Before a step the run's cost so far (``cost.py``: compute estimate from the manifests'
   task-seconds + paid APIs) is compared with ``max_cost_usd``; the run stops instead of spending past it.
 - **Checks are never skipped.** A check step with no checks available here (the cloud flow, until
@@ -60,6 +62,7 @@ from shree_orchestrator.layout import (
     execution_uri,
     gate_uri,
     manifest_uri,
+    permanent_failures,
     read_json,
     read_manifest,
     stage_manifests,
@@ -298,6 +301,16 @@ class Workflow:
     def _advance_job(self, step: Step, video: str, run: str, prefix: str, manual: bool) -> Advance | None:
         ns = claims(self.storage, prefix, step.phase, step.stage)
         n = ns[-1] if ns else 0
+        if (
+            n
+            and not manual
+            and (failed := permanent_failures(self.storage, prefix, step.phase, step.stage, n))
+        ):
+            # deterministic (invalid media, wrong upload, integrity): the same input fails the same way, so
+            # no automatic retry; a person's resume may still try again
+            ex = read_json(self.storage, execution_uri(prefix, step.phase, step.stage, n)) or {}
+            return Advance(Outcome.FAILED, step.label, n, ex.get("execution"),
+                           f"permanent failure, not retried: {failed[0].get('error')}")  # fmt: skip
         if n:
             ex = read_json(self.storage, execution_uri(prefix, step.phase, step.stage, n))
             if ex is None:

@@ -32,7 +32,10 @@ MAX_SOURCE_BYTES = 5 * 1024**3
 
 
 class IntakeError(ValueError):
-    pass
+    """The upload itself is wrong (other video, missing or wrong-sized original, no audio, frame size):
+    retrying cannot fix it."""
+
+    permanent = True
 
 
 def work(ctx: JobContext) -> None:
