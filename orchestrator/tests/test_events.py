@@ -275,3 +275,29 @@ def test_the_ledger_records_which_run_a_delivery_was_for(tmp_path: Path) -> None
             "outcome": "running",
         }
     }
+
+
+def test_an_uploaded_recording_waits_for_reviewed_decisions(tmp_path: Path) -> None:
+    """The cloud flow (callback-api) has no decision source until the AI nodes are approved: a new run
+    stops at decisions, stays active for the sweep, and continues once reviewed decisions are committed."""
+    from shree_orchestrator.decisions import Decided, DecisionContext, NoDecisions, commit
+
+    wf, jobs = cloud_flow(tmp_path, decisions=NoDecisions(), cloud_checks=True)
+    mirror = MemoryMirror()
+    host = Host(wf, mirror, MemoryLedger())
+
+    async def scenario() -> None:
+        await host.start(V, RUN)
+        while (await host.advance(V, RUN)) == "running":
+            jobs.finish_all()
+        doc = mirror.docs[RUN]
+        assert doc.state is OrchestrationState.WAITING and doc.step == "decisions" and doc.active
+        assert [c.job for c in jobs.calls] == [JobName.INTAKE, JobName.ANALYZE]  # nothing edited or rendered
+        for _ in range(3):  # sweeps while waiting change nothing
+            await host.sweep()
+        assert len(jobs.calls) == 2
+        commit(DecisionContext(V, RUN, PREFIX, wf.storage), Decided(demo_decisions(), "file:reviewed"), None)
+        await host.sweep()
+        assert jobs.calls[-1].job is JobName.ASSETS
+
+    asyncio.run(scenario())

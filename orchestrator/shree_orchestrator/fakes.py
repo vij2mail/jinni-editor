@@ -13,8 +13,9 @@ from google.api_core.exceptions import AlreadyExists
 
 
 class Snap:
-    def __init__(self, data: dict[str, Any] | None) -> None:
+    def __init__(self, data: dict[str, Any] | None, id: str = "") -> None:
         self._data = data
+        self.id = id
 
     @property
     def exists(self) -> bool:
@@ -29,7 +30,7 @@ class Ref:
         self.store, self.key = store, key
 
     def get(self) -> Snap:
-        return Snap(self.store.get(self.key))
+        return Snap(self.store.get(self.key), self.key)
 
     def create(self, data: dict[str, Any]) -> None:
         if self.key in self.store:
@@ -46,11 +47,11 @@ class Ref:
 
 
 class Query:
-    def __init__(self, rows: list[dict[str, Any]]) -> None:
+    def __init__(self, rows: list[tuple[str, dict[str, Any]]]) -> None:
         self.rows = rows
 
     def stream(self) -> list[Snap]:
-        return [Snap(r) for r in self.rows]
+        return [Snap(r, k) for k, r in self.rows]
 
 
 class Collection:
@@ -65,7 +66,10 @@ class Collection:
             "positional where() is deprecated: use filter=FieldFilter(...)"
         )
         assert filter.op_string == "=="
-        return Query([r for r in self.store.values() if r.get(filter.field_path) == filter.value])
+        return Query([(k, r) for k, r in self.store.items() if r.get(filter.field_path) == filter.value])
+
+    def stream(self) -> list[Snap]:
+        return [Snap(r, k) for k, r in self.store.items()]
 
 
 class Client:
