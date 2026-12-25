@@ -47,3 +47,31 @@ class RunDoc(BaseModel):
     phases: dict[Phase, PhaseState] = Field(default_factory=dict)
     cost_usd: float = Field(default=0, ge=0)
     created_at: datetime
+
+
+class OrchestrationState(StrEnum):
+    RUNNING = "running"  # a job execution is in flight; its event (or the sweep) advances the run
+    WAITING = "waiting"  # needs something outside the cloud flow (decisions, laptop checks until qc-job)
+    AWAITING_APPROVAL = "awaiting_approval"
+    FAILED = "failed"
+    SPEND_CAP = "spend_cap"
+
+
+class OrchestrationDoc(BaseModel):
+    """``orchestrations/{run_id}``: where the orchestrator left a run, for people and the sweep.
+
+    Not the source of truth: the run's phase manifests and attempt claims in the work bucket are. A lost
+    or stale document is rebuilt by the next advance."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    run_id: str
+    video_id: VideoId
+    state: OrchestrationState
+    active: bool = Field(description="the sweep advances active runs (running, or waiting on decisions)")
+    step: str | None = None
+    attempt: int | None = Field(default=None, ge=1)
+    execution: str | None = None
+    detail: str | None = None
+    cost_usd: float = Field(default=0, ge=0)
+    updated_at: datetime

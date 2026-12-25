@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """DEV only: one resumable command per recording, through the orchestrator's workflow (M3-01).
 
 Replaces ``new_video.cmd`` + ``finish_video.cmd``: prepare + upload (manifest last) + run record, then
@@ -9,6 +10,8 @@ and nothing is ever overwritten.
     orchestrate.py run    RECORDING NAME [--tasks N] [--max-cost USD] [--through STEP]
     orchestrate.py resume VIDEO RUN --original RECORDING --name NAME [...]
     orchestrate.py status VIDEO RUN
+    orchestrate.py cloud-start VIDEO RUN     hand the run to the cloud flow (callback-api): marks it
+                                             active; the next job event or sweep (10 min) advances it
 
 Until the LLM decision nodes exist (M3-03..06) the decisions step reads the reviewed file
 ``scripts/dev/decisions/VIDEO.json``. Without it the run stops at "waiting", downloads the analysis
@@ -54,14 +57,8 @@ def build(
     out_dir: Path,
     tasks: int,
     max_cost: float | None,
-    recorder: object | None = None,
     jobs: object | None = None,
 ) -> Workflow:
-    if recorder is None:
-        from google.cloud import firestore
-        from shree_jobs.runtime import FirestoreStatus
-
-        recorder = FirestoreStatus(firestore.Client(project=PROJECT))  # DEV, whatever the ADC project is
 
     def rules(video: str, run: str) -> GateResult:
         code = dev_run.validate_fresh(storage, video, run)  # type: ignore[arg-type]
@@ -89,7 +86,6 @@ def build(
         library_prefix=LIBRARY,
         preflight=[("rules", rules), ("cut", cut)],
         qc=[("qc", qc)],
-        recorder=recorder,  # type: ignore[arg-type]
         render_tasks=tasks,
         max_cost_usd=max_cost,
     )
@@ -134,10 +130,22 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--through", choices=STEPS, help="stop after this step")
         p.add_argument("--workshop", type=Path, default=INTAKE_DIR)
         p.add_argument("--out", type=Path, default=OUT_DIR)
-    p = sub.add_parser("status")
-    p.add_argument("video")
-    p.add_argument("run")
+    for cmd in ("status", "cloud-start"):
+        p = sub.add_parser(cmd)
+        p.add_argument("video")
+        p.add_argument("run")
     a = ap.parse_args(argv)
+    if a.cmd == "cloud-start":
+        from shree_orchestrator.state import FirestoreMirror
+
+        FirestoreMirror(project=PROJECT).activate(a.video, a.run)
+        print(
+            f"{a.run}: active for the cloud flow (orchestrations/{a.run} in {PROJECT}); advances on the next"
+        )
+        print(
+            "job event or sweep. Run it now: gcloud scheduler jobs run orchestrator-sweep --location us-central1"
+        )
+        return 0
 
     storage = GcsStorage()
     if a.cmd == "status":
@@ -157,7 +165,21 @@ def main(argv: list[str] | None = None) -> int:
     else:
         video, run, original, name = a.video, a.run, a.original, a.name
     flow = build(storage, original=original, name=name, out_dir=a.out, tasks=a.tasks, max_cost=a.max_cost)
-    return finish(storage, flow.run(video, run, through=a.through), a.workshop)
+    report = flow.run(video, run, through=a.through)
+    _mirror(video, run, report)
+    return finish(storage, report, a.workshop)
+
+
+def _mirror(video: str, run: str, report: RunReport) -> None:
+    """Keep orchestrations/{run} in step with what the laptop did (best effort: not the state)."""
+    try:
+        from shree_orchestrator.state import FirestoreMirror, doc_for
+        from shree_orchestrator.workflow import Advance
+
+        last = Advance(report.outcome, report.failed_step, detail=report.error, cost_usd=report.cost_usd)
+        FirestoreMirror(project=PROJECT).put(doc_for(video, run, last))
+    except Exception as e:
+        print(f"note: orchestrations/{run} not updated ({type(e).__name__}: {e})")
 
 
 if __name__ == "__main__":

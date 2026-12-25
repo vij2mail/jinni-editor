@@ -1,9 +1,9 @@
 [project]
 name = "callback-api"
 version = "0.1.0"
-description = "Job events to orchestrator resume (M5)."
+description = "Job events and the sweep resume the orchestrator's ADK sessions (M3-02)."
 requires-python = ">=3.12"
-dependencies = ["shree-contracts"]
+dependencies = ["shree-contracts", "shree-orchestrator", "fastapi>=0.115", "uvicorn>=0.30"]
 
 [build-system]
 requires = ["hatchling>=1.25"]

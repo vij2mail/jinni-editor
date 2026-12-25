@@ -11,20 +11,29 @@ Agent Runtime deployment (M3-09).
 | `decisions.py` | `DecisionSource` (the LLM nodes plug in here); `FileDecisions` reads the reviewed `scripts/dev/decisions/<video>.json`; `commit` validates and writes `4-decisions` |
 | `layout.py` | the work-bucket layout shared with `shree_jobs.runtime` (a test keeps them in step), attempt claims |
 | `local.py` | stub jobs on the jobs' real runtime, for tests and `python -m shree_orchestrator demo` |
+| `adk_app.py` | the ADK app (M3-02): `WorkflowAgent` advances once per invocation; a running job is a long-running `run_job` call, so the session parks |
+| `host.py` | runs the ADK app for callback-api: `start`, `on_event` (duplicate check, then resume the session), `sweep` |
+| `state.py` | Firestore `orchestrations/{run}` mirror and `job_events/{message id}` ledger |
+| `gcs.py` | create-only Cloud Storage without the media stack |
 
 ## How a run behaves
 
 - **State = manifests.** A step is done when its phase manifest exists (all task manifests for a
   parallel render stage). Running a run again resumes at the first unfinished step.
-- **Retries.** A failed job is retried (`retries`, default 1) under a new orchestrator attempt, claimed
-  create-only as `<phase>/attempt-<n>.orchestrator.json`, so a retry never meets a failed attempt's
-  files. Finished render tasks are skipped by the job. At most 10 attempts per phase (`JobArgs`).
+- **One execution per step.** Every start is claimed create-only as `<phase>/attempt-<n>.orchestrator.json`,
+  then its execution is recorded as `attempt-<n>.execution.json`. While that execution runs (or is
+  being started), every advance only watches it: duplicate events, the sweep and a laptop resume
+  never start a second render or transcription.
+- **Retries.** A failed job is retried (`retries`, default 1) under the next attempt number, so a retry
+  never meets a failed attempt's files; a person's resume allows one more round. Finished render tasks
+  are skipped by the job. At most 10 attempts per phase (`JobArgs`).
 - **Failure isolation.** A failure stops only this run, at that step, with the error in the report.
   Gates and invalid decisions are not retried.
 - **Spend.** Each step's `cost_usd` comes from its manifest (transcribe.so today, Gemini later).
   `max_cost_usd` stops the run before a step once the recorded spend has reached it.
-- **Records.** Gate results go to `gates/<name>.attempt-<n>.json`; Firestore `runs/{run}.phases`
-  gets the phases the jobs do not record themselves (decisions, render stages, QC).
+- **Checks are never skipped.** Preflight needs `rules` and `cut`, QC needs `qc`, recorded in
+  `gates/<name>.attempt-<n>.json` wherever they ran. Where they are not available (the cloud flow
+  until qc-job #25) the run waits; render never starts without a passed preflight.
 
 ## Commands
 

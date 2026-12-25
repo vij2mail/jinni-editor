@@ -1,0 +1,102 @@
+"""callback-api: the orchestrator's event receiver (Cloud Run service, DEV).
+
+    POST /pubsub/job-events   Pub/Sub push of ``job-events`` (OIDC as jinni-events-push)
+    POST /sweep               Cloud Scheduler every 10 min (OIDC as jinni-sweep): advance active runs
+    POST /runs                {"video_id", "run_id", "resume": bool}: start or resume a run
+    GET  /healthz
+
+Cloud Run checks the caller's identity before a request reaches this code: only the push and
+scheduler accounts may invoke the service (no public access). Responses: 2xx acknowledges a push;
+5xx makes Pub/Sub redeliver with backoff, then the dead-letter topic after 10 attempts.
+
+One instance, one request at a time (Terraform): events for a run are handled in order. Safety does
+not depend on it, though: a claimed, running attempt is never started twice.
+"""
+
+from __future__ import annotations
+
+import base64
+import logging
+import os
+from typing import Any
+
+from fastapi import FastAPI, HTTPException, Request
+from pydantic import BaseModel, Field
+from shree_contracts.plan import VideoId
+from shree_orchestrator.host import Host
+
+log = logging.getLogger("callback_api")
+
+
+class StartRun(BaseModel):
+    video_id: VideoId
+    run_id: str = Field(min_length=6, max_length=64)
+    resume: bool = False
+
+
+def build_host() -> Host:
+    """The cloud wiring, from the service's environment (set by Terraform)."""
+    from shree_orchestrator.decisions import NoDecisions
+    from shree_orchestrator.gcs import GcsStore
+    from shree_orchestrator.jobs import CloudRunJobs
+    from shree_orchestrator.state import FirestoreLedger, FirestoreMirror
+    from shree_orchestrator.workflow import Workflow
+
+    project, region = os.environ["SHREE_PROJECT"], os.environ["SHREE_REGION"]
+    flow = Workflow(
+        storage=GcsStore(),
+        jobs=CloudRunJobs(project, region),
+        decisions=NoDecisions(),  # committed from the laptop until the LLM nodes (M3-03..06)
+        work_bucket=f"gs://{project}-shree-work",
+        raw_bucket=f"gs://{project}-shree-raw",
+        render_tasks=int(os.environ.get("SHREE_RENDER_TASKS", "8")),
+        max_cost_usd=float(os.environ["SHREE_MAX_COST_USD"])
+        if os.environ.get("SHREE_MAX_COST_USD")
+        else None,
+        log=log.info,
+    )  # no checks here: preflight and QC wait for the laptop until qc-job (#25)
+    return Host(flow, FirestoreMirror(project=project), FirestoreLedger(project=project))
+
+
+def create_app(host: Host | None = None) -> FastAPI:
+    app = FastAPI(title="callback-api", docs_url=None, redoc_url=None, openapi_url=None)
+    state: dict[str, Host] = {}
+
+    def get_host() -> Host:
+        if "host" not in state:
+            state["host"] = host or build_host()
+        return state["host"]
+
+    @app.get("/healthz")
+    async def healthz() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.post("/pubsub/job-events")
+    async def job_events(request: Request) -> dict[str, Any]:
+        envelope = await request.json()
+        message = (envelope or {}).get("message") or {}
+        try:
+            data = base64.b64decode(message.get("data", ""), validate=True)
+        except ValueError as e:
+            raise HTTPException(400, "message.data is not base64") from e
+        try:
+            handled = await get_host().on_event(message.get("messageId") or message.get("message_id"), data)
+        except Exception as e:  # 500: Pub/Sub redelivers (the ledger is only marked after success)
+            log.exception("job event not handled")
+            raise HTTPException(500, f"{type(e).__name__}") from e
+        log.info("job event %s: %s %s", message.get("messageId"), handled.status, handled.outcome)
+        return {"status": handled.status, "outcome": handled.outcome}
+
+    @app.post("/sweep")
+    async def sweep() -> dict[str, Any]:
+        return {"runs": await get_host().sweep()}
+
+    @app.post("/runs")
+    async def runs(body: StartRun) -> dict[str, Any]:
+        outcome = await get_host().start(body.video_id, body.run_id, resume=body.resume)
+        return {"run_id": body.run_id, "outcome": outcome}
+
+    return app
+
+
+app = create_app()

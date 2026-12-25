@@ -1,15 +1,15 @@
-"""Starting the existing Cloud Run Jobs (intake, analyze, assets, render, qc) and waiting for them.
+"""Starting the existing Cloud Run Jobs (intake, analyze, assets, render, qc) and reading their state.
 
 The jobs are the tested editing engine; the orchestrator only passes them JobArgs (as the
-``SHREE_JOB_ARGS`` environment override, like ``scripts/dev/dev_run.py``) and reads their manifests.
+``SHREE_JOB_ARGS`` environment override) and reads their manifests.
 
-``CloudRunJobs`` waits by polling the long-running operation. M3-02 replaces the wait with a parked
-ADK session that resumes on the job's event (Pub/Sub ``job-events``); the JobRunner interface stays.
+``start`` returns at once with the execution's resource name; ``status`` reads it. The event-driven
+flow never waits: a job event (or the sweep) makes the orchestrator look again. ``wait`` is for the
+laptop runner, which polls.
 """
 
 from __future__ import annotations
 
-import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -20,18 +20,33 @@ RUN_API = "https://run.googleapis.com/v2"
 
 
 @dataclass(frozen=True)
-class JobResult:
-    ok: bool
-    execution: str = ""
+class ExecState:
+    done: bool
+    ok: bool = False
     error: str | None = None
     succeeded: int = 0
     failed: int = 0
 
 
 class JobRunner(Protocol):
-    def run(self, args: JobArgs) -> JobResult:
-        """Run one execution of ``<args.job>-job`` with ``args.task_count`` tasks; return when it ends."""
+    def start(self, args: JobArgs) -> str:
+        """Start one execution of ``<args.job>-job`` with ``args.task_count`` tasks; its resource name.
+        Raises when the execution could not be started."""
         ...
+
+    def status(self, execution: str) -> ExecState: ...
+
+
+def wait(
+    jobs: JobRunner, execution: str, *, poll_s: float, wait_max_s: float, sleep: Callable[[float], None]
+) -> ExecState:
+    waited = 0.0
+    while not (st := jobs.status(execution)).done:
+        if waited > wait_max_s:
+            return ExecState(False, error=f"still running after {waited:.0f} s")
+        sleep(poll_s)
+        waited += poll_s
+    return st
 
 
 def run_request(project: str, region: str, args: JobArgs) -> tuple[str, dict[str, Any]]:
@@ -47,23 +62,24 @@ def run_request(project: str, region: str, args: JobArgs) -> tuple[str, dict[str
     return url, body
 
 
+def execution_state(ex: dict[str, Any]) -> ExecState:
+    """An Execution resource (Admin API v2) as ExecState: done once it has a completion time."""
+    ok, failed = int(ex.get("succeededCount", 0)), int(ex.get("failedCount", 0))
+    cancelled = int(ex.get("cancelledCount", 0))
+    if not ex.get("completionTime"):
+        return ExecState(False, succeeded=ok, failed=failed)
+    tasks = int(ex.get("taskCount", 1))
+    good = failed == 0 and cancelled == 0 and ok >= tasks
+    err = None if good else f"{ok} of {tasks} task(s) succeeded, {failed} failed, {cancelled} cancelled"
+    return ExecState(True, good, err, ok, failed)
+
+
 class CloudRunJobs:
     """Admin API client (no gcloud subprocess: cmd.exe re-parses JSON arguments on Windows)."""
 
-    def __init__(
-        self,
-        project: str,
-        region: str,
-        session: Any = None,
-        *,
-        poll_s: float = 20.0,
-        wait_max_s: float = 2 * 3600,  # task timeout 1 h, plus Cloud Run's own task retry
-        sleep: Callable[[float], None] = time.sleep,
-        log: Callable[[str], None] = print,
-    ) -> None:
+    def __init__(self, project: str, region: str, session: Any = None) -> None:
         self.project, self.region = project, region
         self._session = session
-        self.poll_s, self.wait_max_s, self.sleep, self.log = poll_s, wait_max_s, sleep, log
 
     @property
     def session(self) -> Any:
@@ -75,28 +91,17 @@ class CloudRunJobs:
             self._session = AuthorizedSession(creds)
         return self._session
 
-    def run(self, args: JobArgs) -> JobResult:
+    def start(self, args: JobArgs) -> str:
         url, body = run_request(self.project, self.region, args)
         r = self.session.post(url, json=body, timeout=60)
         if r.status_code != 200:
-            return JobResult(False, error=f"could not start {args.job.value}-job: HTTP {r.status_code} "
-                             f"{r.text[:500]}")  # fmt: skip
-        op = r.json()
-        execution = ((op.get("metadata") or {}).get("name") or "?").rsplit("/", 1)[-1]
-        self.log(f"started {execution} ({args.job.value}-job, {args.task_count} task(s))")
-        waited = 0.0
-        while not op.get("done"):
-            if waited > self.wait_max_s:
-                return JobResult(False, execution, f"{execution} still running after {waited:.0f} s")
-            self.sleep(self.poll_s)
-            waited += self.poll_s
-            r = self.session.get(f"{RUN_API}/{op['name']}", timeout=60)
-            r.raise_for_status()
-            op = r.json()
-        if "error" in op:
-            return JobResult(False, execution, str(op["error"].get("message", op["error"])))
-        ex = op.get("response") or {}
-        ok, failed = int(ex.get("succeededCount", 0)), int(ex.get("failedCount", 0))
-        good = failed == 0 and ok >= args.task_count
-        err = None if good else f"{ok} task(s) succeeded, {failed} failed"
-        return JobResult(good, execution, err, ok, failed)
+            raise RuntimeError(f"could not start {args.job.value}-job: HTTP {r.status_code} {r.text[:500]}")
+        name = (r.json().get("metadata") or {}).get("name")
+        if not name:
+            raise RuntimeError(f"{args.job.value}-job started but the response names no execution")
+        return str(name)
+
+    def status(self, execution: str) -> ExecState:
+        r = self.session.get(f"{RUN_API}/{execution}", timeout=60)
+        r.raise_for_status()
+        return execution_state(r.json())

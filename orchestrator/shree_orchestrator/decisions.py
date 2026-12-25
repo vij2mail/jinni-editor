@@ -60,6 +60,15 @@ class FileDecisions:
         )
 
 
+@dataclass
+class NoDecisions:
+    """The cloud flow before the LLM nodes: decisions are committed from the laptop
+    (``dev_run seed-decisions`` or ``orchestrate.py resume``); until then the run waits."""
+
+    def decide(self, ctx: DecisionContext) -> Decided | None:
+        return None
+
+
 def _sha256(data: bytes) -> str:
     import hashlib
 

@@ -48,7 +48,9 @@ uv run python -m shree_orchestrator demo   # phases 1-7 with stub jobs (resume, 
 ```
 
 DEV runs on real recordings: `scripts\dev\run_video.cmd RECORDING Name [TASKS]` (laptop; wraps
-`scripts/dev/orchestrate.py run|resume|status`). Resumable: finished steps come from the manifests.
+`scripts/dev/orchestrate.py run|resume|status|cloud-start`). Resumable: finished steps come from the manifests.
+Cloud flow (M3-02): `job-events` -> callback-api -> ADK session resumes -> `Workflow.advance`; a 10-min sweep
+advances active runs. Preflight/QC checks still run on the laptop until qc-job (#25).
 
 CI (`.github/workflows/ci.yml`): path-filtered jobs `lint`, `unit tests`, `contracts`, `media golden checks`,
 `orchestrator evals`, `docker build (shree-media)`, `terraform`, `security`, all gathered in the one required
@@ -62,8 +64,8 @@ check **`ci-ok`**. Any change under `.github/workflows/` runs every job.
 | `media/` | `shree_media` | Port of the laptop scripts (M1). Pure functions, no cloud calls |
 | `jobs/` | `shree_jobs` + `jobs/Dockerfile` (`shree-media` image) | Cloud Run Jobs: intake, analyze, assets, render, qc (M2) |
 | `orchestrator/` | `shree_orchestrator` | Workflow of phases 1-7 over the jobs (M3-01); ADK app on Agent Runtime (M3-02, M3-09) |
-| `services/` | `intake_api`, `callback_api`, `review_ui` | Cloud Run services (M4, M5) |
-| `infra/` | Terraform | `modules/{project_base,storage,core}`, `envs/{dev,prd}`, provider `hashicorp/google ~> 8.12` |
+| `services/` | `intake_api`, `callback_api`, `review_ui` | Cloud Run services (callback-api M3-02; M4, M5) |
+| `infra/` | Terraform | `modules/{project_base,storage,core,jobs,ci_deploy,orchestration}` (orchestration: dev only), `envs/{dev,prd}`, provider `hashicorp/google ~> 8.12` |
 | `evals/` | `shree_evals` | Golden videos + LLM node evals |
 | `tools/jinni_uploader/` | `jinni_uploader` | Laptop upload to `shree-raw` (M4) |
 
@@ -75,6 +77,9 @@ check **`ci-ok`**. Any change under `.github/workflows/` runs every job.
 - Orchestrator: ADK on Agent Runtime. Phases 1-7 are a fixed workflow in code; the LLM is used only in
   6 judgment nodes (chapters + sun sign, retakes, card-drawing pauses, card text, B-roll moments, QC of
   stills), each returning JSON that code validates. Long waits use long-running tools; job events resume.
+  State lives in the work bucket (phase manifests + create-only attempt claims, so a step never runs
+  twice); Firestore `orchestrations/` mirrors it and `job_events/` drops duplicate deliveries. Until
+  M3-09 the ADK app runs inside callback-api (DEV).
 - Work: Cloud Run Jobs from one image. Render is split into parallel chunks; keep every task under 1 h
   (GPU task timeouts are documented as 1 h on one Google page and 12 h on another).
 - Storage: buckets `<project>-shree-{raw,work,library,output}` (work auto-deletes after 30 days),

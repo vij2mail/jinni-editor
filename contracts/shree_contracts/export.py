@@ -16,6 +16,7 @@ from shree_contracts import (
     JobEvent,
     Manifest,
     MediaProbe,
+    OrchestrationDoc,
     Pauses,
     PhaseManifest,
     Plan,
@@ -42,6 +43,7 @@ MODELS: dict[str, type[BaseModel]] = {
     "job-event": JobEvent,
     "phase-manifest": PhaseManifest,
     "video-doc": VideoDoc,
+    "orchestration-doc": OrchestrationDoc,
     "run-doc": RunDoc,
 }
 OUT = Path(__file__).resolve().parent.parent / "schemas"

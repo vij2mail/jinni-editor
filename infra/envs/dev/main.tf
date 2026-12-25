@@ -55,3 +55,19 @@ module "ci_deploy" {
 
   depends_on = [module.project_base]
 }
+
+# Event-driven orchestration (M3-02), DEV only: callback-api receives job-events (Pub/Sub push) and
+# the 10-minute sweep, and advances runs through the orchestrator's ADK app. Nothing here in prd.
+module "orchestration" {
+  source                   = "../../modules/orchestration"
+  project_id               = var.project_id
+  region                   = var.region
+  callback_service_account = module.core.service_account_emails["callback-api"]
+  callback_image           = var.callback_image
+  job_names                = module.jobs.job_names
+  work_bucket              = module.storage.bucket_names["work"]
+  job_events_topic         = module.core.job_events_topic
+  dead_letter_topic        = module.core.job_events_dead_letter_topic
+
+  depends_on = [module.project_base]
+}
