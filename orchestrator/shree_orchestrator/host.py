@@ -5,6 +5,7 @@ logic stays the same there, only the session service changes.
 
     start(video, run)      a new run (later from intake-api, M4-01), or a person's resume
     on_event(id, data)     one Pub/Sub delivery of a JobEvent: duplicate check, then resume the session
+                           (only runs handed to the cloud flow; events of laptop runs are acknowledged)
     sweep()                every active run once (a job killed before it could publish, a decisions
                            file committed from the laptop); one run's error never stops the others
 """
@@ -87,6 +88,10 @@ class Host:
             log.warning("ignored job event %s: %s", key, e)
             self.ledger.mark(key)
             return Handled("ignored", detail=str(e)[:300])
+        if not await asyncio.to_thread(self.mirror.is_cloud, event.run_id):
+            # a laptop run or an earlier run: the cloud flow never touches it
+            self.ledger.mark(key)
+            return Handled("ignored", detail=f"{event.run_id} is not handed to the cloud flow")
         outcome = await self.advance(event.video_id, event.run_id, event=event)
         self.ledger.mark(key)  # only after the advance succeeded: a failed one is redelivered
         return Handled("advanced", outcome)

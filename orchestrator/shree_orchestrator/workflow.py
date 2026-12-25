@@ -30,11 +30,10 @@ Rules:
   At most 10 attempts per phase (``JobArgs``).
 - **Failure isolation.** A failure stops this run at that step; finished phases are kept; no other run
   is touched. Failed checks and invalid decisions are not retried automatically.
-- **Spend cap.** Before a step the run's recorded spend (manifest ``cost_usd``) is compared with
-  ``max_cost_usd``; the run stops instead of spending past it.
-- **Checks are never skipped.** A check step with no checks available here waits; render never starts
-  without a passed preflight. With ``cloud_checks`` the preflight checks run as qc-job's ``preflight``
-  stage (claimed like any job); its report becomes the gate records, and a FAIL stops the run once.
+- **Spend cap.** Before a step the run's cost so far (``cost.py``: compute estimate from the manifests'
+  task-seconds + paid APIs) is compared with ``max_cost_usd``; the run stops instead of spending past it.
+- **Checks are never skipped.** A check step with no checks available here (the cloud flow, until
+  qc-job #25 runs them) waits; render never starts without a passed preflight.
 """
 
 from __future__ import annotations
@@ -49,6 +48,7 @@ from typing import Any
 
 from shree_contracts import JobArgs, JobName, Phase
 
+from shree_orchestrator.cost import total
 from shree_orchestrator.decisions import DecisionContext, DecisionError, DecisionSource, commit
 from shree_orchestrator.jobs import ExecState, JobRunner, wait
 from shree_orchestrator.layout import (
@@ -157,8 +157,10 @@ class StepLog:
     status: str  # done | running | failed | waiting | pending
     attempts: int = 0
     seconds: float = 0.0
-    cost_usd: float = 0.0
+    cost_usd: float = 0.0  # compute_usd + api_usd
     detail: str = ""
+    compute_usd: float = 0.0
+    api_usd: float = 0.0
 
 
 @dataclass
@@ -174,9 +176,18 @@ class RunReport:
     def cost_usd(self) -> float:
         return round(sum(s.cost_usd for s in self.steps), 4)
 
+    @property
+    def compute_usd(self) -> float:
+        return round(sum(s.compute_usd for s in self.steps), 4)
+
+    @property
+    def api_usd(self) -> float:
+        return round(sum(s.api_usd for s in self.steps), 4)
+
     def to_dict(self) -> dict[str, Any]:
         return {"video_id": self.video_id, "run_id": self.run_id, "outcome": self.outcome.value,
                 "failed_step": self.failed_step, "error": self.error, "cost_usd": self.cost_usd,
+                "compute_usd": self.compute_usd, "api_usd": self.api_usd,
                 "steps": [s.__dict__ for s in self.steps]}  # fmt: skip
 
 
@@ -239,8 +250,11 @@ class Workflow:
         return [m] if m else []
 
     def spent(self, video: str, run: str) -> float:
+        """Estimated compute + paid APIs of everything this run has done so far (``cost.py``)."""
         prefix = self.work_prefix(video, run)
-        return round(sum(m.cost_usd for s in self.steps(video, run) for m in self._manifests(s, prefix)), 4)
+        return round(
+            total([m for s in self.steps(video, run) for m in self._manifests(s, prefix)]).total_usd, 4
+        )
 
     # ---- advancing ----------------------------------------------------------------------------
     def advance(self, video: str, run: str, *, manual: bool = False, through: str | None = None) -> Advance:
@@ -431,6 +445,8 @@ class Workflow:
                 status = {Outcome.FAILED: "failed", Outcome.WAITING: "waiting"}.get(last.outcome, "running")
             else:
                 status = "pending"
-            rep.steps.append(StepLog(step.label, status, tries, round(sum(m.seconds for m in ms), 1),
-                                     round(sum(m.cost_usd for m in ms), 4), (last.detail or "") if mine else ""))  # fmt: skip
+            c = total(ms)
+            rep.steps.append(StepLog(step.label, status, tries, round(c.seconds, 1), round(c.total_usd, 4),
+                                     (last.detail or "") if mine else "", round(c.compute_usd, 4),
+                                     round(c.api_usd, 4)))  # fmt: skip
         return rep

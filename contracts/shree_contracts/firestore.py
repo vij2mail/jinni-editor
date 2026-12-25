@@ -69,6 +69,11 @@ class OrchestrationDoc(BaseModel):
     video_id: VideoId
     state: OrchestrationState
     active: bool = Field(description="the sweep advances active runs (running, or waiting on decisions)")
+    cloud: bool = Field(
+        default=False,
+        description="handed to the cloud flow (orchestrate.py cloud-start, callback-api /runs). Job events "
+        "and the sweep only ever advance these runs; laptop runs and earlier runs are left alone",
+    )
     step: str | None = None
     attempt: int | None = Field(default=None, ge=1)
     execution: str | None = None

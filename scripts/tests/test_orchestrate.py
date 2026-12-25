@@ -29,3 +29,13 @@ def test_build_targets_dev_with_the_checks(tmp_path: Path) -> None:
     # QC never passes without the original recording to compare against
     result = flow.qc[0][1]("50438455cd25495ebbaa22239500c9d6", "dev-virgo-50438455")
     assert not result.passed and "--original" in result.summary
+
+
+def test_cloud_smoke_names_a_new_run_and_uses_virgo() -> None:
+    from datetime import UTC, datetime
+
+    import cloud_smoke
+
+    assert cloud_smoke.smoke_run_id(datetime(2026, 12, 25, 6, 5, tzinfo=UTC)) == "smoke-20261225-0605"
+    assert cloud_smoke.VIRGO == ("50438455cd25495ebbaa22239500c9d6", "dev-virgo-50438455")
+    assert cloud_smoke.SWEEP_JOB.endswith("/jinni-editor-dev/locations/us-central1/jobs/orchestrator-sweep")
