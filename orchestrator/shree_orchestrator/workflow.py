@@ -32,8 +32,9 @@ Rules:
   is touched. Failed checks and invalid decisions are not retried automatically.
 - **Spend cap.** Before a step the run's recorded spend (manifest ``cost_usd``) is compared with
   ``max_cost_usd``; the run stops instead of spending past it.
-- **Checks are never skipped.** A check step with no checks available here (the cloud flow, until
-  qc-job #25 runs them) waits; render never starts without a passed preflight.
+- **Checks are never skipped.** A check step with no checks available here waits; render never starts
+  without a passed preflight. With ``cloud_checks`` the preflight checks run as qc-job's ``preflight``
+  stage (claimed like any job); its report becomes the gate records, and a FAIL stops the run once.
 """
 
 from __future__ import annotations
@@ -95,8 +96,10 @@ ASSETS = Step("assets", Phase.ASSETS, Kind.JOB, JobName.ASSETS)
 PREFLIGHT = Step("preflight", Phase.ASSETS, Kind.GATE)
 FINAL = Step("render", Phase.RENDER, Kind.JOB, JobName.RENDER)
 QC = Step("qc", Phase.QC, Kind.GATE)
-#: checks each gate step needs (laptop today; qc-job #25 in the cloud)
+#: checks each gate step needs (laptop, or qc-job in the cloud)
 GATE_NAMES = {"preflight": ("rules", "cut"), "qc": ("qc",)}
+#: qc-job's preflight stage runs the preflight checks in the cloud (#25)
+QC_PREFLIGHT = Step("preflight", Phase.QC, Kind.JOB, JobName.QC, "preflight")
 
 
 def render_steps(storage: Storage, work_prefix: str) -> list[Step]:
@@ -194,6 +197,7 @@ class Workflow:
     render_tasks: int = 8
     retries: int = 1  # automatic extra attempts per job step
     max_cost_usd: float | None = None
+    cloud_checks: bool = False  # run unavailable preflight checks as qc-job's preflight stage
     log: Callable[[str], None] = print
     now: Callable[[], datetime] = _now
 
@@ -350,6 +354,8 @@ class Workflow:
         gates = self._gates(step)
         missing = [n for n in GATE_NAMES[step.name] if not self._gate_passed(prefix, n)]
         unavailable = [n for n in missing if n not in gates]
+        if unavailable and self.cloud_checks and step is PREFLIGHT:
+            return self._cloud_preflight(video, run, prefix)
         if unavailable:
             detail = f"checks {', '.join(unavailable)} are not available here (laptop: orchestrate.py resume; cloud: qc-job #25)"
             return Advance(Outcome.WAITING, step.label, detail=detail)
@@ -364,6 +370,34 @@ class Workflow:
             if not result.passed:
                 failed.append(f"{name}: {result.summary}")
         return Advance(Outcome.FAILED, step.label, detail="; ".join(failed)) if failed else None
+
+    def _cloud_preflight(self, video: str, run: str, prefix: str) -> Advance | None:
+        """qc-job preflight: start it (claimed like any job), then turn its report into gate records."""
+        done = stage_manifests(self.storage, prefix, Phase.QC, "preflight")
+        if not done:
+            return self._advance_job(QC_PREFLIGHT, video, run, prefix, manual=False) or self._cloud_preflight(
+                video, run, prefix)  # fmt: skip
+        reports = {o.uri.rsplit("/", 1)[-1]: o.uri for o in done[0].outputs}
+        summary = json.loads(self.storage.read_bytes(reports["preflight.json"]))
+        failed = []
+        for name in GATE_NAMES["preflight"]:
+            if self._gate_passed(prefix, name):
+                continue
+            result = summary["checks"].get(name, "FAIL")
+            passed = result in ("PASS", "WARN")
+            recorded = [u for u in self.storage.list(f"{prefix}/gates/{name}.attempt-")
+                        if json.loads(self.storage.read_bytes(u)).get("by") == "qc-job"]  # fmt: skip
+            if recorded:  # this report was turned into a record already (a failed one: the run stays stopped)
+                failed.append(f"{name}: {result} (see {reports.get(f'{name}.json')})")
+                continue
+            attempt = 1 + len(self.storage.list(f"{prefix}/gates/{name}.attempt-"))
+            record = {"gate": name, "passed": passed, "summary": f"qc-job preflight: {result}",
+                      "details": {"report": reports.get(f"{name}.json"), "failed": summary.get("failed", {}).get(name, [])},
+                      "at": self.now().isoformat(), "by": "qc-job"}  # fmt: skip
+            create_json(self.storage, gate_uri(prefix, name, attempt), record)
+            if not passed:
+                failed.append(f"{name}: {result} (see {reports.get(f'{name}.json')})")
+        return Advance(Outcome.FAILED, "preflight", detail="; ".join(failed)) if failed else None
 
     # ---- laptop: loop until the run stops ------------------------------------------------------
     def run(

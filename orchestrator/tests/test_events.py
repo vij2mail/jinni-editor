@@ -180,3 +180,27 @@ def test_execution_state_and_mirror_docs() -> None:
     assert not doc_for(V, RUN, Advance(Outcome.WAITING, "preflight")).active
     assert not doc_for(V, RUN, Advance(Outcome.FAILED, "assets")).active
     assert doc_for(V, RUN, Advance(Outcome.RUNNING, "render:shimmer", 1, "e")).active
+
+
+def test_cloud_preflight_runs_qc_job_then_renders(tmp_path: Path) -> None:
+    wf, jobs = cloud_flow(tmp_path, cloud_checks=True)
+    while (a := wf.advance(V, RUN)).in_flight and a.step != "render:shimmer":
+        jobs.finish_all()
+    qc = [c for c in jobs.calls if c.job is JobName.QC]
+    assert len(qc) == 1 and qc[0].stage == "preflight" and qc[0].phase is Phase.QC
+    assert a.step == "render:shimmer"  # preflight passed in the cloud, render started
+    rec = json.loads(wf.storage.read_bytes(f"{PREFIX}/gates/rules.attempt-1.json"))
+    assert rec["passed"] and rec["by"] == "qc-job"
+
+
+def test_cloud_preflight_fail_stops_before_render_and_is_recorded_once(tmp_path: Path) -> None:
+    wf, jobs = cloud_flow(tmp_path, cloud_checks=True)
+    jobs.preflight = {"rules": "FAIL", "cut": "PASS"}
+    while (a := wf.advance(V, RUN)).in_flight:
+        jobs.finish_all()
+    assert a.outcome is Outcome.FAILED and a.step == "preflight" and "rules: FAIL" in (a.detail or "")
+    assert not [c for c in jobs.calls if c.job is JobName.RENDER]
+    for _ in range(3):  # later events or resumes neither retry the check nor pile up records
+        assert wf.advance(V, RUN).outcome is Outcome.FAILED
+    assert len(wf.storage.list(f"{PREFIX}/gates/rules.attempt-")) == 1
+    assert len([c for c in jobs.calls if c.job is JobName.QC]) == 1

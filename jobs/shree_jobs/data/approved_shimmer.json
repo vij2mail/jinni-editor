@@ -1,0 +1,84 @@
+{
+  "source": "approved package fd8bc9bdad744be4b90b29f5220e784a effects-plan_v3.json beauty.parameters",
+  "preset": "Shimmer",
+  "parameters": {
+    "skin_smoothing": {
+      "enabled": true,
+      "strength": 40
+    },
+    "texture_preservation": {
+      "enabled": true,
+      "strength": 65
+    },
+    "face_brightness": {
+      "enabled": true,
+      "strength": 35
+    },
+    "skin_tone": {
+      "enabled": true,
+      "strength": 15
+    },
+    "glow": {
+      "enabled": true,
+      "strength": 65
+    },
+    "lipstick": {
+      "enabled": true,
+      "strength": 40,
+      "color": "#E05A8A",
+      "color_name": "Glossy Rose Pink"
+    },
+    "lip_gloss": {
+      "enabled": true,
+      "strength": 50
+    },
+    "blush": {
+      "enabled": true,
+      "strength": 35,
+      "color": "#F28CA0"
+    },
+    "eyes": {
+      "enabled": true,
+      "strength": 45
+    },
+    "eyebrows": {
+      "enabled": true,
+      "strength": 25
+    },
+    "eyeshadow": {
+      "enabled": true,
+      "strength": 60,
+      "color": "#D9A07A"
+    },
+    "eyeliner": {
+      "enabled": true,
+      "strength": 20,
+      "color": "#2A1818"
+    },
+    "highlights": {
+      "enabled": true,
+      "strength": 45,
+      "color": "#FFF1E6"
+    },
+    "shimmer": {
+      "enabled": true,
+      "strength": 40,
+      "color": "#FFE7C7"
+    },
+    "facial_reshaping": {
+      "enabled": false
+    },
+    "color_grade": {
+      "enabled": true,
+      "strength": 15,
+      "warmth": 50,
+      "pink": 50
+    },
+    "tracking": {
+      "smoothing": 70,
+      "hold_frames": 15,
+      "min_confidence": 0.4,
+      "gpu": false
+    }
+  }
+}

@@ -40,6 +40,11 @@ def main(argv: list[str]) -> int:
         from shree_jobs.runtime import run
 
         return run(argv[1:], render.work)
+    if argv[0] == "qc":
+        from shree_jobs import qc
+        from shree_jobs.runtime import run
+
+        return run(argv[1:], qc.work)
     print(f"job '{argv[0]}' is not implemented yet (milestone M2)")
     return 1
 
