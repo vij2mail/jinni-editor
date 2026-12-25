@@ -70,8 +70,9 @@ module "orchestration" {
   work_bucket              = module.storage.bucket_names["work"]
   job_events_topic         = module.core.job_events_topic
   dead_letter_topic        = module.core.job_events_dead_letter_topic
-  # On once qc-job runs an image with its preflight + final stages (scripts\deploy\roll_dev_image.cmd SHA qc)
-  cloud_checks = false
+  # qc-job runs preflight + final QC in the cloud (rolled to 23fe29f with its read-only mounts, #113); render
+  # starts only after the cloud preflight passes; approval only after the cloud final QC passes.
+  cloud_checks = true
 
   depends_on = [module.project_base]
 }
