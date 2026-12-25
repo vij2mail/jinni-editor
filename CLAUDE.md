@@ -50,7 +50,9 @@ uv run python -m shree_orchestrator demo   # phases 1-7 with stub jobs (resume, 
 DEV runs on real recordings: `scripts\dev\run_video.cmd RECORDING Name [TASKS]` (laptop; wraps
 `scripts/dev/orchestrate.py run|resume|status|cloud-start`). Resumable: finished steps come from the manifests.
 Cloud flow (M3-02): `job-events` -> callback-api -> ADK session resumes -> `Workflow.advance`; a 10-min sweep
-advances active runs. Preflight/QC checks still run on the laptop until qc-job (#25).
+advances active runs. Only runs handed over with `orchestrate.py cloud-start` (`orchestrations/{run}.cloud`)
+are touched. Preflight/QC checks still run on the laptop until qc-job (#25). Smoke test: `scripts\dev\cloud_smoke.cmd`.
+Cost = compute estimate + paid APIs (`shree_orchestrator.cost`), the same in the orchestrator and the delivery report.
 
 CI (`.github/workflows/ci.yml`): path-filtered jobs `lint`, `unit tests`, `contracts`, `media golden checks`,
 `orchestrator evals`, `docker build (shree-media)`, `terraform`, `security`, all gathered in the one required

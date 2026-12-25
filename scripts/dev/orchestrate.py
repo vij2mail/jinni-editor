@@ -105,7 +105,9 @@ def finish(storage: object, report: RunReport, workshop: Path) -> int:
         f"{run}: {report.outcome.value}"
         + (f" at {report.failed_step}: {report.error}" if report.error else "")
     )
-    print(f"recorded spend ${report.cost_usd:.2f}; step log: {out.resolve()}")
+    print(
+        f"cost ${report.cost_usd:.2f} (compute estimate ${report.compute_usd:.2f} + paid APIs ${report.api_usd:.2f}); step log: {out.resolve()}"
+    )
     return 0 if report.outcome in (Outcome.AWAITING_APPROVAL, Outcome.STOPPED, Outcome.WAITING) else 1
 
 
