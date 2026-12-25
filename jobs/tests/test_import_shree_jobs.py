@@ -9,8 +9,18 @@ def test_cli_usage_and_unknown_job(capsys) -> None:  # type: ignore[no-untyped-d
     from shree_jobs.__main__ import main
 
     assert main([]) == 2
-    assert main(["qc"]) == 1
+    assert main(["nope"]) == 1
     assert "not implemented" in capsys.readouterr().out
+
+
+def test_cli_dispatches_qc(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    import shree_jobs.runtime
+    from shree_jobs import qc
+    from shree_jobs.__main__ import main
+
+    seen = {}
+    monkeypatch.setattr(shree_jobs.runtime, "run", lambda argv, work: seen.setdefault("work", work) and 0)
+    assert main(["qc", "--args-json", "{}"]) == 0 and seen["work"] is qc.work
 
 
 def test_cli_dispatches_smoke(monkeypatch) -> None:  # type: ignore[no-untyped-def]

@@ -34,6 +34,8 @@ class LocalJobs:
     #: execution name -> its state; ``hold`` keeps new executions running until ``finish_all``
     executions: dict[str, ExecState] = field(default_factory=dict)
     hold: bool = False
+    #: what the stub qc-job preflight reports per check
+    preflight: dict[str, str] = field(default_factory=lambda: {"rules": "PASS", "cut": "PASS"})
     _held: dict[str, JobArgs] = field(default_factory=dict)
 
     def start(self, args: JobArgs) -> str:
@@ -87,6 +89,11 @@ class LocalJobs:
             elif args.job is JobName.ASSETS:
                 plan = {"pro": {"grade": {"enabled": self.pro}, "camera": {"enabled": False}}}
                 (out / "effects-plan.json").write_text(json.dumps(plan))
+            elif args.job is JobName.QC:
+                for name, result in self.preflight.items():
+                    (out / f"{name}.json").write_text(json.dumps({"result": result}))
+                worst = "FAIL" if "FAIL" in self.preflight.values() else "PASS"
+                (out / "preflight.json").write_text(json.dumps({"result": worst, "checks": self.preflight}))
             elif args.stage:
                 (out / f"{args.stage}-chunk.mp4").write_bytes(b"chunk")
             else:
