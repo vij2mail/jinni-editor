@@ -48,13 +48,19 @@ def doc_for(video: str, run: str, a: Advance, at: datetime | None = None) -> Orc
 
 
 class RunMirror(Protocol):
-    def put(self, doc: OrchestrationDoc) -> None: ...
-
-    def activate(self, video: str, run: str) -> None:
-        """Mark a run for the sweep (a new run, or a person's resume from the cloud side)."""
+    def put(self, doc: OrchestrationDoc) -> None:
+        """Record where the run stands. Never changes ``cloud``: only ``activate`` sets it."""
         ...
 
-    def active(self) -> list[tuple[str, str]]: ...
+    def activate(self, video: str, run: str) -> None:
+        """Hand a run to the cloud flow (``cloud`` and ``active``): a new run or a person's resume."""
+        ...
+
+    def is_cloud(self, run: str) -> bool: ...
+
+    def active(self) -> list[tuple[str, str]]:
+        """Runs the sweep advances: handed to the cloud flow and active."""
+        ...
 
 
 class EventLedger(Protocol):
@@ -75,16 +81,19 @@ class MemoryMirror:
         self.docs: dict[str, OrchestrationDoc] = {}
 
     def put(self, doc: OrchestrationDoc) -> None:
-        self.docs[doc.run_id] = doc
+        old = self.docs.get(doc.run_id)
+        self.docs[doc.run_id] = doc.model_copy(update={"cloud": bool(old and old.cloud)})
 
     def activate(self, video: str, run: str) -> None:
-        old = self.docs.get(run)
-        self.docs[run] = (old or OrchestrationDoc(run_id=run, video_id=video, state=OrchestrationState.RUNNING,
-                                                  active=True, updated_at=datetime.now(UTC))).model_copy(
-            update={"active": True})  # fmt: skip
+        old = self.docs.get(run) or OrchestrationDoc(run_id=run, video_id=video, state=OrchestrationState.RUNNING,
+                                                     active=True, updated_at=datetime.now(UTC))  # fmt: skip
+        self.docs[run] = old.model_copy(update={"active": True, "cloud": True})
+
+    def is_cloud(self, run: str) -> bool:
+        return bool(self.docs.get(run) and self.docs[run].cloud)
 
     def active(self) -> list[tuple[str, str]]:
-        return [(d.video_id, d.run_id) for d in self.docs.values() if d.active]
+        return [(d.video_id, d.run_id) for d in self.docs.values() if d.active and d.cloud]
 
 
 class MemoryLedger:
@@ -106,21 +115,25 @@ class FirestoreMirror:
             client = firestore.Client(project=project)
         self.col = client.collection("orchestrations")
 
-    def put(self, doc: OrchestrationDoc) -> None:
-        self.col.document(doc.run_id).set(doc.model_dump(mode="python"))
+    def put(self, doc: OrchestrationDoc) -> None:  # merge: an existing "cloud" flag is kept
+        self.col.document(doc.run_id).set(doc.model_dump(mode="python", exclude={"cloud"}), merge=True)
 
     def activate(self, video: str, run: str) -> None:
         ref = self.col.document(run)
-        snap = ref.get()
-        if snap.exists:
-            ref.update({"active": True, "updated_at": datetime.now(UTC)})
+        if ref.get().exists:
+            ref.update({"active": True, "cloud": True, "updated_at": datetime.now(UTC)})
         else:
-            self.put(OrchestrationDoc(run_id=run, video_id=video, state=OrchestrationState.RUNNING, active=True,
-                                      updated_at=datetime.now(UTC)))  # fmt: skip
+            doc = OrchestrationDoc(run_id=run, video_id=video, state=OrchestrationState.RUNNING, active=True,
+                                   cloud=True, updated_at=datetime.now(UTC))  # fmt: skip
+            ref.set(doc.model_dump(mode="python"))
+
+    def is_cloud(self, run: str) -> bool:
+        snap = self.col.document(run).get()
+        return bool(snap.exists and (snap.to_dict() or {}).get("cloud") is True)
 
     def active(self) -> list[tuple[str, str]]:
-        return [(d.get("video_id"), d.get("run_id")) for d in
-                (s.to_dict() for s in self.col.where("active", "==", True).stream())]  # fmt: skip
+        docs = (s.to_dict() or {} for s in self.col.where("active", "==", True).stream())
+        return [(d["video_id"], d["run_id"]) for d in docs if d.get("cloud") is True]
 
 
 class FirestoreLedger:

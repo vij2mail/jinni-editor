@@ -29,8 +29,12 @@ Agent Runtime deployment (M3-09).
   are skipped by the job. At most 10 attempts per phase (`JobArgs`).
 - **Failure isolation.** A failure stops only this run, at that step, with the error in the report.
   Gates and invalid decisions are not retried.
-- **Spend.** Each step's `cost_usd` comes from its manifest (transcribe.so today, Gemini later).
-  `max_cost_usd` stops the run before a step once the recorded spend has reached it.
+- **Cost** (`cost.py`, one model for the orchestrator and the delivery report): compute estimate (the
+  manifests' task-seconds x the job's Terraform vCPU/GiB x list price) + paid APIs (manifest `cost_usd`:
+  transcribe.so, later Gemini). `max_cost_usd` stops the run before a step once the total reaches it.
+- **Cloud opt-in.** callback-api advances only runs handed to the cloud flow (`orchestrations/{run}.cloud`,
+  set by `orchestrate.py cloud-start` or `POST /runs`). Events of laptop runs and earlier runs are
+  acknowledged and left alone; the sweep skips them too.
 - **Checks are never skipped.** Preflight needs `rules` and `cut`, QC needs `qc`, recorded in
   `gates/<name>.attempt-<n>.json` wherever they ran. Where they are not available (the cloud flow
   until qc-job #25) the run waits; render never starts without a passed preflight.
