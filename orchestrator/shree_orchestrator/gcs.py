@@ -1,0 +1,58 @@
+"""Cloud Storage for the orchestrator: read manifests, create-only writes of its own records.
+
+The same rules as ``shree_jobs.runtime.storage.GcsStorage`` (``if_generation_match=0``, so nothing is
+ever replaced), without that package's media dependencies, so callback-api's image stays small.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+
+@dataclass(frozen=True)
+class Stat:
+    uri: str
+    bytes: int
+
+
+def _split(uri: str) -> tuple[str, str]:
+    if not uri.startswith("gs://"):
+        raise ValueError(f"not a gs:// URI: {uri}")
+    bucket, _, name = uri[5:].partition("/")
+    return bucket, name
+
+
+class GcsStore:
+    def __init__(self, client: Any = None) -> None:
+        if client is None:
+            from google.cloud import storage
+
+            client = storage.Client()
+        self.client = client
+
+    def stat(self, uri: str) -> Stat | None:
+        bucket, name = _split(uri)
+        blob = self.client.bucket(bucket).get_blob(name)
+        return None if blob is None else Stat(uri, int(blob.size or 0))
+
+    def read_bytes(self, uri: str) -> bytes:
+        bucket, name = _split(uri)
+        data: bytes = self.client.bucket(bucket).blob(name).download_as_bytes()
+        return data
+
+    def write_bytes(self, uri: str, data: bytes, content_type: str | None = None) -> Stat:
+        from google.api_core.exceptions import PreconditionFailed
+
+        bucket, name = _split(uri)
+        try:
+            self.client.bucket(bucket).blob(name).upload_from_string(
+                data, content_type=content_type or "application/octet-stream", if_generation_match=0
+            )
+        except PreconditionFailed as e:
+            raise FileExistsError(uri) from e
+        return Stat(uri, len(data))
+
+    def list(self, prefix: str) -> list[str]:
+        bucket, name = _split(prefix if "/" in prefix[5:] else prefix + "/")
+        return [f"gs://{bucket}/{b.name}" for b in self.client.list_blobs(bucket, prefix=name)]

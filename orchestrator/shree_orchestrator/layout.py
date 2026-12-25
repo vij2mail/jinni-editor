@@ -7,8 +7,9 @@ create-only records of its own: the decisions phase and gate results.
 
 from __future__ import annotations
 
+import json
 import re
-from typing import Protocol
+from typing import Any, Protocol
 
 from shree_contracts import Phase, PhaseManifest
 
@@ -90,17 +91,36 @@ def next_attempt(storage: Storage, work_prefix: str, phase: Phase, stage: str | 
     return max(seen, default=0) + 1
 
 
-def claim_attempt(storage: Storage, work_prefix: str, phase: Phase, stage: str | None, record: bytes) -> int:
-    """Reserve the next attempt number with a create-only claim file holding ``record``; returns it.
-    Two orchestrators racing on one run get different numbers (the loser's create fails, it moves on)."""
-    for _ in range(MAX_ATTEMPT + 1):
-        n = next_attempt(storage, work_prefix, phase, stage)
-        if n > MAX_ATTEMPT:
-            return n
-        try:
-            storage.write_bytes(join(phase_dir(work_prefix, phase, stage), f"attempt-{n}.orchestrator.json"),
-                                record, "application/json")  # fmt: skip
-            return n
-        except FileExistsError:
-            continue
-    return MAX_ATTEMPT + 1
+def claim_uri(work_prefix: str, phase: Phase, stage: str | None, n: int) -> str:
+    return join(phase_dir(work_prefix, phase, stage), f"attempt-{n}.orchestrator.json")
+
+
+def execution_uri(work_prefix: str, phase: Phase, stage: str | None, n: int) -> str:
+    return join(phase_dir(work_prefix, phase, stage), f"attempt-{n}.execution.json")
+
+
+def claims(storage: Storage, work_prefix: str, phase: Phase, stage: str | None) -> list[int]:
+    """Attempt numbers the orchestrator claimed for this phase (or stage), in order."""
+    prefix = phase_dir(work_prefix, phase, stage) + "/"
+    found = []
+    for u in storage.list(prefix):
+        rel = u[len(prefix) :]
+        if rel.startswith("attempt-") and rel.endswith(".orchestrator.json") and "/" not in rel:
+            found.append(int(rel[len("attempt-") : -len(".orchestrator.json")]))
+    return sorted(found)
+
+
+def read_json(storage: Storage, uri: str) -> dict[str, Any] | None:
+    if storage.stat(uri) is None:
+        return None
+    data: dict[str, Any] = json.loads(storage.read_bytes(uri))
+    return data
+
+
+def create_json(storage: Storage, uri: str, record: dict[str, Any]) -> bool:
+    """Create-only write; False when the object already exists (someone else got there first)."""
+    try:
+        storage.write_bytes(uri, json.dumps(record, indent=2).encode(), "application/json")
+    except FileExistsError:
+        return False
+    return True

@@ -5,7 +5,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from shree_jobs.runtime import LocalStorage, MemoryStatus
+from shree_jobs.runtime import LocalStorage
 from shree_orchestrator.jobs import CloudRunJobs
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "dev"))
@@ -19,7 +19,7 @@ def test_names_follow_the_existing_runs() -> None:
 
 def test_build_targets_dev_with_the_checks(tmp_path: Path) -> None:
     flow = orchestrate.build(LocalStorage(tmp_path), original=None, name="Virgo", out_dir=tmp_path,
-                             tasks=4, max_cost=2.0, recorder=MemoryStatus())  # fmt: skip
+                             tasks=4, max_cost=2.0)  # fmt: skip
     assert isinstance(flow.jobs, CloudRunJobs) and flow.jobs.project == "jinni-editor-dev"
     assert flow.work_bucket == "gs://jinni-editor-dev-shree-work"
     assert flow.library_prefix == "gs://jinni-editor-dev-shree-library"

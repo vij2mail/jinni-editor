@@ -1,26 +1,39 @@
+# ruff: noqa: E501
 """Phases 1-7 as code: one run of one recording, from the raw upload to a render waiting for approval.
 
-    1-intake      intake-job                    verify the upload, proxy, audio
-    2-analysis    analyze-job                   Whisper + transcribe.so + pauses -> words, sentences, sections
-    3/4-decisions DecisionSource                EditDecisions (LLM nodes M3-03..06; reviewed file until then)
-    5-assets      assets-job                    plan, effects-plan, graphics, subtitles, B-roll package
-    preflight     gate                          editing-rule checks + cut check, before any render spend
+    1-intake      intake-job                     verify the upload, proxy, audio
+    2-analysis    analyze-job                    Whisper + transcribe.so + pauses -> words, sentences
+    4-decisions   DecisionSource                 EditDecisions (LLM nodes M3-03..06; reviewed file for now)
+    5-assets      assets-job                     plan, effects-plan, graphics, subtitles, B-roll package
+    preflight     gates                          editing-rule checks + cut check, before any render spend
     6-render      render-job shimmer, [pro,] final   HQ_1080 chunks in parallel, final from the original
-    7-qc          gate (qc-job, M2-06)          integrity, framing, colour, detail against the original
+    7-qc          gates (qc-job, M2-06)          integrity, framing, colour, detail against the original
                   -> awaiting approval (M5)
 
-Rules the engine keeps:
+``advance`` never waits. It looks at the run, does the next thing that can be done now (start a job,
+commit decisions, run a check) and returns. A job event, the sweep or the laptop runner calls it again.
+``run`` (laptop) loops over ``advance`` and polls the job it started.
 
-- **The manifests are the state.** A step is done when its phase manifest (or every task manifest of
-  a parallel stage) exists. Re-running a run resumes at the first unfinished step; nothing finished
-  is repeated or overwritten. Firestore ``runs/{run}`` mirrors it for people (M5 review UI).
-- **Retries** get a new orchestrator attempt number (``JobArgs.attempt``), so a retry writes into its
-  own folder; inside a parallel stage, tasks that already finished are skipped by the job itself.
-- **Failure isolation.** A failure stops this run at that step with the error recorded; finished
-  phases are kept for the resume, and no other run is touched. Gates and invalid decisions are never
-  retried (they would fail the same way).
-- **Spend cap.** Before each step the run's spend so far (from the manifests) is checked against
+Rules:
+
+- **Persistent state = the work bucket.** A step is done when its phase manifest exists (all task
+  manifests for a parallel render stage). Every job start is claimed first, create-only, as
+  ``<phase>/attempt-<n>.orchestrator.json``, then its execution is recorded as
+  ``attempt-<n>.execution.json``. Firestore only mirrors this (``orchestrations/{run}``).
+- **Never two executions of one step.** A step with a claimed attempt whose execution is still
+  running (or is being started) is only watched. Two orchestrators racing for the same attempt number
+  cannot both claim it, and the loser starts nothing. So duplicate events, the sweep and a laptop
+  run at the same time never start a second render or transcription.
+- **Retries.** When the latest attempt failed, the next is claimed under a new number (its own output
+  folder). Automatic retries stop after ``1 + retries`` failures in a row; a manual resume allows one
+  more round. Finished render tasks are skipped by the job; transcribe.so reuses its transcription.
+  At most 10 attempts per phase (``JobArgs``).
+- **Failure isolation.** A failure stops this run at that step; finished phases are kept; no other run
+  is touched. Failed checks and invalid decisions are not retried automatically.
+- **Spend cap.** Before a step the run's recorded spend (manifest ``cost_usd``) is compared with
   ``max_cost_usd``; the run stops instead of spending past it.
+- **Checks are never skipped.** A check step with no checks available here (the cloud flow, until
+  qc-job #25 runs them) waits; render never starts without a passed preflight.
 """
 
 from __future__ import annotations
@@ -31,21 +44,28 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Any, Protocol
+from typing import Any
 
-from shree_contracts import JobArgs, JobName, JobStatus, Phase
+from shree_contracts import JobArgs, JobName, Phase
 
 from shree_orchestrator.decisions import DecisionContext, DecisionError, DecisionSource, commit
-from shree_orchestrator.jobs import JobRunner
+from shree_orchestrator.jobs import ExecState, JobRunner, wait
 from shree_orchestrator.layout import (
     MAX_ATTEMPT,
     Storage,
-    claim_attempt,
+    claim_uri,
+    claims,
+    create_json,
+    execution_uri,
     gate_uri,
     manifest_uri,
+    read_json,
     read_manifest,
     stage_manifests,
 )
+
+#: a claim with no recorded execution after this long is a start that crashed
+STALE_CLAIM_S = 600
 
 
 class Kind(StrEnum):
@@ -73,7 +93,10 @@ ANALYSIS = Step("analysis", Phase.ANALYSIS, Kind.JOB, JobName.ANALYZE)
 DECISIONS = Step("decisions", Phase.DECISIONS, Kind.DECISIONS)
 ASSETS = Step("assets", Phase.ASSETS, Kind.JOB, JobName.ASSETS)
 PREFLIGHT = Step("preflight", Phase.ASSETS, Kind.GATE)
+FINAL = Step("render", Phase.RENDER, Kind.JOB, JobName.RENDER)
 QC = Step("qc", Phase.QC, Kind.GATE)
+#: checks each gate step needs (laptop today; qc-job #25 in the cloud)
+GATE_NAMES = {"preflight": ("rules", "cut"), "qc": ("qc",)}
 
 
 def render_steps(storage: Storage, work_prefix: str) -> list[Step]:
@@ -85,8 +108,10 @@ def render_steps(storage: Storage, work_prefix: str) -> list[Step]:
     pro = json.loads(storage.read_bytes(plan_uri)).get("pro") or {}
     has_pro = (pro.get("camera") or {}).get("enabled") or (pro.get("grade") or {}).get("enabled")
     stages = ["shimmer", "pro"] if has_pro else ["shimmer"]
-    render = [Step("render", Phase.RENDER, Kind.JOB, JobName.RENDER, s, parallel=True) for s in stages]
-    return [*render, Step("render", Phase.RENDER, Kind.JOB, JobName.RENDER)]
+    return [
+        *(Step("render", Phase.RENDER, Kind.JOB, JobName.RENDER, s, parallel=True) for s in stages),
+        FINAL,
+    ]
 
 
 @dataclass(frozen=True)
@@ -99,26 +124,34 @@ class GateResult:
 Gate = Callable[[str, str], GateResult]  # (video_id, run_id) -> result
 
 
-class Recorder(Protocol):
-    """``shree_jobs.runtime.status.StatusStore``: Firestore ``runs/{run}.phases`` for people to read."""
-
-    def start(self, run_id: str, phase: Phase, at: datetime) -> None: ...
-
-    def finish(self, run_id: str, phase: Phase, status: JobStatus, at: datetime, cost_usd: float) -> None: ...
-
-
 class Outcome(StrEnum):
+    STARTED = "started"  # a job execution was started by this call
+    RUNNING = "running"  # a job execution is in flight (or being started); nothing to do now
     AWAITING_APPROVAL = "awaiting_approval"  # rendered and QC passed (M5 takes over)
     STOPPED = "stopped"  # reached the requested last step
-    WAITING = "waiting"  # decisions not available yet
+    WAITING = "waiting"  # decisions or checks are not available here yet
     FAILED = "failed"
     SPEND_CAP = "spend_cap"
+
+
+@dataclass(frozen=True)
+class Advance:
+    outcome: Outcome
+    step: str | None = None
+    attempt: int | None = None
+    execution: str | None = None
+    detail: str | None = None
+    cost_usd: float = 0.0
+
+    @property
+    def in_flight(self) -> bool:
+        return self.outcome in (Outcome.STARTED, Outcome.RUNNING)
 
 
 @dataclass
 class StepLog:
     step: str
-    status: str  # done (already finished) | ran | failed | waiting | skipped-cap
+    status: str  # done | running | failed | waiting | pending
     attempts: int = 0
     seconds: float = 0.0
     cost_usd: float = 0.0
@@ -129,7 +162,7 @@ class StepLog:
 class RunReport:
     video_id: str
     run_id: str
-    outcome: Outcome = Outcome.FAILED
+    outcome: Outcome
     steps: list[StepLog] = field(default_factory=list)
     failed_step: str | None = None
     error: str | None = None
@@ -139,21 +172,13 @@ class RunReport:
         return round(sum(s.cost_usd for s in self.steps), 4)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "video_id": self.video_id,
-            "run_id": self.run_id,
-            "outcome": self.outcome.value,
-            "failed_step": self.failed_step,
-            "error": self.error,
-            "cost_usd": self.cost_usd,
-            "steps": [s.__dict__ for s in self.steps],
-        }
+        return {"video_id": self.video_id, "run_id": self.run_id, "outcome": self.outcome.value,
+                "failed_step": self.failed_step, "error": self.error, "cost_usd": self.cost_usd,
+                "steps": [s.__dict__ for s in self.steps]}  # fmt: skip
 
 
-class StepError(RuntimeError):
-    def __init__(self, message: str, *, retry: bool = True) -> None:
-        super().__init__(message)
-        self.retry = retry
+def _now() -> datetime:
+    return datetime.now(UTC)
 
 
 @dataclass
@@ -166,26 +191,26 @@ class Workflow:
     library_prefix: str | None = None  # every B-roll clip must exist here
     preflight: list[tuple[str, Gate]] = field(default_factory=list)
     qc: list[tuple[str, Gate]] = field(default_factory=list)
-    recorder: Recorder | None = None
     render_tasks: int = 8
-    retries: int = 1  # extra attempts per job step
+    retries: int = 1  # automatic extra attempts per job step
     max_cost_usd: float | None = None
     log: Callable[[str], None] = print
+    now: Callable[[], datetime] = _now
 
     def work_prefix(self, video: str, run: str) -> str:
         return f"{self.work_bucket}/{video}/{run}"
 
     # ---- state -------------------------------------------------------------------------------
-    def is_done(self, step: Step, video: str, run: str) -> bool:
-        prefix = self.work_prefix(video, run)
-        if step.kind is Kind.GATE:
-            return all(self._gate_passed(prefix, name) for name, _ in self._gates(step))
-        if step.stage:
-            return bool(stage_manifests(self.storage, prefix, step.phase, step.stage))
-        return self.storage.stat(manifest_uri(prefix, step.phase)) is not None
+    def steps(self, video: str, run: str) -> list[Step]:
+        """The run's steps; render stages are known once 5-assets exists."""
+        try:
+            render = render_steps(self.storage, self.work_prefix(video, run))
+        except RuntimeError:
+            render = [FINAL]
+        return [INTAKE, ANALYSIS, DECISIONS, ASSETS, PREFLIGHT, *render, QC]
 
-    def _gates(self, step: Step) -> list[tuple[str, Gate]]:
-        return self.preflight if step is PREFLIGHT else self.qc
+    def _gates(self, step: Step) -> dict[str, Gate]:
+        return dict(self.preflight if step is PREFLIGHT else self.qc)
 
     def _gate_passed(self, prefix: str, name: str) -> bool:
         return any(
@@ -193,159 +218,185 @@ class Workflow:
             for u in self.storage.list(f"{prefix}/gates/{name}.attempt-")
         )
 
-    def spent(self, step: Step, video: str, run: str) -> float:
-        """Recorded spend of a finished step (manifest cost_usd: transcribe.so, Gemini, ...)."""
+    def is_done(self, step: Step, video: str, run: str) -> bool:
         prefix = self.work_prefix(video, run)
-        if step.kind is Kind.GATE:
-            return 0.0
+        if step.kind is Kind.GATE:  # every required check passed, wherever it ran
+            return all(self._gate_passed(prefix, n) for n in GATE_NAMES[step.name])
         if step.stage:
-            return sum(m.cost_usd for m in stage_manifests(self.storage, prefix, step.phase, step.stage))
+            return bool(stage_manifests(self.storage, prefix, step.phase, step.stage))
+        return self.storage.stat(manifest_uri(prefix, step.phase)) is not None
+
+    def _manifests(self, step: Step, prefix: str) -> list[Any]:
+        if step.kind is Kind.GATE:
+            return []
+        if step.stage:
+            return stage_manifests(self.storage, prefix, step.phase, step.stage)
         m = read_manifest(self.storage, manifest_uri(prefix, step.phase))
-        return m.cost_usd if m else 0.0
+        return [m] if m else []
 
-    def steps(self, video: str, run: str) -> list[Step]:
-        """The run's steps; render stages are known once 5-assets exists."""
-        head = [INTAKE, ANALYSIS, DECISIONS, ASSETS, PREFLIGHT]
-        try:
-            render = render_steps(self.storage, self.work_prefix(video, run))
-        except RuntimeError:
-            render = [Step("render", Phase.RENDER, Kind.JOB, JobName.RENDER)]
-        return [*head, *render, QC]
+    def spent(self, video: str, run: str) -> float:
+        prefix = self.work_prefix(video, run)
+        return round(sum(m.cost_usd for s in self.steps(video, run) for m in self._manifests(s, prefix)), 4)
 
-    # ---- running ------------------------------------------------------------------------------
-    def run(self, video: str, run: str, *, through: str | None = None) -> RunReport:
-        """Run (or resume) the run up to and including the step named ``through`` (default: all)."""
-        report = RunReport(video, run)
+    # ---- advancing ----------------------------------------------------------------------------
+    def advance(self, video: str, run: str, *, manual: bool = False, through: str | None = None) -> Advance:
+        """Do the next thing that can be done now for this run and return what happened."""
+        prefix = self.work_prefix(video, run)
         i = 0
         while True:
-            steps = self.steps(video, run)  # recomputed: render stages appear after assets
+            steps = self.steps(video, run)  # recomputed: render stages appear once assets exist
             if i >= len(steps):
-                report.outcome = Outcome.AWAITING_APPROVAL
-                return report
+                return Advance(Outcome.AWAITING_APPROVAL, cost_usd=self.spent(video, run))
             step = steps[i]
             i += 1
-            if self.is_done(step, video, run):
-                note = "no checks configured" if step.kind is Kind.GATE and not self._gates(step) else ""
-                report.steps.append(
-                    StepLog(step.label, "done", cost_usd=self.spent(step, video, run), detail=note)
-                )
-            else:
-                if self.max_cost_usd is not None and report.cost_usd >= self.max_cost_usd:
-                    report.steps.append(StepLog(step.label, "skipped-cap"))
-                    report.outcome, report.failed_step = Outcome.SPEND_CAP, step.label
-                    report.error = f"spent ${report.cost_usd:.2f} >= cap ${self.max_cost_usd:.2f}"
-                    self.log(f"{step.label}: not started, {report.error}")
-                    return report
-                entry = self._run_step(step, video, run)
-                report.steps.append(entry)
-                if entry.status == "waiting":
-                    report.outcome, report.failed_step = Outcome.WAITING, step.label
-                    report.error = entry.detail
-                    return report
-                if entry.status == "failed":
-                    report.outcome, report.failed_step, report.error = (
-                        Outcome.FAILED,
-                        step.label,
-                        entry.detail,
-                    )
-                    return report
-            if through is not None and step.name == through and step.stage is None:
-                report.outcome = Outcome.STOPPED
-                return report
-
-    def _run_step(self, step: Step, video: str, run: str) -> StepLog:
-        started = time.monotonic()
-        # single-task jobs record their own phase; the orchestrator records the rest (not preflight)
-        owned = (
-            step.kind is Kind.DECISIONS or step is QC or (step.kind is Kind.JOB and step.stage is not None)
-        )
-        if self.recorder and owned:
-            self.recorder.start(run, step.phase, datetime.now(UTC))
-        attempts, error = 0, ""
-        limit = 1 + (self.retries if step.kind is Kind.JOB else 0)
-        while attempts < limit:
-            attempts += 1
-            try:
+            if not self.is_done(step, video, run):
+                spent = self.spent(video, run)
+                if self.max_cost_usd is not None and spent >= self.max_cost_usd:
+                    detail = f"recorded spend ${spent:.2f} >= cap ${self.max_cost_usd:.2f}"
+                    return Advance(Outcome.SPEND_CAP, step.label, detail=detail, cost_usd=spent)
                 if step.kind is Kind.JOB:
-                    self._job(step, video, run)
+                    a = self._advance_job(step, video, run, prefix, manual)
                 elif step.kind is Kind.DECISIONS:
-                    if not self._decide(video, run):
-                        return StepLog(step.label, "waiting", attempts, detail=(
-                            "no decisions for this video yet (LLM nodes M3-03..06; until then "
-                            f"scripts/dev/decisions/{video}.json)"))  # fmt: skip
+                    a = self._advance_decisions(video, run, prefix)
                 else:
-                    self._gate(step, video, run)
-                error = ""
-                break
-            except StepError as e:
-                error = str(e)
-                self.log(f"{step.label}: attempt {attempts} failed: {error}")
-                if not e.retry:
-                    break
-            except Exception as e:  # failure isolation: any error stops this run at this step only
-                error = f"{type(e).__name__}: {e}"
-                self.log(f"{step.label}: attempt {attempts} failed: {error}")
-                if step.kind is not Kind.JOB:
-                    break
-        seconds = round(time.monotonic() - started, 1)
-        cost = 0.0 if error else self.spent(step, video, run)
-        if self.recorder and owned:
-            status = JobStatus.FAILED if error else JobStatus.SUCCEEDED
-            self.recorder.finish(run, step.phase, status, datetime.now(UTC), cost)
-        if error:
-            return StepLog(step.label, "failed", attempts, seconds, 0.0, error)
-        self.log(f"{step.label}: done in {seconds:.0f} s" + (f" (${cost:.2f})" if cost else ""))
-        return StepLog(step.label, "ran", attempts, seconds, cost)
+                    a = self._advance_gate(step, video, run, prefix)
+                if a is not None:
+                    return a
+            if through is not None and step.name == through and step.stage is None:
+                return Advance(Outcome.STOPPED, step.label, cost_usd=self.spent(video, run))
 
-    def _job(self, step: Step, video: str, run: str) -> None:
+    def _claim(self, step: Step, prefix: str, n: int) -> dict[str, Any]:
+        return read_json(self.storage, claim_uri(prefix, step.phase, step.stage, n)) or {}
+
+    def _advance_job(self, step: Step, video: str, run: str, prefix: str, manual: bool) -> Advance | None:
+        ns = claims(self.storage, prefix, step.phase, step.stage)
+        n = ns[-1] if ns else 0
+        if n:
+            ex = read_json(self.storage, execution_uri(prefix, step.phase, step.stage, n))
+            if ex is None:
+                at = self._claim(step, prefix, n).get("at")
+                age = (self.now() - datetime.fromisoformat(at)).total_seconds() if at else 1e9
+                if age < STALE_CLAIM_S:
+                    return Advance(Outcome.RUNNING, step.label, n, detail="being started")
+                error = f"attempt {n} was claimed {age:.0f} s ago but never started"
+            elif ex.get("execution") is None:
+                error = str(ex.get("error") or "could not start")
+            else:
+                st: ExecState = self.jobs.status(ex["execution"])
+                if not st.done:
+                    return Advance(Outcome.RUNNING, step.label, n, ex["execution"])
+                if st.ok and self.is_done(step, video, run):
+                    return None  # finished between the two checks
+                error = st.error or "finished but left no complete manifest"
+            # the latest attempt failed: one more automatic attempt, or stop
+            round_start = next(
+                (k for k in reversed(ns) if self._claim(step, prefix, k).get("trigger") == "manual"), 1
+            )
+            tried = len([k for k in ns if k >= round_start])
+            if not manual and tried >= 1 + self.retries:
+                return Advance(Outcome.FAILED, step.label, n, (ex or {}).get("execution"),
+                               f"{tried} attempt(s) failed; last: {error}")  # fmt: skip
+            self.log(f"{step.label}: attempt {n} failed: {error}")
+        return self._start(step, video, run, prefix, n + 1, manual)
+
+    def _start(self, step: Step, video: str, run: str, prefix: str, n: int, manual: bool) -> Advance:
         assert step.job is not None
-        prefix = self.work_prefix(video, run)
-        claim = json.dumps({"step": step.label, "at": datetime.now(UTC).isoformat()}).encode()
-        attempt = claim_attempt(self.storage, prefix, step.phase, step.stage, claim)
-        if attempt > MAX_ATTEMPT:
-            raise StepError(f"{step.label} used all {MAX_ATTEMPT} attempts; fork a new run", retry=False)
+        if n > MAX_ATTEMPT:
+            return Advance(
+                Outcome.FAILED, step.label, n - 1, detail=f"used all {MAX_ATTEMPT} attempts; fork a new run"
+            )
+        claim = {"step": step.label, "attempt": n, "trigger": "manual" if manual else "auto",
+                 "at": self.now().isoformat()}  # fmt: skip
+        if not create_json(self.storage, claim_uri(prefix, step.phase, step.stage, n), claim):
+            return Advance(Outcome.RUNNING, step.label, n, detail="claimed by another orchestrator")
         extra = (
             {"manifest_uri": f"{self.raw_bucket}/{video}/manifest.json"} if step.job is JobName.INTAKE else {}
         )
         args = JobArgs(
-            job=step.job, video_id=video, run_id=run, phase=step.phase, work_prefix=prefix,
-            attempt=attempt, task_count=self.render_tasks if step.parallel else 1, stage=step.stage, **extra,
+            job=step.job, video_id=video, run_id=run, phase=step.phase, work_prefix=prefix, attempt=n,
+            task_count=self.render_tasks if step.parallel else 1, stage=step.stage, **extra,
         )  # fmt: skip
+        ex_uri = execution_uri(prefix, step.phase, step.stage, n)
+        record: dict[str, Any] = {"at": self.now().isoformat(), "task_count": args.task_count}
+        try:
+            execution = self.jobs.start(args)
+        except Exception as e:  # recorded, so the next advance retries at once instead of after STALE
+            create_json(
+                self.storage,
+                ex_uri,
+                {**record, "execution": None, "error": f"{type(e).__name__}: {e}"[:2000]},
+            )
+            return Advance(Outcome.RUNNING, step.label, n, detail=f"start failed: {e}")
+        create_json(self.storage, ex_uri, {**record, "execution": execution})
         self.log(
-            f"{step.label}: starting {step.job.value}-job (attempt {attempt}, {args.task_count} task(s))"
+            f"{step.label}: started {execution.rsplit('/', 1)[-1]} (attempt {n}, {args.task_count} task(s))"
         )
-        result = self.jobs.run(args)
-        if not result.ok:
-            raise StepError(f"{result.execution or step.job.value + '-job'}: {result.error}")
-        if not self.is_done(step, video, run):
-            raise StepError(f"{result.execution} finished but left no complete manifest", retry=True)
+        return Advance(Outcome.STARTED, step.label, n, execution)
 
-    def _decide(self, video: str, run: str) -> bool:
-        ctx = DecisionContext(video, run, self.work_prefix(video, run), self.storage)
+    def _advance_decisions(self, video: str, run: str, prefix: str) -> Advance | None:
+        ctx = DecisionContext(video, run, prefix, self.storage)
         decided = self.decisions.decide(ctx)
         if decided is None:
-            return False
+            detail = f"no decisions for this video yet (LLM nodes M3-03..06; until then scripts/dev/decisions/{video}.json)"
+            return Advance(Outcome.WAITING, "decisions", detail=detail)
         try:
             commit(ctx, decided, self.library_prefix)
         except DecisionError as e:
-            raise StepError(str(e), retry=False) from e
+            return Advance(Outcome.FAILED, "decisions", detail=str(e))
         self.log(f"decisions: committed from {decided.source}")
-        return True
+        return None
 
-    def _gate(self, step: Step, video: str, run: str) -> None:
-        prefix = self.work_prefix(video, run)
+    def _advance_gate(self, step: Step, video: str, run: str, prefix: str) -> Advance | None:
+        gates = self._gates(step)
+        missing = [n for n in GATE_NAMES[step.name] if not self._gate_passed(prefix, n)]
+        unavailable = [n for n in missing if n not in gates]
+        if unavailable:
+            detail = f"checks {', '.join(unavailable)} are not available here (laptop: orchestrate.py resume; cloud: qc-job #25)"
+            return Advance(Outcome.WAITING, step.label, detail=detail)
         failed = []
-        for name, gate in self._gates(step):
-            if self._gate_passed(prefix, name):
-                continue
-            result = gate(video, run)
+        for name in missing:
+            result = gates[name](video, run)
             attempt = 1 + len(self.storage.list(f"{prefix}/gates/{name}.attempt-"))
-            record = {"gate": name, "passed": result.passed, "summary": result.summary,
-                      "details": result.details, "at": datetime.now(UTC).isoformat()}  # fmt: skip
-            self.storage.write_bytes(gate_uri(prefix, name, attempt), json.dumps(record, indent=2).encode(),
-                                     "application/json")  # fmt: skip
+            record = {"gate": name, "passed": result.passed, "summary": result.summary, "details": result.details,
+                      "at": self.now().isoformat()}  # fmt: skip
+            create_json(self.storage, gate_uri(prefix, name, attempt), record)
             self.log(f"{step.label}/{name}: {'PASS' if result.passed else 'FAIL'} {result.summary}")
             if not result.passed:
                 failed.append(f"{name}: {result.summary}")
-        if failed:
-            raise StepError("; ".join(failed), retry=False)
+        return Advance(Outcome.FAILED, step.label, detail="; ".join(failed)) if failed else None
+
+    # ---- laptop: loop until the run stops ------------------------------------------------------
+    def run(
+        self, video: str, run: str, *, through: str | None = None, poll_s: float = 20.0,
+        wait_max_s: float = 2 * 3600, sleep: Callable[[float], None] = time.sleep,
+    ) -> RunReport:  # fmt: skip
+        """Advance until the run stops, waiting for each job it starts (or finds running)."""
+        manual = True  # this call is a person's resume: it may start one more round of attempts
+        while True:
+            a = self.advance(video, run, manual=manual, through=through)
+            manual = False
+            if not a.in_flight:
+                return self.report(video, run, a)
+            if a.execution:
+                wait(self.jobs, a.execution, poll_s=poll_s, wait_max_s=wait_max_s, sleep=sleep)
+            else:
+                sleep(poll_s)
+
+    def report(self, video: str, run: str, last: Advance) -> RunReport:
+        prefix = self.work_prefix(video, run)
+        rep = RunReport(video, run, last.outcome)
+        if last.outcome not in (Outcome.AWAITING_APPROVAL, Outcome.STOPPED):
+            rep.failed_step, rep.error = last.step, last.detail
+        for step in self.steps(video, run):
+            ms = self._manifests(step, prefix)
+            tries = len(claims(self.storage, prefix, step.phase, step.stage)) if step.kind is Kind.JOB else 0
+            mine = step.label == last.step
+            if self.is_done(step, video, run):
+                status = "done"
+            elif mine:
+                status = {Outcome.FAILED: "failed", Outcome.WAITING: "waiting"}.get(last.outcome, "running")
+            else:
+                status = "pending"
+            rep.steps.append(StepLog(step.label, status, tries, round(sum(m.seconds for m in ms), 1),
+                                     round(sum(m.cost_usd for m in ms), 4), (last.detail or "") if mine else ""))  # fmt: skip
+        return rep

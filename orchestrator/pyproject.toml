@@ -3,7 +3,14 @@ name = "shree-orchestrator"
 version = "0.1.0"
 description = "ADK orchestrator: workflow, LLM nodes, tools, guards (M3)."
 requires-python = ">=3.12"
-dependencies = ["shree-contracts"]
+dependencies = [
+    "shree-contracts",
+    "google-adk>=2.17.1,<3",
+    "google-cloud-firestore>=2.19",
+    "google-cloud-storage>=3.0",
+    "google-auth>=2.30",
+    "requests>=2.32",
+]
 
 [build-system]
 requires = ["hatchling>=1.25"]

@@ -1,0 +1,182 @@
+# ruff: noqa: E501
+"""Event-driven orchestration: advance never waits, never starts a step twice; the ADK host resumes on events."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+from shree_contracts import JobEvent, JobName, JobStatus, OrchestrationState, Phase
+from shree_jobs.runtime import LocalStorage
+from shree_orchestrator.host import Host
+from shree_orchestrator.jobs import execution_state
+from shree_orchestrator.local import DEMO_VIDEO, LocalJobs, StaticDecisions, demo_decisions
+from shree_orchestrator.state import MemoryLedger, MemoryMirror, doc_for
+from shree_orchestrator.workflow import Advance, Outcome, Workflow
+
+V, RUN = DEMO_VIDEO, "event-run-1"
+WORK, RAW = "gs://t-shree-work", "gs://t-shree-raw"
+PREFIX = f"{WORK}/{V}/{RUN}"
+
+
+def cloud_flow(tmp: Path, **kw: object) -> tuple[Workflow, LocalJobs]:
+    """The cloud wiring: no checks available here (they wait for the laptop / qc-job)."""
+    storage = LocalStorage(tmp)
+    jobs = LocalJobs(storage, hold=True)
+    defaults: dict[str, object] = {"decisions": StaticDecisions(demo_decisions()), "render_tasks": 3,
+                                   "log": lambda m: None}  # fmt: skip
+    defaults.update(kw)
+    return Workflow(storage, jobs, work_bucket=WORK, raw_bucket=RAW, **defaults), jobs  # type: ignore[arg-type]
+
+
+def event(job: JobName, phase: Phase, stage: str | None = None, task: int = 0) -> bytes:
+    return JobEvent(video_id=V, run_id=RUN, phase=phase, job=job, status=JobStatus.SUCCEEDED, seconds=1.0,
+                    finished_at=datetime.now(UTC), task_index=task, stage=stage).model_dump_json().encode()  # fmt: skip
+
+
+def test_a_running_step_is_watched_not_started_again(tmp_path: Path) -> None:
+    wf, jobs = cloud_flow(tmp_path)
+    first = wf.advance(V, RUN)
+    assert first.outcome is Outcome.STARTED and first.step == "intake" and first.attempt == 1
+    for _ in range(3):  # duplicate events, the sweep, a laptop resume
+        again = wf.advance(V, RUN)
+        assert again.outcome is Outcome.RUNNING and again.execution == first.execution
+    assert wf.advance(V, RUN, manual=True).outcome is Outcome.RUNNING  # a resume never starts a second one
+    assert len(jobs.calls) == 1
+
+
+def test_a_claim_being_started_blocks_others_until_it_is_stale(tmp_path: Path) -> None:
+    t0 = datetime(2026, 12, 24, tzinfo=UTC)
+    clock = {"now": t0}
+    wf, jobs = cloud_flow(tmp_path, now=lambda: clock["now"])
+    # another orchestrator claimed attempt 1 and has not recorded its execution yet
+    wf.storage.write_bytes(f"{PREFIX}/1-intake/attempt-1.orchestrator.json",
+                           json.dumps({"step": "intake", "attempt": 1, "trigger": "auto", "at": t0.isoformat()}).encode())  # fmt: skip
+    a = wf.advance(V, RUN)
+    assert a.outcome is Outcome.RUNNING and a.detail == "being started" and not jobs.calls
+    clock["now"] = t0 + timedelta(minutes=11)  # the other start crashed
+    a = wf.advance(V, RUN)
+    assert a.outcome is Outcome.STARTED and a.attempt == 2 and len(jobs.calls) == 1
+
+
+def test_a_failed_start_is_recorded_and_retried_at_once(tmp_path: Path) -> None:
+    wf, jobs = cloud_flow(tmp_path)
+    calls = {"n": 0}
+    real = jobs.start
+
+    def flaky(args):  # type: ignore[no-untyped-def]
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("HTTP 503")
+        return real(args)
+
+    jobs.start = flaky  # type: ignore[method-assign]
+    a = wf.advance(V, RUN)
+    assert a.outcome is Outcome.RUNNING and "HTTP 503" in (a.detail or "")
+    rec = json.loads(wf.storage.read_bytes(f"{PREFIX}/1-intake/attempt-1.execution.json"))
+    assert rec["execution"] is None and "HTTP 503" in rec["error"]
+    a = wf.advance(V, RUN)
+    assert a.outcome is Outcome.STARTED and a.attempt == 2
+
+
+def test_a_failed_execution_is_retried_once_then_the_run_stops(tmp_path: Path) -> None:
+    wf, jobs = cloud_flow(tmp_path)
+    jobs.fail = {(JobName.INTAKE, None): 5}
+    wf.advance(V, RUN)
+    jobs.finish_all()
+    assert wf.advance(V, RUN).attempt == 2
+    jobs.finish_all()
+    stop = wf.advance(V, RUN)
+    assert stop.outcome is Outcome.FAILED and "2 attempt(s) failed" in (stop.detail or "")
+    assert wf.advance(V, RUN).outcome is Outcome.FAILED  # the sweep does not retry a stopped run
+    assert wf.advance(V, RUN, manual=True).attempt == 3  # a person's resume does
+
+
+def test_the_cloud_flow_never_renders_without_preflight(tmp_path: Path) -> None:
+    wf, jobs = cloud_flow(tmp_path)
+    while (a := wf.advance(V, RUN)).in_flight:
+        jobs.finish_all()
+    assert a.outcome is Outcome.WAITING and a.step == "preflight"
+    assert not [c for c in jobs.calls if c.job is JobName.RENDER]
+    # the laptop records its checks; the next advance renders
+    for name in ("rules", "cut"):
+        wf.storage.write_bytes(f"{PREFIX}/gates/{name}.attempt-1.json", json.dumps({"passed": True}).encode())
+    assert wf.advance(V, RUN).step == "render:shimmer"
+
+
+def test_host_resumes_the_adk_session_on_job_events(tmp_path: Path) -> None:
+    wf, jobs = cloud_flow(tmp_path)
+    mirror, ledger = MemoryMirror(), MemoryLedger()
+    host = Host(wf, mirror, ledger)
+
+    async def scenario() -> None:
+        assert await host.start(V, RUN) == "running"
+        assert mirror.docs[RUN].state is OrchestrationState.RUNNING and mirror.docs[RUN].step == "intake"
+        session = await host.sessions.get_session(app_name="shree-orchestrator", user_id=V, session_id=RUN)
+        assert session.state["pending_call"] == "intake#1"
+        jobs.finish_all()
+        handled = await host.on_event("m-1", event(JobName.INTAKE, Phase.INTAKE))
+        assert handled.status == "advanced" and handled.outcome == "running"
+        assert [c.job for c in jobs.calls] == [JobName.INTAKE, JobName.ANALYZE]
+        # Pub/Sub redelivers the same message: nothing happens
+        assert (await host.on_event("m-1", event(JobName.INTAKE, Phase.INTAKE))).status == "duplicate"
+        assert len(jobs.calls) == 2
+        jobs.finish_all()
+        await host.on_event("m-2", event(JobName.ANALYZE, Phase.ANALYSIS))
+        jobs.finish_all()
+        await host.on_event("m-3", event(JobName.ASSETS, Phase.ASSETS))
+        assert mirror.docs[RUN].state is OrchestrationState.WAITING and mirror.docs[RUN].step == "preflight"
+        assert not mirror.docs[RUN].active  # waits for the laptop checks, not for the sweep
+
+    asyncio.run(scenario())
+
+
+def test_parallel_task_events_start_the_next_stage_once(tmp_path: Path) -> None:
+    wf, jobs = cloud_flow(tmp_path)
+    host = Host(wf, MemoryMirror(), MemoryLedger())
+    for name in ("rules", "cut"):
+        wf.storage.write_bytes(f"{PREFIX}/gates/{name}.attempt-1.json", json.dumps({"passed": True}).encode())
+
+    async def scenario() -> None:
+        await host.start(V, RUN)
+        while (await host.advance(V, RUN)) == "running" and not any(c.stage for c in jobs.calls):
+            jobs.finish_all()
+        assert jobs.calls[-1].stage == "shimmer" and jobs.calls[-1].task_count == 3
+        jobs.finish_all()
+        for task in range(3):  # one event per task, any order, some twice
+            await host.on_event(f"s-{task}", event(JobName.RENDER, Phase.RENDER, "shimmer", task))
+            await host.on_event(f"s-{task}", event(JobName.RENDER, Phase.RENDER, "shimmer", task))
+        finals = [c for c in jobs.calls if c.job is JobName.RENDER and c.stage is None]
+        assert len(finals) == 1 and len([c for c in jobs.calls if c.stage == "shimmer"]) == 1
+
+    asyncio.run(scenario())
+
+
+def test_bad_events_are_acknowledged_and_sweep_isolates_failures(tmp_path: Path) -> None:
+    wf, _ = cloud_flow(tmp_path)
+    mirror = MemoryMirror()
+    host = Host(wf, mirror, MemoryLedger())
+
+    async def scenario() -> None:
+        assert (await host.on_event("x", b"{not json")).status == "ignored"
+        mirror.activate("f" * 32, "broken-run")  # its storage holds an unreadable effects-plan
+        wf.storage.write_bytes(f"{WORK}/{'f' * 32}/broken-run/5-assets/manifest.json", b"{garbage")
+        mirror.activate(V, RUN)
+        results = await host.sweep()
+        assert results["broken-run"].startswith("error:") and results[RUN] == "running"
+
+    asyncio.run(scenario())
+
+
+def test_execution_state_and_mirror_docs() -> None:
+    assert not execution_state({"taskCount": 3, "succeededCount": 2}).done
+    ok = execution_state({"taskCount": 3, "succeededCount": 3, "completionTime": "2026-12-24T10:00:00Z"})
+    assert ok.done and ok.ok
+    bad = execution_state({"taskCount": 3, "succeededCount": 2, "failedCount": 1, "completionTime": "x"})
+    assert bad.done and not bad.ok and "1 failed" in (bad.error or "")
+    assert doc_for(V, RUN, Advance(Outcome.WAITING, "decisions")).active
+    assert not doc_for(V, RUN, Advance(Outcome.WAITING, "preflight")).active
+    assert not doc_for(V, RUN, Advance(Outcome.FAILED, "assets")).active
+    assert doc_for(V, RUN, Advance(Outcome.RUNNING, "render:shimmer", 1, "e")).active

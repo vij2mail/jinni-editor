@@ -8,3 +8,9 @@ variable "region" {
   type        = string
   default     = "us-central1"
 }
+
+variable "callback_image" {
+  description = "callback-api image (with its commit tag) for the first create; null = not created yet"
+  type        = string
+  default     = null
+}

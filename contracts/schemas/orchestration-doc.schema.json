@@ -1,0 +1,105 @@
+{
+  "$defs": {
+    "OrchestrationState": {
+      "enum": [
+        "running",
+        "waiting",
+        "awaiting_approval",
+        "failed",
+        "spend_cap"
+      ],
+      "title": "OrchestrationState",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "``orchestrations/{run_id}``: where the orchestrator left a run, for people and the sweep.\n\nNot the source of truth: the run's phase manifests and attempt claims in the work bucket are. A lost\nor stale document is rebuilt by the next advance.",
+  "properties": {
+    "active": {
+      "description": "the sweep advances active runs (running, or waiting on decisions)",
+      "title": "Active",
+      "type": "boolean"
+    },
+    "attempt": {
+      "anyOf": [
+        {
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Attempt"
+    },
+    "cost_usd": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Cost Usd",
+      "type": "number"
+    },
+    "detail": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Detail"
+    },
+    "execution": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Execution"
+    },
+    "run_id": {
+      "title": "Run Id",
+      "type": "string"
+    },
+    "state": {
+      "$ref": "#/$defs/OrchestrationState"
+    },
+    "step": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Step"
+    },
+    "updated_at": {
+      "format": "date-time",
+      "title": "Updated At",
+      "type": "string"
+    },
+    "video_id": {
+      "pattern": "^[0-9a-f]{32}$",
+      "title": "Video Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "run_id",
+    "video_id",
+    "state",
+    "active",
+    "updated_at"
+  ],
+  "title": "OrchestrationDoc",
+  "type": "object"
+}

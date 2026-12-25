@@ -18,7 +18,7 @@ from typing import Any
 
 from shree_contracts import EditDecisions, JobArgs, JobName
 
-from shree_orchestrator.jobs import JobResult
+from shree_orchestrator.jobs import ExecState
 
 DEMO_VIDEO = "0123456789abcdef0123456789abcdef"
 
@@ -31,11 +31,34 @@ class LocalJobs:
     #: (job, stage) -> how many times its first task fails (after writing a partial output)
     fail: dict[tuple[JobName, str | None], int] = field(default_factory=dict)
     calls: list[JobArgs] = field(default_factory=list)
+    #: execution name -> its state; ``hold`` keeps new executions running until ``finish_all``
+    executions: dict[str, ExecState] = field(default_factory=dict)
+    hold: bool = False
+    _held: dict[str, JobArgs] = field(default_factory=dict)
 
-    def run(self, args: JobArgs) -> JobResult:
+    def start(self, args: JobArgs) -> str:
+        self.calls.append(args)
+        name = (
+            f"projects/local/locations/here/jobs/{args.job.value}-job/executions/local-{len(self.calls):03d}"
+        )
+        if self.hold:
+            self._held[name] = args
+            self.executions[name] = ExecState(False)
+        else:
+            self.executions[name] = self._execute(args)
+        return name
+
+    def status(self, execution: str) -> ExecState:
+        return self.executions[execution]
+
+    def finish_all(self) -> None:
+        for name, args in list(self._held.items()):
+            self.executions[name] = self._execute(args)
+            del self._held[name]
+
+    def _execute(self, args: JobArgs) -> ExecState:
         from shree_jobs.runtime import MemoryEvents, MemoryStatus, TaskEnv, run_task
 
-        self.calls.append(args)
         status = MemoryStatus([args.run_id])
         ok = failed = 0
         for index in range(args.task_count):
@@ -45,8 +68,7 @@ class LocalJobs:
                 ok += 1
             except Exception:
                 failed += 1
-        name = f"{args.job.value}-local-{len(self.calls):03d}"
-        return JobResult(failed == 0, name, None if failed == 0 else f"{failed} task(s) failed", ok, failed)
+        return ExecState(True, failed == 0, None if failed == 0 else f"{failed} task(s) failed", ok, failed)
 
     def _work(self, args: JobArgs) -> Callable[[Any], None]:
         key = (args.job, args.stage)

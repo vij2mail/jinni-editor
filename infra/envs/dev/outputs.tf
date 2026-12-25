@@ -27,3 +27,8 @@ output "ci_deploy_service_account" {
   description = "GitHub Actions image-push service account (main only)"
   value       = module.ci_deploy.service_account
 }
+
+output "callback_url" {
+  description = "callback-api URL (null until callback_image is set)"
+  value       = module.orchestration.callback_url
+}

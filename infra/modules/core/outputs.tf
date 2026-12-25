@@ -12,3 +12,8 @@ output "secret_ids" {
   description = "Secret Manager secret id per secret (values are added by hand, never by Terraform)"
   value       = { for k, s in google_secret_manager_secret.this : k => s.secret_id }
 }
+
+output "job_events_dead_letter_topic" {
+  description = "Pub/Sub topic that receives job events the orchestrator could not handle after 10 attempts"
+  value       = google_pubsub_topic.job_events_dead_letter.id
+}

@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """``python -m shree_orchestrator demo``: phases 1-7 on a temporary folder with stub jobs.
 
 Shows resume, retries and the decisions wait without any cloud access. The DEV runner on real
@@ -26,7 +27,7 @@ def demo() -> int:
         source = StaticDecisions(None)
         flow = Workflow(
             storage, jobs, source, "gs://demo-shree-work", "gs://demo-shree-raw", render_tasks=4,
-            preflight=[("rules", lambda v, r: GateResult(True, "stub"))],
+            preflight=[("rules", lambda v, r: GateResult(True, "stub")), ("cut", lambda v, r: GateResult(True, "stub"))],
             qc=[("qc", lambda v, r: GateResult(True, "stub"))],
         )  # fmt: skip
         print("--- first pass: no decisions yet")

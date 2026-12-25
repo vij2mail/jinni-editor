@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime
 from pathlib import Path
 
 import pytest
-from shree_contracts import JobName, JobStatus, Phase
-from shree_jobs.runtime import LocalStorage, MemoryStatus
+from shree_contracts import JobName, Phase
+from shree_jobs.runtime import LocalStorage
 from shree_jobs.runtime.runner import manifest_uri as jobs_manifest_uri
 from shree_orchestrator import layout
 from shree_orchestrator.decisions import FileDecisions
@@ -25,7 +24,10 @@ def flow(tmp: Path, **kw: object) -> tuple[Workflow, LocalStorage, LocalJobs]:
     jobs = kw.pop("jobs", None) or LocalJobs(storage)
     defaults: dict[str, object] = {
         "decisions": StaticDecisions(demo_decisions()),
-        "preflight": [("rules", lambda v, r: GateResult(True, "ok"))],
+        "preflight": [
+            ("rules", lambda v, r: GateResult(True, "ok")),
+            ("cut", lambda v, r: GateResult(True, "ok")),
+        ],
         "qc": [("qc", lambda v, r: GateResult(True, "ok"))],
         "render_tasks": 3,
         "log": lambda m: None,
@@ -127,7 +129,8 @@ def test_decisions_from_file_are_checked_and_never_replaced(tmp_path: Path) -> N
     report = wf.run(V, RUN)
     assert report.outcome is Outcome.FAILED and report.failed_step == "decisions"
     assert "not " + V in (report.error or "")
-    assert next(s for s in report.steps if s.step == "decisions").attempts == 1  # never retried
+    assert next(s for s in report.steps if s.step == "decisions").status == "failed"
+    assert wf.run(V, RUN).failed_step == "decisions"  # the same file fails the same way, nothing committed
     (folder / f"{V}.json").write_text(demo_decisions().model_dump_json())
     assert wf.run(V, RUN).outcome is Outcome.AWAITING_APPROVAL
     # a changed file later is refused, the committed decisions stay
@@ -156,7 +159,11 @@ def test_broll_must_be_in_the_library(tmp_path: Path) -> None:
 def test_a_failed_gate_blocks_render_and_is_recorded(tmp_path: Path) -> None:
     verdict = {"passed": False}
     wf, storage, jobs = flow(
-        tmp_path, preflight=[("rules", lambda v, r: GateResult(verdict["passed"], "B-roll over card"))]
+        tmp_path,
+        preflight=[
+            ("rules", lambda v, r: GateResult(verdict["passed"], "B-roll over card")),
+            ("cut", lambda v, r: GateResult(True, "ok")),
+        ],
     )
     report = wf.run(V, RUN)
     assert report.outcome is Outcome.FAILED and report.failed_step == "preflight"
@@ -178,9 +185,11 @@ def test_spend_cap_stops_before_the_next_step(tmp_path: Path) -> None:
 def test_through_stops_after_that_step(tmp_path: Path) -> None:
     wf, _, _ = flow(tmp_path)
     report = wf.run(V, RUN, through="analysis")
-    assert report.outcome is Outcome.STOPPED and [s.step for s in report.steps] == ["intake", "analysis"]
+    assert report.outcome is Outcome.STOPPED
+    assert [s.step for s in report.steps if s.status == "done"] == ["intake", "analysis"]
     report = wf.run(V, RUN, through="render")
-    assert report.outcome is Outcome.STOPPED and report.steps[-1].step == "render"
+    assert report.outcome is Outcome.STOPPED
+    assert [s.step for s in report.steps if s.status != "done"] == ["qc"]
 
 
 def test_attempts_are_capped(tmp_path: Path) -> None:
@@ -192,16 +201,6 @@ def test_attempts_are_capped(tmp_path: Path) -> None:
     report = wf.run(V, RUN)
     assert report.outcome is Outcome.FAILED and "fork a new run" in (report.error or "")
     assert max(a.attempt for a in jobs.calls) == 10
-
-
-def test_recorder_gets_the_phases_the_jobs_do_not_record(tmp_path: Path) -> None:
-    status = MemoryStatus([RUN])
-    wf, _, _ = flow(tmp_path, recorder=status)
-    wf.run(V, RUN)
-    phases = status.runs[RUN]["phases"]
-    assert set(phases) == {Phase.DECISIONS.value, Phase.RENDER.value, Phase.QC.value}
-    assert all(p["status"] == JobStatus.SUCCEEDED for p in phases.values())
-    assert isinstance(phases[Phase.QC.value]["finished_at"], datetime)
 
 
 def test_cloud_run_request_carries_the_job_args() -> None:
