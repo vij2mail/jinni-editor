@@ -32,3 +32,8 @@ output "callback_url" {
   description = "callback-api URL (null until callback_image is set)"
   value       = module.orchestration.callback_url
 }
+
+output "intake_url" {
+  description = "intake-api URL (null until intake_image is set)"
+  value       = module.ingest.intake_url
+}

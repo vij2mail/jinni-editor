@@ -14,3 +14,9 @@ variable "callback_image" {
   type        = string
   default     = null
 }
+
+variable "intake_image" {
+  description = "intake-api image (pinned by digest) for the first create; null = not created yet"
+  type        = string
+  default     = null
+}

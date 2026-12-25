@@ -1,9 +1,9 @@
 [project]
 name = "intake-api"
 version = "0.1.0"
-description = "Upload trigger: verify SHA-256 and start a run (M4)."
+description = "Upload trigger: verify size + SHA-256 and start exactly one cloud run per recording (M4-01)."
 requires-python = ">=3.12"
-dependencies = ["shree-contracts"]
+dependencies = ["shree-contracts", "shree-orchestrator", "fastapi>=0.115", "uvicorn>=0.30", "requests>=2.32"]
 
 [build-system]
 requires = ["hatchling>=1.25"]

@@ -57,6 +57,8 @@ callback-api uses them when `cloud_checks` is on, otherwise they wait for the la
 Smoke test: `scripts\dev\cloud_smoke.cmd` (`--run RUN --check-only` / `--resume`). Full validation (checks on,
 HQ_1080 render, final QC, ledger, cost/time, awaiting approval; budget-capped): `scripts\dev\cloud_validate.cmd`.
 Cost = compute estimate + paid APIs (`shree_orchestrator.cost`), the same in the orchestrator and the delivery report.
+Ingestion (M4): `manifest.json` finalized in shree-raw -> Eventarc (#37) -> intake-api: size + SHA-256 checked,
+`uploads/{sha256}` create-only (one run per file; duplicates, conflicts and bad uploads start nothing) -> cloud run.
 
 CI (`.github/workflows/ci.yml`): path-filtered jobs `lint`, `unit tests`, `contracts`, `media golden checks`,
 `orchestrator evals`, `docker build (shree-media)`, `terraform`, `security`, all gathered in the one required
@@ -71,7 +73,7 @@ check **`ci-ok`**. Any change under `.github/workflows/` runs every job.
 | `jobs/` | `shree_jobs` + `jobs/Dockerfile` (`shree-media` image) | Cloud Run Jobs: intake, analyze, assets, render, qc (M2) |
 | `orchestrator/` | `shree_orchestrator` | Workflow of phases 1-7 over the jobs (M3-01); ADK app on Agent Runtime (M3-02, M3-09) |
 | `services/` | `intake_api`, `callback_api`, `review_ui` | Cloud Run services (callback-api M3-02; M4, M5) |
-| `infra/` | Terraform | `modules/{project_base,storage,core,jobs,ci_deploy,orchestration}` (orchestration: dev only), `envs/{dev,prd}`, provider `hashicorp/google ~> 8.12` |
+| `infra/` | Terraform | `modules/{project_base,storage,core,jobs,ci_deploy,orchestration,ingest}` (orchestration, ingest: dev only), `envs/{dev,prd}`, provider `hashicorp/google ~> 8.12` |
 | `evals/` | `shree_evals` | Golden videos + LLM node evals |
 | `tools/jinni_uploader/` | `jinni_uploader` | Laptop upload to `shree-raw` (M4) |
 

@@ -23,6 +23,7 @@ from shree_contracts import (
     RunDoc,
     Sections,
     Sentences,
+    UploadDoc,
     VideoDoc,
     Words,
 )
@@ -45,6 +46,7 @@ MODELS: dict[str, type[BaseModel]] = {
     "video-doc": VideoDoc,
     "orchestration-doc": OrchestrationDoc,
     "run-doc": RunDoc,
+    "upload-doc": UploadDoc,
 }
 OUT = Path(__file__).resolve().parent.parent / "schemas"
 

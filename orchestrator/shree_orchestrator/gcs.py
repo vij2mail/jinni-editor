@@ -53,6 +53,17 @@ class GcsStore:
             raise FileExistsError(uri) from e
         return Stat(uri, len(data))
 
+    def sha256(self, uri: str, chunk: int = 8 * 1024 * 1024) -> str:
+        """SHA-256 of an object, streamed (an original is up to ~2 GB; nothing is kept in memory)."""
+        import hashlib
+
+        bucket, name = _split(uri)
+        h = hashlib.sha256()
+        with self.client.bucket(bucket).blob(name).open("rb", chunk_size=chunk) as fh:
+            while data := fh.read(chunk):
+                h.update(data)
+        return h.hexdigest()
+
     def list(self, prefix: str) -> list[str]:
         bucket, name = _split(prefix if "/" in prefix[5:] else prefix + "/")
         return [f"gs://{bucket}/{b.name}" for b in self.client.list_blobs(bucket, prefix=name)]
