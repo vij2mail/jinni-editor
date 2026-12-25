@@ -130,6 +130,13 @@ resource "google_cloud_run_v2_service" "callback" {
         value = tostring(var.render_tasks)
       }
       dynamic "env" {
+        for_each = var.cloud_checks ? ["on"] : []
+        content {
+          name  = "SHREE_CLOUD_CHECKS"
+          value = env.value
+        }
+      }
+      dynamic "env" {
         for_each = var.max_cost_usd == null ? [] : [var.max_cost_usd]
         content {
           name  = "SHREE_MAX_COST_USD"
@@ -250,8 +257,11 @@ resource "google_cloud_scheduler_job" "sweep" {
   time_zone        = "Etc/UTC"
   attempt_deadline = local.sweep_deadline
 
+  # No retries: the next sweep comes in 10 minutes. That is Cloud Scheduler's default (retry_count 0), so
+  # retry_count is left to the server: the API omits zero values, and an explicit `retry_count = 0` showed
+  # as a change on every plan. The block needs one attribute; 5 s is the server's own default backoff.
   retry_config {
-    retry_count = 0 # the next sweep comes in 10 minutes
+    min_backoff_duration = "5s"
   }
 
   http_target {

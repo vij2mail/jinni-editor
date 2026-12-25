@@ -36,6 +36,7 @@ class LocalJobs:
     hold: bool = False
     #: what the stub qc-job preflight reports per check
     preflight: dict[str, str] = field(default_factory=lambda: {"rules": "PASS", "cut": "PASS"})
+    final_qc: str = "PASS"  # what the stub qc-job final stage reports
     _held: dict[str, JobArgs] = field(default_factory=dict)
 
     def start(self, args: JobArgs) -> str:
@@ -89,6 +90,8 @@ class LocalJobs:
             elif args.job is JobName.ASSETS:
                 plan = {"pro": {"grade": {"enabled": self.pro}, "camera": {"enabled": False}}}
                 (out / "effects-plan.json").write_text(json.dumps(plan))
+            elif args.job is JobName.QC and args.stage is None:
+                (out / "qc_report.json").write_text(json.dumps({"result": self.final_qc, "checks": []}))
             elif args.job is JobName.QC:
                 for name, result in self.preflight.items():
                     (out / f"{name}.json").write_text(json.dumps({"result": result}))

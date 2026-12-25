@@ -53,3 +53,13 @@ variable "analyze_timeout_s" {
   type        = number
   default     = 3600
 }
+
+variable "qc_gcs_mounts" {
+  description = <<-EOT
+    Buckets mounted read-only into qc-job at /mnt/gcs/<bucket> (Cloud Storage FUSE): its final QC reads the
+    original recording and the render in place (they do not fit in the in-memory disk). qc-job's account
+    already reads these buckets; a read-only mount adds no permission. [] = no mounts.
+  EOT
+  type        = list(string)
+  default     = []
+}

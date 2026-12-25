@@ -43,6 +43,8 @@ module "jobs" {
   transcribe_secret_id = module.core.secret_ids["transcribe-so-api-key"]
   # DEV: 2 h. A 17-min recording plus a queued transcription went past 1 h (dev-taurus, Dec 2026).
   analyze_timeout_s = 7200
+  # qc-job's final QC reads the original and the render in place (read-only mounts), #25. DEV only.
+  qc_gcs_mounts = [module.storage.bucket_names["raw"], module.storage.bucket_names["work"]]
 
   depends_on = [module.project_base]
 }
@@ -68,6 +70,8 @@ module "orchestration" {
   work_bucket              = module.storage.bucket_names["work"]
   job_events_topic         = module.core.job_events_topic
   dead_letter_topic        = module.core.job_events_dead_letter_topic
+  # On once qc-job runs an image with its preflight + final stages (scripts\deploy\roll_dev_image.cmd SHA qc)
+  cloud_checks = false
 
   depends_on = [module.project_base]
 }

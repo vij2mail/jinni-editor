@@ -6,7 +6,8 @@
         "waiting",
         "awaiting_approval",
         "failed",
-        "spend_cap"
+        "spend_cap",
+        "retired"
       ],
       "title": "OrchestrationState",
       "type": "string"

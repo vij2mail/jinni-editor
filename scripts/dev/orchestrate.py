@@ -12,6 +12,9 @@ and nothing is ever overwritten.
     orchestrate.py status VIDEO RUN
     orchestrate.py cloud-start VIDEO RUN     hand the run to the cloud flow (callback-api): marks it
                                              active; the next job event or sweep (10 min) advances it
+    orchestrate.py retire VIDEO RUN --reason TEXT
+                                             never advance this run again (create-only retired.json in
+                                             its work folder; nothing is deleted), e.g. a smoke-test run
 
 Until the LLM decision nodes exist (M3-03..06) the decisions step reads the reviewed file
 ``scripts/dev/decisions/VIDEO.json``. Without it the run stops at "waiting", downloads the analysis
@@ -108,7 +111,11 @@ def finish(storage: object, report: RunReport, workshop: Path) -> int:
     print(
         f"cost ${report.cost_usd:.2f} (compute estimate ${report.compute_usd:.2f} + paid APIs ${report.api_usd:.2f}); step log: {out.resolve()}"
     )
-    return 0 if report.outcome in (Outcome.AWAITING_APPROVAL, Outcome.STOPPED, Outcome.WAITING) else 1
+    return (
+        0
+        if report.outcome in (Outcome.AWAITING_APPROVAL, Outcome.STOPPED, Outcome.WAITING, Outcome.RETIRED)
+        else 1
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -132,11 +139,15 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--through", choices=STEPS, help="stop after this step")
         p.add_argument("--workshop", type=Path, default=INTAKE_DIR)
         p.add_argument("--out", type=Path, default=OUT_DIR)
-    for cmd in ("status", "cloud-start"):
+    for cmd in ("status", "cloud-start", "retire"):
         p = sub.add_parser(cmd)
         p.add_argument("video")
         p.add_argument("run")
+        if cmd == "retire":
+            p.add_argument("--reason", required=True)
     a = ap.parse_args(argv)
+    if a.cmd == "retire":
+        return retire(a.video, a.run, a.reason)
     if a.cmd == "cloud-start":
         from shree_orchestrator.state import FirestoreMirror
 
@@ -170,6 +181,26 @@ def main(argv: list[str] | None = None) -> int:
     report = flow.run(video, run, through=a.through)
     _mirror(video, run, report)
     return finish(storage, report, a.workshop)
+
+
+def retire(
+    video: str, run: str, reason: str, storage: object | None = None, mirror: object | None = None
+) -> int:
+    from shree_jobs.runtime import GcsStorage
+    from shree_orchestrator.state import FirestoreMirror, doc_for
+    from shree_orchestrator.workflow import Advance
+
+    flow = build(storage or GcsStorage(), original=None, name="", out_dir=OUT_DIR, tasks=1, max_cost=None)
+    new = flow.retire(video, run, reason)
+    a = flow.advance(video, run)  # reads the marker: nothing is started
+    assert a.outcome is Outcome.RETIRED, a
+    (mirror or FirestoreMirror(project=PROJECT)).put(
+        doc_for(video, run, Advance(Outcome.RETIRED, detail=reason))
+    )  # type: ignore[attr-defined]
+    print(
+        f"{run}: {'retired' if new else 'was already retired'} ({a.detail}); job events, the sweep and resumes leave it alone"
+    )
+    return 0
 
 
 def _mirror(video: str, run: str, report: RunReport) -> None:

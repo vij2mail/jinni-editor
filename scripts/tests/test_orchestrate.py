@@ -39,3 +39,50 @@ def test_cloud_smoke_names_a_new_run_and_uses_virgo() -> None:
     assert cloud_smoke.smoke_run_id(datetime(2026, 12, 25, 6, 5, tzinfo=UTC)) == "smoke-20261225-0605"
     assert cloud_smoke.VIRGO == ("50438455cd25495ebbaa22239500c9d6", "dev-virgo-50438455")
     assert cloud_smoke.SWEEP_JOB.endswith("/jinni-editor-dev/locations/us-central1/jobs/orchestrator-sweep")
+
+
+def test_smoke_checks_and_retire(tmp_path: Path) -> None:
+    import cloud_smoke
+    from shree_contracts import OrchestrationState
+    from shree_orchestrator.state import MemoryMirror
+
+    class Doc:
+        def __init__(self, d: dict) -> None:
+            self.d = d
+
+        def get(self):  # type: ignore[no-untyped-def]
+            return self
+
+        def to_dict(self) -> dict:
+            return self.d
+
+    class Db:
+        def __init__(self, d: dict) -> None:
+            self.d = d
+
+        def collection(self, name: str):  # type: ignore[no-untyped-def]
+            return self
+
+        def document(self, run: str) -> Doc:
+            return Doc(self.d)
+
+    s = LocalStorage(tmp_path)
+    v, run = "50438455cd25495ebbaa22239500c9d6", "smoke-20261225-0549"
+    prefix = f"gs://jinni-editor-dev-shree-work/{v}/{run}"
+    s.write_bytes(f"{prefix}/5-assets/manifest.json", b"{}")
+    s.write_bytes(f"{prefix}/5-assets/attempt-1.orchestrator.json", b"{}")
+    s.write_bytes(f"{prefix}/5-assets/attempt-1.execution.json", b"{}")
+    db = Db({"state": "waiting", "step": "preflight", "cloud": True})
+    old = cloud_smoke.checks(s, db, v, run, [])  # a run from before the ledger kept run ids
+    assert [ok for _, ok, _ in old] == [True] * 6 + [None]
+    new = cloud_smoke.checks(s, db, v, run, [{"job": "assets", "handled": "advanced"}])
+    assert all(ok for _, ok, _ in new)
+    twice = cloud_smoke.checks(s, db, v, run, [{"job": "assets", "handled": "advanced"}] * 2)
+    assert twice[-1][1] is False
+    mirror = MemoryMirror()
+    mirror.activate(v, run)
+    assert orchestrate.retire(v, run, "cloud smoke test", storage=s, mirror=mirror) == 0
+    doc = mirror.docs[run]
+    assert doc.state is OrchestrationState.RETIRED and doc.cloud and not doc.active
+    assert s.stat(f"{prefix}/retired.json") is not None
+    assert orchestrate.retire(v, run, "again", storage=s, mirror=mirror) == 0  # idempotent, marker kept

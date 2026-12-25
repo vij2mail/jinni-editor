@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """qc-job (M2-06): checks that keep a run honest, in the cloud.
 
 Stage ``preflight`` (before any render spend; the orchestrator's preflight gate):
@@ -17,16 +18,24 @@ copy, so the check cannot pass by comparing the preset with itself.
 A FAIL is a result, not a job failure: the job succeeds and writes ``preflight.json`` with
 ``"result": "FAIL"``; the orchestrator stops the run (no retry, no render). Only a crash fails the job.
 
-The final QC of the render against the original (stage None) follows in the next part of #25.
+Final stage (no stage; the orchestrator's QC gate): ``finalqc.check_final`` on the delivered render
+against the ORIGINAL recording at the same source frame (the checks the laptop's ``dev_run qc`` made,
+same code). Both files are read where they are, through read-only Cloud Storage mounts of the raw and
+work buckets (``SHREE_GCS_MOUNT``/<bucket>/<object>): the original (up to ~2 GB) and the render do not
+fit in the job's in-memory disk. Each is SHA-256-checked against its manifest while it is read.
+Reports: ``qc_report.json`` + ``qc_stills.jpg`` (original left, delivered right) under ``7-qc/``.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 from importlib import resources
+from pathlib import Path
 from typing import Any
 
-from shree_contracts import EditDecisions, Phase, Words
+from shree_contracts import EditDecisions, OutputFile, Phase, Words
 from shree_contracts.analysis import Pauses
 
 from shree_jobs.runtime.runner import JobContext
@@ -87,9 +96,72 @@ def cut(ctx: JobContext) -> dict[str, Any]:
             "speech_threshold_db": round(speech, 1), "joins": [j.as_dict() for j in joins]}  # fmt: skip
 
 
+MOUNT_ENV = "SHREE_GCS_MOUNT"
+
+
+def mounted(ctx: JobContext, f: OutputFile) -> Path:
+    """A large object read in place through the read-only bucket mount, SHA-256-checked, recorded as an
+    input. Without a mount (laptop tests) it is downloaded and checked like any input."""
+    root = os.environ.get(MOUNT_ENV)
+    if not root:
+        return ctx.fetch(f)
+    path = Path(root) / f.uri[len("gs://") :]
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        while chunk := fh.read(8 * 1024 * 1024):
+            h.update(chunk)
+    if h.hexdigest() != f.sha256:
+        raise RuntimeError(f"{f.uri}: SHA-256 through the mount does not match the manifest")
+    ctx.inputs.append(f)
+    return path
+
+
+def _original(ctx: JobContext) -> OutputFile:
+    """The raw recording intake read (its manifest's input with the source SHA-256)."""
+    intake = ctx.phase_manifest(Phase.INTAKE)
+    raws = [
+        i
+        for i in intake.inputs
+        if "-shree-raw/" in i.uri and not i.uri.endswith(".json") and "proxy" not in i.uri
+    ]
+    if len(raws) != 1:
+        raise RuntimeError(f"intake manifest names {len(raws)} original recordings: {[i.uri for i in raws]}")
+    return raws[0]
+
+
+def final(ctx: JobContext) -> dict[str, Any]:
+    import cv2
+
+    from shree_jobs.compare import verdict
+    from shree_jobs.finalqc import check_final
+
+    assets = _outputs(ctx, Phase.ASSETS)
+    eff, plan = _json(ctx, assets["effects-plan.json"]), _json(ctx, assets["plan.json"])
+    validation = _json(ctx, assets["validation.json"]) if "validation.json" in assets else {}
+    decided = next(iter(_outputs(ctx, Phase.DECISIONS).values()))
+    decisions = EditDecisions.model_validate_json(ctx.fetch(decided, "decisions.json").read_bytes())
+    render = ctx.phase_manifest(Phase.RENDER)
+    edited = [o for o in render.outputs if o.uri.endswith("_edited.mp4")]
+    if len(edited) != 1:
+        raise RuntimeError(f"6-render lists {len(edited)} final renders")
+    out = check_final(mounted(ctx, _original(ctx)), mounted(ctx, edited[0]), eff, plan,
+                      [(r.start, r.end) for r in decisions.retakes], validation)  # fmt: skip
+    if out.sheet is not None:
+        cv2.imwrite(str(ctx.out_dir / "qc_stills.jpg"), out.sheet, [cv2.IMWRITE_JPEG_QUALITY, 92])
+    return {"video": ctx.args.video_id, "run": ctx.args.run_id, "render": edited[0].uri, "result": verdict(out.checks),
+            "checks": [c.__dict__ for c in out.checks], "stills": out.stills}  # fmt: skip
+
+
 def work(ctx: JobContext) -> None:
+    if ctx.args.stage is None:
+        report = final(ctx)
+        (ctx.out_dir / "qc_report.json").write_text(
+            json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8"
+        )
+        print(f"qc final {ctx.args.run_id}: {report['result']}")
+        return
     if ctx.args.stage != PREFLIGHT:
-        raise NotImplementedError("qc-job: only the preflight stage exists yet (final QC: #25, next part)")
+        raise ValueError(f"qc-job: unknown stage {ctx.args.stage!r}")
     reports = {"rules": rules(ctx), "cut": cut(ctx)}
     for name, report in reports.items():
         (ctx.out_dir / f"{name}.json").write_text(
