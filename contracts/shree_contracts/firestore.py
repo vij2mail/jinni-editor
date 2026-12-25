@@ -100,6 +100,10 @@ class UploadDoc(BaseModel):
     source_uri: str
     source_sha256: Sha256
     source_bytes: int = Field(gt=0)
+    source_generation: str | None = Field(
+        default=None,
+        description="the original's object generation when it was accepted (same object = same generation)",
+    )
     manifest_generation: str
     state: UploadState
     run_id: str | None = None

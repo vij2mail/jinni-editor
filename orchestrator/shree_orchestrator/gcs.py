@@ -14,6 +14,7 @@ from typing import Any
 class Stat:
     uri: str
     bytes: int
+    generation: str | None = None
 
 
 def _split(uri: str) -> tuple[str, str]:
@@ -34,7 +35,11 @@ class GcsStore:
     def stat(self, uri: str) -> Stat | None:
         bucket, name = _split(uri)
         blob = self.client.bucket(bucket).get_blob(name)
-        return None if blob is None else Stat(uri, int(blob.size or 0))
+        return (
+            None
+            if blob is None
+            else Stat(uri, int(blob.size or 0), str(blob.generation) if blob.generation else None)
+        )
 
     def read_bytes(self, uri: str) -> bytes:
         bucket, name = _split(uri)

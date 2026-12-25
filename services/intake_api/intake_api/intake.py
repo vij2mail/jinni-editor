@@ -7,12 +7,16 @@ Trigger: ``<videoId>/manifest.json`` finalized in the raw bucket (Eventarc, #37)
 For each manifest:
   1. Only ``<32 hex>/manifest.json`` in the raw bucket; anything else is ignored.
   2. The manifest must be valid and name this video; the original must exist with the manifest's size.
-  3. Duplicate prevention, all create-only in Firestore:
-     - ``uploads/{sha256}``: one accepted upload per file. The same file again under the same video id
-       (a redelivered event, a re-sent manifest) only makes sure its run was started; under another
-       video id it is a DUPLICATE and nothing is processed.
-     - ``videos/{id}`` already belonging to a different file: CONFLICT, nothing is processed.
-  4. The original's SHA-256 is computed from the bytes in the bucket (streamed) and must match.
+  3. Shortcut, only for the very object accepted before (same URI, size and object generation; raw
+     uploads are create-only): a redelivered event or re-sent manifest. It only makes sure its run was
+     started; nothing is hashed or started again.
+  4. Everything else is verified from its bytes first: the original's SHA-256 is computed (streamed) and
+     must match the manifest, else REJECTED, even if the claimed hash is already known. A claimed hash
+     proves nothing, so classification comes only after verification:
+     - ``uploads/{sha256}`` (create-only): one accepted upload per file. The same bytes under another
+       video id are a DUPLICATE; under the same video id, its existing run.
+     - ``videos/{id}`` already belonging to a different file: CONFLICT.
+     Nothing is processed in either case.
   5. ``videos/{id}``, ``runs/{run}`` (run id derived from video id + SHA-256, so racing deliveries name
      the same run), then the run is handed to the cloud flow (``orchestrations/{run}`` cloud + active)
      and callback-api is asked to start it now. If that call fails, the 10-minute sweep starts it.
@@ -96,30 +100,41 @@ class Intake:
                                f"size {st.bytes} != manifest {man.sourceBytes}: {src}")  # fmt: skip
 
         uploads, videos = self.db.collection("uploads"), self.db.collection("videos")
+        gen_src = getattr(st, "generation", None)
         known = uploads.document(man.sourceSha256).get()
-        if known.exists:  # this file was accepted before: never hash or start it a second time
-            prior = known.to_dict() or {}
-            if prior.get("video_id") != video:
-                return self._event(video, gen, man, UploadState.DUPLICATE,
-                                   f"the same file was accepted as video {prior.get('video_id')}", run=prior.get("run_id"))  # fmt: skip
+        prior = (known.to_dict() or {}) if known.exists else {}
+        if (prior and prior.get("video_id") == video and prior.get("source_uri") == src
+                and prior.get("source_bytes") == man.sourceBytes and gen_src and prior.get("source_generation") == str(gen_src)):  # fmt: skip
+            # the very object accepted before (same URI, size and generation; raw uploads are create-only):
+            # a redelivered event or re-sent manifest. Never hash or start it a second time.
             self._ensure_started(video, man, src, str(prior["run_id"]))
             return self._result(
                 "already_accepted", video, str(prior["run_id"]), gen, man, UploadState.ACCEPTED
             )
-        owner = videos.document(video).get()
-        if owner.exists and (owner.to_dict() or {}).get("source_sha256") != man.sourceSha256:
-            return self._event(
-                video, gen, man, UploadState.CONFLICT, "video id already belongs to a different file"
-            )
 
+        # Anything else is verified from its bytes BEFORE it is classified: a claimed hash proves nothing.
         digest = self.sha256(src)
         if digest != man.sourceSha256:
             return self._event(
                 video, gen, man, UploadState.REJECTED, f"SHA-256 {digest} != manifest {man.sourceSha256}"
             )
+        if prior:  # the same bytes were accepted before
+            if prior.get("video_id") != video:
+                return self._event(video, gen, man, UploadState.DUPLICATE,
+                                   f"the same file was accepted as video {prior.get('video_id')}", run=prior.get("run_id"))  # fmt: skip
+            self._ensure_started(video, man, src, str(prior["run_id"]))  # same video, same bytes: its run
+            return self._result(
+                "already_accepted", video, str(prior["run_id"]), gen, man, UploadState.ACCEPTED
+            )
+        owner = videos.document(video).get()
+        if owner.exists and (owner.to_dict() or {}).get("source_sha256") != digest:
+            return self._event(
+                video, gen, man, UploadState.CONFLICT, "video id already belongs to a different file"
+            )
         run = run_id_for(video, digest)
         accepted = UploadDoc(video_id=video, source_uri=src, source_sha256=digest, source_bytes=man.sourceBytes,
-                             manifest_generation=gen, state=UploadState.ACCEPTED, run_id=run, at=self.now())  # fmt: skip
+                             source_generation=str(gen_src) if gen_src else None, manifest_generation=gen,
+                             state=UploadState.ACCEPTED, run_id=run, at=self.now())  # fmt: skip
         try:
             uploads.document(digest).create(accepted.model_dump(mode="python"))
         except Exception as e:
