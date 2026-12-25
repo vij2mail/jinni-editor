@@ -466,15 +466,26 @@ def test_output_survives_a_cp1252_console(monkeypatch: pytest.MonkeyPatch) -> No
 TAURUS = "0e16025fe5c1472690cf997db3e40bb6"
 
 
-def test_taurus_decisions_are_its_own_and_follow_the_library() -> None:
-    t = EditDecisions.model_validate_json((dev.DECISIONS_DIR / f"{TAURUS}.json").read_text(encoding="utf-8"))
-    assert t.videoId == TAURUS
-    assert (
-        t.sourceSha256 == "528687820f901c353f53cbc74d0563993a11a8fc477c29754f973861d3a81f7e"
-    )  # Taurus probe.json
-    assert t.sign_panel is not None and t.sign_panel.sign == "taurus"
+VIRGO = "50438455cd25495ebbaa22239500c9d6"
+#: per recording: source SHA-256 (probe.json), sign, end-card start (sections.json)
+FRESH = {
+    TAURUS: ("528687820f901c353f53cbc74d0563993a11a8fc477c29754f973861d3a81f7e", "taurus", 30985 / 30),
+    VIRGO: ("513b7c712d31968706abff5267be2e9308174ed63c9c6a4c6e665d8daaf5e101", "virgo", 27222 / 30),
+}
+
+
+@pytest.mark.parametrize("video", [TAURUS, VIRGO])
+def test_fresh_decisions_are_their_own_and_follow_the_policy(video: str) -> None:
+    sha, sign, end_card = FRESH[video]
+    t = EditDecisions.model_validate_json((dev.DECISIONS_DIR / f"{video}.json").read_text(encoding="utf-8"))
+    assert t.videoId == video and t.sourceSha256 == sha
+    assert t.sign_panel is not None and t.sign_panel.sign == sign
+    # B-roll never over card drawing/handling
+    assert not [
+        b for b in t.broll for c in t.card_drawing if b.phrase_start < c.end and c.start < b.sentence_end
+    ]
     others = [EditDecisions.model_validate_json((dev.DECISIONS_DIR / f"{v}.json").read_text(encoding="utf-8"))
-              for v in (GEMINI, LEO)]  # fmt: skip
+              for v in (GEMINI, LEO, TAURUS, VIRGO) if v != video]  # fmt: skip
     assert not {b.phrase_start for b in t.broll} & {b.phrase_start for o in others for b in o.broll}
     clips = [b.clip for b in t.broll]
     assert len(set(clips)) == len(clips)
@@ -484,7 +495,6 @@ def test_taurus_decisions_are_its_own_and_follow_the_library() -> None:
         assert emotion == b.emotion and name.startswith("claude-")
         assert b.clip_duration <= seconds.get(name[len("claude-") : -4], 6.042)
         assert b.sentence_end - b.phrase_start >= 2.0
-    end_card = 30985 / 30  # sections.json
     for c, nxt in zip(t.cards, [c.start for c in t.cards][1:], strict=False):
         assert c.start + (c.duration or 10) <= nxt + 1e-6
     assert t.subscribe_at is not None and t.subscribe_at + 9.5 <= end_card

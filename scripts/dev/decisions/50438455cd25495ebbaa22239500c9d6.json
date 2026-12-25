@@ -1,0 +1,391 @@
+{
+  "schemaVersion": 1,
+  "videoId": "50438455cd25495ebbaa22239500c9d6",
+  "sourceSha256": "513b7c712d31968706abff5267be2e9308174ed63c9c6a4c6e665d8daaf5e101",
+  "retakes": [],
+  "card_drawing": [
+    {
+      "start": 108.0,
+      "end": 148.2,
+      "reason": "shuffle, invocation ('please guide, one more time') and the spread named card by card"
+    },
+    {
+      "start": 404.9,
+      "end": 409.5,
+      "reason": "obstacle card drawn"
+    },
+    {
+      "start": 512.4,
+      "end": 516.4,
+      "reason": "card for 'married' drawn and looked at"
+    },
+    {
+      "start": 572.1,
+      "end": 605.4,
+      "reason": "no-contact invocation, shuffle and the cards pulled"
+    },
+    {
+      "start": 702.0,
+      "end": 704.1,
+      "reason": "card for 'your energy' pulled"
+    },
+    {
+      "start": 745.4,
+      "end": 747.1,
+      "reason": "obstacle card pulled"
+    },
+    {
+      "start": 777.3,
+      "end": 786.4,
+      "reason": "clarifier cards handled (fragmented speech)"
+    },
+    {
+      "start": 829.4,
+      "end": 839.3,
+      "reason": "guidance: invocation, card pulled and shown"
+    },
+    {
+      "start": 880.5,
+      "end": 883.5,
+      "reason": "Eight of Wands pulled and shown"
+    }
+  ],
+  "cards": [
+    {
+      "start": 148.32,
+      "title": "OVERALL ENERGY 2027",
+      "lines": [
+        "Blunt, practical, logical",
+        "You speak your mind",
+        "Watch your words this year"
+      ],
+      "duration": 10.0
+    },
+    {
+      "start": 213.13,
+      "title": "CAREER • JOB SEEKERS",
+      "lines": [
+        "More waiting needed",
+        "Job after week 7",
+        "Or in July"
+      ],
+      "duration": 10.0
+    },
+    {
+      "start": 240.44,
+      "title": "CAREER • IN A JOB",
+      "lines": [
+        "Waiting for promotion",
+        "You need clarity",
+        "No clarity: you may switch"
+      ],
+      "duration": 10.0
+    },
+    {
+      "start": 291.44,
+      "title": "BUSINESS",
+      "lines": [
+        "Business stabilises",
+        "Losses get covered",
+        "Some profit this year"
+      ],
+      "duration": 10.0
+    },
+    {
+      "start": 314.38,
+      "title": "STUDENTS",
+      "lines": [
+        "Heavy distraction",
+        "Confused between streams",
+        "Decide, then concentrate"
+      ],
+      "duration": 8.0
+    },
+    {
+      "start": 345.24,
+      "title": "STUDENTS • ADVICE",
+      "lines": [
+        "Take one final decision",
+        "Then focus on studies"
+      ],
+      "duration": 6.0
+    },
+    {
+      "start": 354.03,
+      "title": "HEALTH",
+      "lines": [
+        "Healing with support",
+        "Mentor, healer or doctor",
+        "Counselling helps"
+      ],
+      "duration": 6.0
+    },
+    {
+      "start": 384.23,
+      "title": "HEALTH • MIND",
+      "lines": [
+        "Anxiety, overthinking",
+        "Talk to someone",
+        "Feel better this year"
+      ],
+      "duration": 9.0
+    },
+    {
+      "start": 409.56,
+      "title": "OBSTACLE",
+      "lines": [
+        "Someone's silence",
+        "Silent treatment hurts",
+        "From anyone close"
+      ],
+      "duration": 10.0
+    },
+    {
+      "start": 430.24,
+      "title": "LOVE • SINGLES",
+      "lines": [
+        "Someone attractive arrives",
+        "Aries • Leo • Sagittarius",
+        "Liked by many"
+      ],
+      "duration": 10.0
+    },
+    {
+      "start": 459.31,
+      "title": "LOVE • CRUSH",
+      "lines": [
+        "They will propose",
+        "But it takes time",
+        "Thinking it through"
+      ],
+      "duration": 9.0
+    },
+    {
+      "start": 468.66,
+      "title": "LOVE • IN CONTACT",
+      "lines": [
+        "You work for harmony",
+        "Partner keeps watch",
+        "May check your phone"
+      ],
+      "duration": 10.0
+    },
+    {
+      "start": 516.47,
+      "title": "LOVE • MARRIED",
+      "lines": [
+        "Strong attraction, sparks",
+        "Kabhi khushi kabhi gham",
+        "Big words, little action"
+      ],
+      "duration": 10.0
+    },
+    {
+      "start": 565.11,
+      "title": "NO CONTACT",
+      "lines": [
+        "Partner in comfort zone",
+        "In emotional pain"
+      ],
+      "duration": 6.0
+    },
+    {
+      "start": 605.49,
+      "title": "THEIR FEELINGS",
+      "lines": [
+        "Two of Cups – love is there",
+        "Many 'whys' in their mind",
+        "Ego, negativity"
+      ],
+      "duration": 10.0
+    },
+    {
+      "start": 643.24,
+      "title": "THEIR ENERGY",
+      "lines": [
+        "Want to control things",
+        "Obsession",
+        "Driven by negativity"
+      ],
+      "duration": 10.0
+    },
+    {
+      "start": 665.89,
+      "title": "THEIR INTENTIONS",
+      "lines": [
+        "Will move towards you",
+        "Want reconciliation",
+        "Won't show it openly"
+      ],
+      "duration": 10.0
+    },
+    {
+      "start": 686.71,
+      "title": "HOW THEY SEE YOU",
+      "lines": [
+        "Focused on your success",
+        "Heartbroken, in pain",
+        "They know they hurt you"
+      ],
+      "duration": 10.0
+    },
+    {
+      "start": 704.15,
+      "title": "YOUR ENERGY",
+      "lines": [
+        "Separation taught you joy",
+        "Focus on success",
+        "You want to shine"
+      ],
+      "duration": 10.0
+    },
+    {
+      "start": 747.17,
+      "title": "THEIR OBSTACLE",
+      "lines": [
+        "Their comfort zone",
+        "Want a second chance",
+        "Won't make the effort"
+      ],
+      "duration": 10.0
+    },
+    {
+      "start": 797.61,
+      "title": "OUTCOME",
+      "lines": [
+        "They will manifest you",
+        "You may feel restless",
+        "Action or no action?"
+      ],
+      "duration": 10.0
+    },
+    {
+      "start": 839.46,
+      "title": "GUIDANCE 2027",
+      "lines": [
+        "Activate feminine energy",
+        "Heal, release negativity",
+        "Eight of Wands – growth"
+      ],
+      "duration": 10.0
+    }
+  ],
+  "broll": [
+    {
+      "phrase_start": 266.37,
+      "sentence_end": 275.56,
+      "phrase": "प्रमोशन मिलेगा या नहीं … मेहनत करूं या नहीं करूं",
+      "emotion": "Neutral",
+      "moment": "job: promotion, is the effort worth it",
+      "clip": "broll/Neutral/claude-detached-and-unmotivated-at-work.mp4",
+      "clip_duration": 6.042
+    },
+    {
+      "phrase_start": 323.92,
+      "sentence_end": 331.12,
+      "phrase": "पढ़ाई नहीं हो रही है डिस्ट्रैक्शन बहुत है",
+      "emotion": "Neutral",
+      "moment": "students: distracted, not studying",
+      "clip": "broll/Neutral/claude-distracted-student-preparation-not-enough.mp4",
+      "clip_duration": 6.042
+    },
+    {
+      "phrase_start": 333.33,
+      "sentence_end": 344.99,
+      "phrase": "दो streams है, दो college, university हो सकती है",
+      "emotion": "Neutral",
+      "moment": "students: two streams or colleges",
+      "clip": "broll/Neutral/claude-choosing-between-two-paths.mp4",
+      "clip_duration": 6.042
+    },
+    {
+      "phrase_start": 358.93,
+      "sentence_end": 371.56,
+      "phrase": "किसी के support से अपने health को ठीक करते … कोई mentor",
+      "emotion": "Neutral-calm",
+      "moment": "health: support of a mentor or healer",
+      "clip": "broll/Neutral-calm/claude-spiritual-guide-teaching-meditation.mp4",
+      "clip_duration": 6.042
+    },
+    {
+      "phrase_start": 379.31,
+      "sentence_end": 383.47,
+      "phrase": "या तो anxiety, या तो depression, या overthinking",
+      "emotion": "Neutral",
+      "moment": "health: anxiety, overthinking",
+      "clip": "broll/Neutral/claude-awake-at-night-with-a-big-dream.mp4",
+      "clip_duration": 6.042
+    },
+    {
+      "phrase_start": 441.44,
+      "sentence_end": 446.21,
+      "phrase": "जिनको बहुत लोग पसंद करते हैं … आपके life में इस time आ सकते हैं",
+      "emotion": "Love",
+      "moment": "singles: someone attractive arrives",
+      "clip": "broll/Love/claude-two-hearts-joining.mp4",
+      "clip_duration": 6.0
+    },
+    {
+      "phrase_start": 449.95,
+      "sentence_end": 459.0,
+      "phrase": "time propose कर सकते हैं, but … propose करने में time लगेगा",
+      "emotion": "Love",
+      "moment": "crush: they will propose, in time",
+      "clip": "broll/Love/claude-crush-proposing-with-a-rose.mp4",
+      "clip_duration": 6.042
+    },
+    {
+      "phrase_start": 483.03,
+      "sentence_end": 488.44,
+      "phrase": "आपके partner आपके ऊपर नजर रखते … phone check कर सकते हैं",
+      "emotion": "Fear",
+      "moment": "contact: partner keeps watch, checks phone",
+      "clip": "broll/Fear/claude-sensing-betrayal-from-people-around.mp4",
+      "clip_duration": 6.042
+    },
+    {
+      "phrase_start": 531.11,
+      "sentence_end": 535.22,
+      "phrase": "कभी बिल्कुल … ऐसा बोल देंगे कि आपको परेशान कर देंगे",
+      "emotion": "Anger",
+      "moment": "married: hurtful words",
+      "clip": "broll/Anger/claude-married-couple-arguing-at-home.mp4",
+      "clip_duration": 6.042
+    },
+    {
+      "phrase_start": 662.53,
+      "sentence_end": 665.6,
+      "phrase": "रिकंसलेशन के लिए इनको बढ़ना आपकी तरफ ही है",
+      "emotion": "Love",
+      "moment": "intentions: reconciliation",
+      "clip": "broll/Love/claude-reconciliation-with-partner.mp4",
+      "clip_duration": 6.042
+    },
+    {
+      "phrase_start": 789.26,
+      "sentence_end": 797.26,
+      "phrase": "ये इंसान ये मैनिफेस्ट करेंगे आपको",
+      "emotion": "Happiness",
+      "moment": "outcome: they manifest you",
+      "clip": "broll/Happiness/claude-manifesting-dreams-in-a-journal.mp4",
+      "clip_duration": 6.042
+    },
+    {
+      "phrase_start": 883.6,
+      "sentence_end": 888.53,
+      "phrase": "इस साल एक स्पीड, एक ग्रोथ जो आप चाहते हो",
+      "emotion": "Happiness",
+      "moment": "guidance: speed and growth",
+      "clip": "broll/Happiness/claude-travel-abroad-airplane-window.mp4",
+      "clip_duration": 6.042
+    }
+  ],
+  "sign_panel": {
+    "start": 82.64,
+    "title": "KANYA • VIRGO",
+    "subtitle": "2027",
+    "sign": "virgo"
+  },
+  "subscribe_at": 897.8,
+  "reading": "Kanya (Virgo) 2027"
+}
