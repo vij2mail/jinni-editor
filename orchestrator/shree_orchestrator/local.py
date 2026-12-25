@@ -91,7 +91,12 @@ class LocalJobs:
                 plan = {"pro": {"grade": {"enabled": self.pro}, "camera": {"enabled": False}}}
                 (out / "effects-plan.json").write_text(json.dumps(plan))
             elif args.job is JobName.QC and args.stage is None:
-                (out / "qc_report.json").write_text(json.dumps({"result": self.final_qc, "checks": []}))
+                fmt = {
+                    "name": "format and colour tags",
+                    "status": "PASS",
+                    "detail": "1920x1080 yuv420p bt709/bt709/bt709/tv",
+                }
+                (out / "qc_report.json").write_text(json.dumps({"result": self.final_qc, "checks": [fmt]}))
             elif args.job is JobName.QC:
                 for name, result in self.preflight.items():
                     (out / f"{name}.json").write_text(json.dumps({"result": result}))
@@ -100,7 +105,14 @@ class LocalJobs:
             elif args.stage:
                 (out / f"{args.stage}-chunk.mp4").write_bytes(b"chunk")
             else:
-                (out / "final.mp4").write_bytes(b"final")
+                (out / f"{args.video_id}_edited.mp4").write_bytes(b"final")
+                report = {
+                    "passed": True,
+                    "reference_mode": False,
+                    "resolution": "1920x1080",
+                    "nb_frames": 27293,
+                }
+                (out / "render_report.json").write_text(json.dumps(report))
 
         return work
 

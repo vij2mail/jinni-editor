@@ -54,7 +54,8 @@ advances active runs. Only runs handed over with `orchestrate.py cloud-start` (`
 are touched; `orchestrate.py retire` stops a run for good. qc-job runs the checks in the cloud (#25): stage `preflight`
 (rules + cut) before render, final stage (render vs original, read through read-only bucket mounts) after it;
 callback-api uses them when `cloud_checks` is on, otherwise they wait for the laptop.
-Smoke test: `scripts\dev\cloud_smoke.cmd` (`--run RUN --check-only` / `--resume`).
+Smoke test: `scripts\dev\cloud_smoke.cmd` (`--run RUN --check-only` / `--resume`). Full validation (checks on,
+HQ_1080 render, final QC, ledger, cost/time, awaiting approval; budget-capped): `scripts\dev\cloud_validate.cmd`.
 Cost = compute estimate + paid APIs (`shree_orchestrator.cost`), the same in the orchestrator and the delivery report.
 
 CI (`.github/workflows/ci.yml`): path-filtered jobs `lint`, `unit tests`, `contracts`, `media golden checks`,
