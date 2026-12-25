@@ -55,6 +55,7 @@ class OrchestrationState(StrEnum):
     AWAITING_APPROVAL = "awaiting_approval"
     FAILED = "failed"
     SPEND_CAP = "spend_cap"
+    RETIRED = "retired"  # retired on purpose (a smoke test, a superseded run): never advanced again
 
 
 class OrchestrationDoc(BaseModel):

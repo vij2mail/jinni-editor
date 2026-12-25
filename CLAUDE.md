@@ -51,7 +51,10 @@ DEV runs on real recordings: `scripts\dev\run_video.cmd RECORDING Name [TASKS]` 
 `scripts/dev/orchestrate.py run|resume|status|cloud-start`). Resumable: finished steps come from the manifests.
 Cloud flow (M3-02): `job-events` -> callback-api -> ADK session resumes -> `Workflow.advance`; a 10-min sweep
 advances active runs. Only runs handed over with `orchestrate.py cloud-start` (`orchestrations/{run}.cloud`)
-are touched. Preflight/QC checks still run on the laptop until qc-job (#25). Smoke test: `scripts\dev\cloud_smoke.cmd`.
+are touched; `orchestrate.py retire` stops a run for good. qc-job runs the checks in the cloud (#25): stage `preflight`
+(rules + cut) before render, final stage (render vs original, read through read-only bucket mounts) after it;
+callback-api uses them when `cloud_checks` is on, otherwise they wait for the laptop.
+Smoke test: `scripts\dev\cloud_smoke.cmd` (`--run RUN --check-only` / `--resume`).
 Cost = compute estimate + paid APIs (`shree_orchestrator.cost`), the same in the orchestrator and the delivery report.
 
 CI (`.github/workflows/ci.yml`): path-filtered jobs `lint`, `unit tests`, `contracts`, `media golden checks`,

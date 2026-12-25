@@ -86,14 +86,18 @@ class Host:
             event = JobEvent.model_validate_json(data)
         except ValueError as e:  # not ours or malformed: acknowledge, never retry forever
             log.warning("ignored job event %s: %s", key, e)
-            self.ledger.mark(key)
+            self.ledger.mark(key, {"handled": "ignored", "detail": "malformed"})
             return Handled("ignored", detail=str(e)[:300])
+        info = {"run_id": event.run_id, "video_id": event.video_id, "phase": event.phase.value,
+                "job": event.job.value, "stage": event.stage, "task_index": event.task_index,
+                "status": event.status.value}  # fmt: skip
         if not await asyncio.to_thread(self.mirror.is_cloud, event.run_id):
             # a laptop run or an earlier run: the cloud flow never touches it
-            self.ledger.mark(key)
+            self.ledger.mark(key, {**info, "handled": "ignored", "detail": "not handed to the cloud flow"})
             return Handled("ignored", detail=f"{event.run_id} is not handed to the cloud flow")
         outcome = await self.advance(event.video_id, event.run_id, event=event)
-        self.ledger.mark(key)  # only after the advance succeeded: a failed one is redelivered
+        # only after the advance succeeded: a failed one is redelivered
+        self.ledger.mark(key, {**info, "handled": "advanced", "outcome": outcome})
         return Handled("advanced", outcome)
 
     async def sweep(self) -> dict[str, str]:

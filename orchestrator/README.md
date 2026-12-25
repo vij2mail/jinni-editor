@@ -35,9 +35,12 @@ Agent Runtime deployment (M3-09).
 - **Cloud opt-in.** callback-api advances only runs handed to the cloud flow (`orchestrations/{run}.cloud`,
   set by `orchestrate.py cloud-start` or `POST /runs`). Events of laptop runs and earlier runs are
   acknowledged and left alone; the sweep skips them too.
+- **Retire.** `retired.json` in a run's work folder (create-only, `orchestrate.py retire`) means the run is
+  never advanced again, by events, the sweep or a resume.
 - **Checks are never skipped.** Preflight needs `rules` and `cut`, QC needs `qc`, recorded in
   `gates/<name>.attempt-<n>.json` wherever they ran. Where they are not available (the cloud flow
-  until qc-job #25) the run waits; render never starts without a passed preflight.
+  until qc-job #25) the run waits; render never starts without a passed preflight. With `cloud_checks`, qc-job
+  runs them (preflight stage before render, final stage after it); its report becomes the gate records.
 
 ## Commands
 

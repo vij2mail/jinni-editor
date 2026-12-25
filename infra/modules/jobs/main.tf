@@ -13,6 +13,7 @@
 
 locals {
   models_mount = "/mnt/models"
+  gcs_mount    = "/mnt/gcs" # qc-job: read-only bucket mounts (var.qc_gcs_mounts)
 
   jobs = {
     intake = {
@@ -181,6 +182,33 @@ resource "google_cloud_run_v2_job" "this" {
           content {
             name       = volume_mounts.value
             mount_path = local.models_mount
+          }
+        }
+
+        dynamic "env" {
+          for_each = each.key == "qc" && length(var.qc_gcs_mounts) > 0 ? [local.gcs_mount] : []
+          content {
+            name  = "SHREE_GCS_MOUNT"
+            value = env.value
+          }
+        }
+
+        dynamic "volume_mounts" {
+          for_each = each.key == "qc" ? var.qc_gcs_mounts : []
+          content {
+            name       = "gcs-${volume_mounts.value}"
+            mount_path = "${local.gcs_mount}/${volume_mounts.value}"
+          }
+        }
+      }
+
+      dynamic "volumes" {
+        for_each = each.key == "qc" ? var.qc_gcs_mounts : []
+        content {
+          name = "gcs-${volumes.value}"
+          gcs {
+            bucket    = volumes.value
+            read_only = true
           }
         }
       }

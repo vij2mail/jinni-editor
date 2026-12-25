@@ -200,3 +200,78 @@ def test_events_of_runs_not_handed_to_the_cloud_are_left_alone(tmp_path: Path) -
         assert mirror.is_cloud(RUN)
 
     asyncio.run(scenario())
+
+
+def test_cloud_flow_runs_end_to_end_without_the_laptop(tmp_path: Path) -> None:
+    wf, jobs = cloud_flow(tmp_path, cloud_checks=True)
+    while (a := wf.advance(V, RUN)).in_flight:
+        jobs.finish_all()
+    assert a.outcome is Outcome.AWAITING_APPROVAL
+    qc = [(c.stage, c.phase) for c in jobs.calls if c.job is JobName.QC]
+    assert qc == [("preflight", Phase.QC), (None, Phase.QC)]  # each once: before render, after it
+    gate = json.loads(wf.storage.read_bytes(f"{PREFIX}/gates/qc.attempt-1.json"))
+    assert gate["passed"] and gate["by"] == "qc-job" and gate["details"]["report"].endswith("qc_report.json")
+    order = [c.job for c in jobs.calls]
+    assert order.index(JobName.RENDER) > order.index(JobName.QC)  # render only after preflight
+
+
+def test_cloud_final_qc_fail_stops_before_approval_once(tmp_path: Path) -> None:
+    wf, jobs = cloud_flow(tmp_path, cloud_checks=True)
+    jobs.final_qc = "FAIL"
+    while (a := wf.advance(V, RUN)).in_flight:
+        jobs.finish_all()
+    assert a.outcome is Outcome.FAILED and a.step == "qc"
+    for _ in range(2):
+        assert wf.advance(V, RUN).outcome is Outcome.FAILED
+    assert len([c for c in jobs.calls if c.job is JobName.QC and c.stage is None]) == 1
+    assert len(wf.storage.list(f"{PREFIX}/gates/qc.attempt-")) == 1
+
+
+def test_a_retired_run_is_never_advanced_again(tmp_path: Path) -> None:
+    wf, jobs = cloud_flow(tmp_path, cloud_checks=True)
+    while (a := wf.advance(V, RUN)).in_flight and a.step != "preflight":
+        jobs.finish_all()
+    n = len(jobs.calls)
+    assert wf.retire(V, RUN, "smoke test") and not wf.retire(V, RUN, "again")  # create-only
+    mirror = MemoryMirror()
+    host = Host(wf, mirror, MemoryLedger())
+
+    async def scenario() -> None:
+        await host.start(V, RUN, resume=True)  # even a person's resume or the sweep
+        await host.sweep()
+        await host.on_event("r-1", event(JobName.ASSETS, Phase.ASSETS))
+
+    asyncio.run(scenario())
+    assert wf.advance(V, RUN, manual=True).outcome is Outcome.RETIRED
+    assert (
+        len(jobs.calls) == n
+        and mirror.docs[RUN].state is OrchestrationState.RETIRED
+        and not mirror.docs[RUN].active
+    )
+
+
+def test_the_ledger_records_which_run_a_delivery_was_for(tmp_path: Path) -> None:
+    wf, jobs = cloud_flow(tmp_path)
+    ledger = MemoryLedger()
+    host = Host(wf, MemoryMirror(), ledger)
+
+    async def scenario() -> None:
+        await host.start(V, RUN)
+        jobs.finish_all()
+        await host.on_event("e-1", event(JobName.INTAKE, Phase.INTAKE))
+        await host.on_event("e-1", event(JobName.INTAKE, Phase.INTAKE))
+
+    asyncio.run(scenario())
+    assert ledger.entries == {
+        "e-1": {
+            "run_id": RUN,
+            "video_id": V,
+            "phase": "1-intake",
+            "job": "intake",
+            "stage": None,
+            "task_index": 0,
+            "status": "succeeded",
+            "handled": "advanced",
+            "outcome": "running",
+        }
+    }

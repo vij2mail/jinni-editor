@@ -30,6 +30,7 @@ STATES = {
     Outcome.AWAITING_APPROVAL: OrchestrationState.AWAITING_APPROVAL,
     Outcome.FAILED: OrchestrationState.FAILED,
     Outcome.SPEND_CAP: OrchestrationState.SPEND_CAP,
+    Outcome.RETIRED: OrchestrationState.RETIRED,
 }
 #: the sweep keeps looking at runs that wait on decisions (committed from the laptop or, later, the LLM
 #: nodes), but not at runs that wait on laptop checks: those continue when the laptop resumes them
@@ -69,7 +70,9 @@ class EventLedger(Protocol):
 
     def seen(self, key: str) -> bool: ...
 
-    def mark(self, key: str) -> None: ...
+    def mark(self, key: str, info: dict[str, Any] | None = None) -> None:
+        """``info``: what the delivery was (run, phase, job, stage, task) and what it led to."""
+        ...
 
 
 def event_key(message_id: str | None, data: bytes) -> str:
@@ -98,13 +101,17 @@ class MemoryMirror:
 
 class MemoryLedger:
     def __init__(self) -> None:
-        self.keys: set[str] = set()
+        self.entries: dict[str, dict[str, Any]] = {}
+
+    @property
+    def keys(self) -> set[str]:
+        return set(self.entries)
 
     def seen(self, key: str) -> bool:
-        return key in self.keys
+        return key in self.entries
 
-    def mark(self, key: str) -> None:
-        self.keys.add(key)
+    def mark(self, key: str, info: dict[str, Any] | None = None) -> None:
+        self.entries.setdefault(key, dict(info or {}))
 
 
 class FirestoreMirror:
@@ -132,7 +139,9 @@ class FirestoreMirror:
         return bool(snap.exists and (snap.to_dict() or {}).get("cloud") is True)
 
     def active(self) -> list[tuple[str, str]]:
-        docs = (s.to_dict() or {} for s in self.col.where("active", "==", True).stream())
+        from google.cloud.firestore_v1.base_query import FieldFilter
+
+        docs = (s.to_dict() or {} for s in self.col.where(filter=FieldFilter("active", "==", True)).stream())
         return [(d["video_id"], d["run_id"]) for d in docs if d.get("cloud") is True]
 
 

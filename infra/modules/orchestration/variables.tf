@@ -62,3 +62,13 @@ variable "sweep_schedule" {
   type        = string
   default     = "*/10 * * * *"
 }
+
+variable "cloud_checks" {
+  description = <<-EOT
+    Run the preflight and final QC checks as qc-job in the cloud (SHREE_CLOUD_CHECKS=on). Turn it on only
+    after a shree-media image with qc-job's preflight and final stages is rolled into qc-job and qc-job
+    has its read-only bucket mounts (jobs module qc_gcs_mounts). Off: the checks wait for the laptop.
+  EOT
+  type        = bool
+  default     = false
+}
