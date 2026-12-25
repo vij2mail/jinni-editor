@@ -156,10 +156,15 @@ class FirestoreLedger:
     def seen(self, key: str) -> bool:
         return bool(self.col.document(key).get().exists)
 
-    def mark(self, key: str) -> None:
+    def mark(self, key: str, info: dict[str, Any] | None = None) -> None:
         from google.api_core.exceptions import AlreadyExists
 
+        now = datetime.now(UTC)
         with contextlib.suppress(AlreadyExists):  # create-only; expire_at drives the Firestore TTL (30 days)
-            self.col.document(key).create(
-                {"at": datetime.now(UTC), "expire_at": datetime.now(UTC) + EVENT_TTL}
-            )
+            self.col.document(key).create({**(info or {}), "at": now, "expire_at": now + EVENT_TTL})
+
+    def for_run(self, run: str) -> list[dict[str, Any]]:
+        """Deliveries handled for one run (the smoke test's and the validation's ledger checks)."""
+        from google.cloud.firestore_v1.base_query import FieldFilter
+
+        return [s.to_dict() or {} for s in self.col.where(filter=FieldFilter("run_id", "==", run)).stream()]

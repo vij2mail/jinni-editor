@@ -76,3 +76,27 @@ def test_errors_make_pubsub_redeliver(tmp_path: Path) -> None:
                   seconds=1, finished_at=datetime.now(UTC)).model_dump_json().encode()  # fmt: skip
     with TestClient(c.app, raise_server_exceptions=False) as c2:
         assert c2.post("/pubsub/job-events", json=push(ev, "7")).status_code == 500
+
+
+def test_build_host_reads_cloud_checks_from_the_environment(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """Regression: SHREE_CLOUD_CHECKS=on was set by Terraform but build_host never read it, so the
+    validation run waited at preflight for the laptop."""
+    import shree_orchestrator.gcs as gcs
+    import shree_orchestrator.jobs as jobs_mod
+    import shree_orchestrator.state as state
+    from callback_api.app import build_host, cloud_checks_enabled
+
+    monkeypatch.setattr(gcs, "GcsStore", lambda: object())
+    monkeypatch.setattr(jobs_mod, "CloudRunJobs", lambda project, region: object())
+    monkeypatch.setattr(state, "FirestoreMirror", lambda project=None: object())
+    monkeypatch.setattr(state, "FirestoreLedger", lambda project=None: object())
+    monkeypatch.setattr("callback_api.app.Host", lambda flow, mirror, ledger: flow)
+    monkeypatch.setenv("SHREE_PROJECT", "jinni-editor-dev")
+    monkeypatch.setenv("SHREE_REGION", "us-central1")
+    for value, expected in [("on", True), ("ON ", True), ("off", False), ("", False)]:
+        monkeypatch.setenv("SHREE_CLOUD_CHECKS", value)
+        assert cloud_checks_enabled() is expected
+        flow = build_host()
+        assert flow.cloud_checks is expected and flow.work_bucket == "gs://jinni-editor-dev-shree-work"  # type: ignore[attr-defined]
+    monkeypatch.delenv("SHREE_CLOUD_CHECKS")
+    assert build_host().cloud_checks is False  # type: ignore[attr-defined]
