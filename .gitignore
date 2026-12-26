@@ -52,3 +52,6 @@ cut-diagnosis-*.json
 .diagnose-*/
 library-plan.json
 quality-*/
+
+# #25 reference QC reports (laptop, read-only runs)
+.qc-reference/

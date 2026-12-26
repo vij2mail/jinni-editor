@@ -119,6 +119,12 @@ def test_with_silence_removal_off_only_retakes_may_be_cut() -> None:
     uncut = {**plan, "keepRanges": [{"start": 0.0, "end": eff["timeline"]["source_duration"]}]}
     ok = _run(eff, uncut, validation={"files": ["a"], "skipped_broll": [], "silence_removal": "off"})
     assert ok["only confirmed retakes removed"].status == "PASS"
+    # a package that does not record the policy (before Dec 2026), or with removal switched on: visible
+    for validation in (
+        {"files": ["a"], "skipped_broll": []},
+        {"files": ["a"], "skipped_broll": [], "silence_removal": "on"},
+    ):
+        assert _run(eff, plan, validation=validation)["only confirmed retakes removed"].status == "WARN"
 
 
 def test_b_roll_over_card_handling_fails() -> None:

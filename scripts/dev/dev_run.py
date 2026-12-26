@@ -560,6 +560,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("run")
     p.add_argument("--original", type=Path, required=True)
     p.add_argument("--final", type=Path, required=True)
+    p.add_argument(
+        "--face-model",
+        type=Path,
+        default=delivery.FACE_MODEL,
+        help="MediaPipe face landmarker (skin/eye regions)",
+    )
+    p.add_argument("--out", type=Path, default=Path(), help="where the report goes")
     p = sub.add_parser("report")
     p.add_argument("video")
     p.add_argument("run")
@@ -596,7 +603,7 @@ def main(argv: list[str] | None = None) -> int:
     elif a.cmd == "download-final":
         delivery.download_final(GcsStorage(), a.video, a.run, a.name, a.to)
     elif a.cmd == "qc":
-        return delivery.qc(GcsStorage(), a.video, a.run, a.original, a.final)
+        return delivery.qc(GcsStorage(), a.video, a.run, a.original, a.final, a.out, a.face_model)
     elif a.cmd == "report":
         r = delivery.report(GcsStorage(), a.video, a.run)
         Path(f"report-{a.video}-{a.run}.json").write_text(json.dumps(r, indent=2), encoding="utf-8")

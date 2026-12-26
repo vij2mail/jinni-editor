@@ -116,9 +116,21 @@ def test_final_qc_reads_through_the_mount_and_a_fail_is_a_result(
     assert status is JobStatus.SUCCEEDED
     files = {u.rsplit("/", 1)[-1]: u for u in s.list(f"{args.work_prefix}/7-qc/")}
     report = json.loads(s.read_bytes(files["qc_report.json"]))
-    assert report["result"] == result and "qc_stills.jpg" in files
+    # the 1-s synthetic clip has no face, overlay or render chunk join: those picture metrics say "not measured"
+    unmeasured = {
+        c["name"]
+        for c in report["checks"]
+        if c["status"] == "WARN" and c["detail"].startswith("not measured")
+    }
+    others = [c for c in report["checks"] if c["status"] != "PASS" and c["name"] not in unmeasured]
+    assert ("FAIL" if any(c["status"] == "FAIL" for c in others) else "PASS") == result, others
+    assert "qc_stills.jpg" in files
+    assert report["metrics"]["enforced"] is False and "ssim" in report["metrics"]["values"]
     checks = {c["name"]: c["status"] for c in report["checks"]}
     assert checks["frame count = cut"] == "PASS" and checks["only confirmed retakes removed"] == "PASS"
+    # #25 integrity: the retake cut is checked frame by frame; the test render is an H.264 High encode
+    assert checks["no duplicated or dropped frames at joins"] == "PASS" and report["joins"] == []
+    assert checks["H.264 High profile"] == "PASS" and checks["bitrate above the floor"] in ("PASS", "WARN")
     m = PhaseManifest.model_validate_json(s.read_bytes(files["manifest.json"]))
     assert any(i.uri.startswith("gs://t-shree-raw/") for i in m.inputs)  # the original, by its SHA-256
 

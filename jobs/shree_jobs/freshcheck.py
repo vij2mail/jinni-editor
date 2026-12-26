@@ -154,9 +154,15 @@ def check(
             )
         )
     else:
+        # not recorded (a package from before the policy) or switched on by the job env: never silent
+        why = (
+            "switched on (SHREE_SILENCE_REMOVAL=on, owner decision only)"
+            if policy == "on"
+            else "not recorded in validation.json"
+        )
         checks.append(
-            Check("only confirmed retakes removed", "PASS",
-                  f"silence removal {policy or 'not recorded'}: {gone:.1f} s removed, {len(removed)} cut(s)")
+            Check("only confirmed retakes removed", "WARN",
+                  f"silence removal {why}: {gone:.1f} s removed, {len(removed)} cut(s); the policy is off")
         )  # fmt: skip
     kept_retakes = [f"{r.start}-{r.end}" for r in decisions.retakes
                     if any(_overlap(r.start + FRAME, r.end - FRAME, a, b) for a, b in keeps)]  # fmt: skip
