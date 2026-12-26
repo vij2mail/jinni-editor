@@ -327,6 +327,12 @@ class Workflow:
                     return Advance(Outcome.RUNNING, step.label, n, ex["execution"])
                 if st.ok and self.is_done(step, video, run):
                     return None  # finished between the two checks
+                if st.cancelled and not manual:
+                    # a person stopped it (e.g. to free capacity): never restarted by a job event, the sweep
+                    # or the laptop loop; their resume starts the next attempt (finished tasks are skipped)
+                    return Advance(Outcome.FAILED, step.label, n, ex["execution"],
+                                   f"attempt {n} was cancelled ({st.error}); not retried automatically, "
+                                   "resume the run to start a new attempt")  # fmt: skip
                 error = st.error or "finished but left no complete manifest"
             # the latest attempt failed: one more automatic attempt, or stop
             round_start = next(

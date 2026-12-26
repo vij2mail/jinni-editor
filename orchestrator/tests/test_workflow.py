@@ -95,6 +95,47 @@ def test_retry_uses_a_new_attempt_and_parallel_tasks_are_not_redone(tmp_path: Pa
     assert not any("attempt-2.0/task-001" in f for f in files)
 
 
+def test_cancelled_attempt_is_not_retried_automatically_and_resume_starts_the_next(tmp_path: Path) -> None:
+    """A person cancelled a render stage (capacity recovery, Dec 2026): the cancelled execution is terminal,
+    nothing restarts it automatically, and their resume starts attempt 2 with the same task count, reusing
+    the tasks that finished before the cancel."""
+    from shree_jobs.runtime import MemoryEvents, MemoryStatus, TaskEnv, run_task
+    from shree_orchestrator.jobs import execution_state
+
+    wf, storage, jobs = flow(tmp_path)
+    jobs.hold = True
+    for _ in range(20):
+        a = wf.advance(V, RUN)
+        if a.step == "render:shimmer" and a.execution:
+            break
+        jobs.finish_all()
+    assert a.step == "render:shimmer" and a.execution
+    held = jobs._held.pop(a.execution)
+    # task 1 finished before the cancel; tasks 0 and 2 were still queued
+    run_task(held, jobs._work(held), storage=storage, status=MemoryStatus([RUN]), events=MemoryEvents(),
+             task=TaskEnv(index=1, attempt=0, count=held.task_count))  # fmt: skip
+    jobs.executions[a.execution] = execution_state({
+        "taskCount": 3, "succeededCount": 1, "cancelledCount": 2, "runningCount": 0,
+        "conditions": [{"type": "Completed", "state": "CONDITION_FAILED", "executionReason": "CANCELLED"}],
+    })  # fmt: skip
+    calls = len(jobs.calls)
+
+    auto = wf.advance(V, RUN)  # a job event, the sweep or the laptop loop
+    assert auto.outcome is Outcome.FAILED and auto.step == "render:shimmer"
+    assert "cancelled" in (auto.detail or "") and "resume" in (auto.detail or "")
+    assert len(jobs.calls) == calls  # nothing was started
+
+    jobs.hold = False
+    report = wf.run(V, RUN)  # the person's resume
+    assert report.outcome is Outcome.AWAITING_APPROVAL
+    shimmer = [c for c in jobs.calls if c.stage == "shimmer"]
+    assert [(c.attempt, c.task_count) for c in shimmer] == [(1, 3), (2, 3)]
+    files = storage.list(f"{PREFIX}/6-render/shimmer/")
+    assert any("attempt-1.0/task-001/shimmer-chunk.mp4" in f for f in files)  # kept and reused
+    assert not any("attempt-2.0/task-001" in f for f in files)  # not redone
+    assert any("attempt-2.0/task-000/shimmer-chunk.mp4" in f for f in files)
+
+
 def test_failure_stops_the_run_and_a_later_run_resumes_there(tmp_path: Path) -> None:
     storage = LocalStorage(tmp_path)
     jobs = LocalJobs(storage, fail={(JobName.ASSETS, None): 2})
