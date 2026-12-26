@@ -1,9 +1,12 @@
 [project]
 name = "jinni-uploader"
 version = "0.1.0"
-description = "Resumable upload of originals + manifest to shree-raw (M4)."
+description = "Resumable, create-only upload of raw recordings to shree-raw; the manifest last starts processing (M4-03)."
 requires-python = ">=3.12"
-dependencies = ["shree-contracts"]
+dependencies = ["shree-contracts", "shree-media", "google-cloud-storage>=3.0", "requests>=2.32"]
+
+[project.scripts]
+jinni-upload = "jinni_uploader.__main__:main"
 
 [build-system]
 requires = ["hatchling>=1.25"]

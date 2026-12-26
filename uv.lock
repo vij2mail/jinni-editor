@@ -1426,11 +1426,19 @@ name = "jinni-uploader"
 version = "0.1.0"
 source = { editable = "tools/jinni_uploader" }
 dependencies = [
+    { name = "google-cloud-storage" },
+    { name = "requests" },
     { name = "shree-contracts" },
+    { name = "shree-media" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "shree-contracts", editable = "contracts" }]
+requires-dist = [
+    { name = "google-cloud-storage", specifier = ">=3.0" },
+    { name = "requests", specifier = ">=2.32" },
+    { name = "shree-contracts", editable = "contracts" },
+    { name = "shree-media", editable = "media" },
+]
 
 [[package]]
 name = "joserfc"
