@@ -56,6 +56,8 @@ class Options:
     prebuilt_has_pro: bool = False
     # profile.HQ_1080: overlays converted to YUV with the BT.709 matrix, the output tagged BT.709
     exact_color: bool = False
+    # profile.HQ_1080: whole-mix true-peak ceiling (dBTP), enforced by a limiter and the audio gate
+    max_true_peak_dbtp: float | None = None
 
 
 def asset_resolver(asset_root: str | Path) -> Callable[[str], str]:
@@ -67,6 +69,43 @@ def asset_resolver(asset_root: str | Path) -> Callable[[str], str]:
 def beauty_frames(ranges: list[list[float]], fps: float) -> tuple[FrameRange, ...]:
     """The laptop engine's ``--only a-b``: frames with a <= n/fps <= b (both ends inclusive)."""
     return tuple(FrameRange(math.ceil(a * fps - 1e-6), math.floor(b * fps + 1e-6) + 1) for a, b in ranges)
+
+
+def _edit_seconds(franges: Any, fps: float, frame: int) -> float | None:
+    """Source frame -> edit seconds through the kept frame ranges (None if cut)."""
+    acc = 0
+    for a, b in franges:
+        if a <= frame <= b:
+            return (acc + frame - a) / fps
+        acc += b - a
+    return None
+
+
+def audio_gate(out: Path, plan: dict[str, Any], franges: Any, fps: float, voice: bool,
+               max_tp: float | None, rep: dict[str, Any]) -> dict[str, Any]:  # fmt: skip
+    """Mandatory loudness gate on the encoded render (Dec 2026): the reading at the plan's target
+    (+- GATE_TOLERANCE_LU) and, with a true-peak ceiling, no peak above it. Adds ``audio`` to the report;
+    a failure sets ``passed`` False through ``error_audio`` so the render is not published."""
+    out_rep: dict[str, Any] = {"audio": rep}
+    if not voice:
+        return out_rep
+    rd = [round(x * fps) for x in plan["pro"]["camera"]["range"]]
+    t0, t1 = _edit_seconds(franges, fps, rd[0]), _edit_seconds(franges, fps, rd[1])
+    if t0 is None or t1 is None:
+        out_rep["error_audio"] = "reading boundaries are not in the edit"
+        return out_rep
+    target = plan["pro"]["audio"]["params"]["loudness"]["I"]
+    i, tp, whole_tp = audio.output_loudness(out, t0, t1)
+    rep.update({"reading_s": [round(t0, 3), round(t1, 3)], "target_lufs": target, "reading_lufs": i,
+                "reading_tp_dbtp": tp, "whole_tp_dbtp": whole_tp})  # fmt: skip
+    bad = []
+    if abs(i - target) > audio.GATE_TOLERANCE_LU:
+        bad.append(f"reading at {i} LUFS, target {target} +-{audio.GATE_TOLERANCE_LU}")
+    if max_tp is not None and whole_tp > max_tp:
+        bad.append(f"true peak {whole_tp} dBTP above {max_tp}")
+    if bad:
+        out_rep["error_audio"] = "; ".join(bad)
+    return out_rep
 
 
 def render(
@@ -157,14 +196,23 @@ def render(
         log.info("pro pass: %s", rep)
         inter = inter2
     vg, vl = None, 0
+    audio_rep: dict[str, Any] = {"ffmpeg": audio.ffmpeg_version()}
     if pro.get("audio", {}).get("enabled"):
-        vg, measured = audio.measure_voice_gain(str(src), plan)
         vl = audio.chain_latency_samples(plan)
-        log.info("voice %.1f LUFS after chain -> gain %+.2f dB; latency %d samples undone", measured, vg, vl)
+        # closed loop on the graph's own voice branch (not a prediction on another path: Dec 2026 fix)
+        vg, passes = audio.calibrate_voice_gain(str(src), plan, fps, a_offset, vl)
+        audio_rep.update({"voice_gain_db": vg, "voice_latency_samples": vl, "calibration": passes})
+        log.info("voice gain %+.2f dB (calibrated: %s); latency %d samples undone", vg, passes, vl)
+    final_peak = None
+    if opts.max_true_peak_dbtp is not None:
+        limit = opts.max_true_peak_dbtp - 1.0  # headroom for the AAC encode
+        final_peak = (audio.peak_limiter(limit), audio.peak_limiter_latency(limit))
+        audio_rep.update({"peak_limiter_dbfs": limit, "peak_limiter_latency_samples": final_peak[1]})
 
     # 2) overlays + frame/sample-exact trim in one ffmpeg pass
     inputs, fc = graph.build_graph(plan, info["w"], info["h"], fps, info["dur"], franges, a_offset, vg, vl,
-                                   P=asset_resolver(asset_root), exact_color=opts.exact_color)  # fmt: skip
+                                   P=asset_resolver(asset_root), exact_color=opts.exact_color,
+                                   final_peak=final_peak)  # fmt: skip
     gpath = work / "graph.txt"
     gpath.write_text(";\n".join(fc), encoding="utf-8", newline="\n")
     tmp = work / "render.mp4"
@@ -179,6 +227,9 @@ def render(
     # 3) verify, then publish (never overwrite)
     src_off = info["v_start"] - min(info["v_start"], info["a_start"])
     report = verify.verify(str(tmp), str(src), str(inter), plan, franges, fps, a_offset, src_off)
+    report.update(audio_gate(tmp, plan, franges, fps, vg is not None, opts.max_true_peak_dbtp, audio_rep))
+    if "error_audio" in report:
+        report["passed"] = False
     report.update({"source": str(src), "sourceSha256": digest, "plan": str(Path(plan_path).resolve()),
                    "work": str(work), "resolution": f"{info['w']}x{info['h']}", "fps": fps,
                    "reference_mode": ref_mode})  # fmt: skip

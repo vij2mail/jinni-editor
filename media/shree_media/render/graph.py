@@ -27,7 +27,18 @@ def frame_ranges(plan, fps, nframes):
 
 
 def build_graph(
-    plan, W, H, fps, D, franges, a_offset, voice_gain_db=None, voice_lat=0, P=str, exact_color=False
+    plan,
+    W,
+    H,
+    fps,
+    D,
+    franges,
+    a_offset,
+    voice_gain_db=None,
+    voice_lat=0,
+    P=str,
+    exact_color=False,
+    final_peak=None,
 ):
     """(extra ffmpeg inputs, filter lines). Input 0 = the Shimmer/pro intermediate, input 1 = the ORIGINAL
     (audio). ``P`` maps a plan file path (assets/...) to a local path. ``exact_color`` (profile.HQ_1080):
@@ -164,7 +175,14 @@ def build_graph(
     for j in range(nd):
         if j not in used:
             fc.append(f"[vs{n + j}]nullsink")
-    fc.append("".join(cat) + f"concat=n={n}:v=1:a=1[vout][aout]")
+    if final_peak is None:
+        fc.append("".join(cat) + f"concat=n={n}:v=1:a=1[vout][aout]")
+    else:  # not in the laptop port: whole-mix true-peak limiter, its measured delay removed, exact length
+        limiter, lat = final_peak
+        total = sum(int(round(b * SR / fps)) - int(round(a * SR / fps)) for a, b in franges)
+        head = f"atrim=start_sample={lat},asetpts=N/SR/TB," if lat else ""
+        fc.append("".join(cat) + f"concat=n={n}:v=1:a=1[vout][amix]")
+        fc.append(f"[amix]{limiter},{head}apad,atrim=end_sample={total},asetpts=N/SR/TB[aout]")
     return inputs, fc
 
 

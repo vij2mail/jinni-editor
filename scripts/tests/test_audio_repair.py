@@ -1,5 +1,6 @@
 # ruff: noqa: E501
-"""Audio-only loudness repair: video copied bit-exact, reading to target, intro untouched, peaks limited."""
+"""Audio-only loudness repair: video copied bit-exact, reading to target, intro untouched, peaks limited,
+processing delay measured and removed, batch mode create-only."""
 
 from __future__ import annotations
 
@@ -40,11 +41,12 @@ def test_repairs_the_reading_and_keeps_the_video_and_the_intro(edit: Path, tmp_p
     rep = ar.repair(edit, out, 3.0, 11.5, target=-16.0, tp=-1.5)
     assert rep.passed, rep.problems
     assert out.exists() and out.with_suffix(".audio-repair.json").exists()
-    assert rep.video_sha256_equal and rep.lag_samples == 0
+    assert rep.video_sha256_equal and rep.lag_samples == [0, 0, 0]
+    assert rep.sample_rate == 48000 and rep.protected and all(p["correlation"] >= 0.98 for p in rep.protected)
     assert abs(rep.after_reading["I"] + 16.0) <= 0.5 and rep.after_whole["TP"] <= -1.5
     assert rep.gain_db > 10  # the quiet reading was raised
     # the intro keeps its recorded level, apart from peak limiting (it was above full scale)
-    before, after = ar.pcm(edit, 0.5, 2.0), ar.pcm(out, 0.5, 2.0)
+    before, after = ar.pcm(edit, 0.5, 2.0, 48000), ar.pcm(out, 0.5, 2.0, 48000)
     rms = lambda x: 20 * np.log10(np.sqrt(np.mean(np.square(x))) + 1e-12)  # noqa: E731
     assert abs(rms(before) - rms(after)) < 4.5  # limited from +4 dBFS peaks to -2.5, not re-levelled
     assert np.max(np.abs(after)) < 10 ** (-1.5 / 20)
@@ -67,10 +69,132 @@ def test_a_failed_check_writes_nothing(edit: Path, tmp_path: Path) -> None:
     rep = ar.repair(edit, out, 3.0, 11.5, target=-3.0, tp=-1.5)  # -3 LUFS cannot fit under -1.5 dBTP
     assert not rep.passed and not out.exists()
     assert out.with_suffix(".audio-repair.json").exists()  # the report says why
+    first = out.with_suffix(".audio-repair.json").read_bytes()
+    rep2 = ar.repair(edit, out, 3.0, 11.5, target=-3.0, tp=-1.5)  # again: the first report is kept
+    assert out.with_suffix(".audio-repair.json").read_bytes() == first and rep2.qc_report != str(
+        out.with_suffix(".audio-repair.json")
+    )
     assert not list(tmp_path.glob(".audio-repair-*"))  # no temporary files left behind
 
 
+def test_a_build_specific_processing_delay_is_measured_and_removed(edit: Path, tmp_path: Path) -> None:
+    """Vijay's Windows ffmpeg delayed the limiter output by 48 samples (1 ms look-ahead) where the CI build
+    does not. Simulate that: the delay is measured on an excerpt and removed, and the strict check still
+    requires lag 0 at every check point."""
+    out = tmp_path / "delayed.mp4"
+    rep = ar.repair(edit, out, 3.0, 11.5, extra_filter="adelay=delays=48S:all=1")
+    assert rep.processing_delay_samples == 48
+    assert rep.passed, rep.problems
+    assert rep.lag_samples == [0, 0, 0] and rep.audio_duration_s[0] == pytest.approx(
+        rep.audio_duration_s[1], abs=0.022
+    )
+
+
+def test_lag_check_still_catches_a_shift() -> None:
+    rng = np.random.default_rng(1)
+    a = rng.standard_normal(48000 * 3).astype(np.float32)
+    b = np.concatenate([np.zeros(48, np.float32), a])[: len(a)]
+    assert ar.lag_samples(a, a, 48000) == 0
+    assert ar.lag_samples(a, b, 48000) == 48
+    assert ar.lag_samples(b, a, 48000) == -48
+
+
+def test_align_filter() -> None:
+    assert (
+        ar.align_filter(48, 1000)
+        == "atrim=start_sample=48,asetpts=N/SR/TB,apad,atrim=end_sample=1000,asetpts=N/SR/TB"
+    )
+    assert ar.align_filter(-5, 1000).startswith("adelay=delays=5S:all=1,")  # an early result is delayed
+    assert ar.align_filter(0, 1000) == "apad,atrim=end_sample=1000,asetpts=N/SR/TB"
+
+
+def _clip(path: Path, expr: str) -> None:
+    subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=30:d=12",
+                    "-f", "lavfi", "-i", f"aevalsrc='{expr}':s=48000:d=12", "-c:v", "libx264", "-preset", "ultrafast",
+                    "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-shortest", str(path)], check=True)  # fmt: skip
+
+
+SPEECH = "0.05*sin(2*PI*300*t)*gt(sin(2*PI*0.5*t),0)"  # 1 s of 'speech', 1 s of pause
+
+
+def test_noise_check_fails_when_noise_is_raised_relative_to_speech(tmp_path: Path) -> None:
+    """The original is clean in its pauses; the edit carries hiss there: the gain would lift it with the
+    speech, so speech-to-noise drops far below the original's and nothing is written."""
+    orig, edit = tmp_path / "orig.mp4", tmp_path / "noisy-edit.mp4"
+    _clip(orig, f"if(lt(t,3),0.5*sin(2*PI*440*t),{SPEECH}+0.0005*sin(2*PI*5000*t))")
+    _clip(edit, f"if(lt(t,3),0.5*sin(2*PI*440*t),0.2*({SPEECH})+0.02*sin(2*PI*5000*t))")
+    out = tmp_path / "noisy.mp4"
+    rep = ar.repair(edit, out, 3.0, 11.5, original=orig, mode="edit")
+    assert not rep.passed and not out.exists()
+    assert any("background noise" in p for p in rep.problems), rep.problems
+
+
+def test_noise_check_passes_when_only_the_level_changed(tmp_path: Path) -> None:
+    orig, edit = tmp_path / "orig.mp4", tmp_path / "quiet-edit.mp4"
+    _clip(orig, f"if(lt(t,3),0.5*sin(2*PI*440*t),{SPEECH}+0.002*sin(2*PI*5000*t))")
+    _clip(edit, f"if(lt(t,3),0.5*sin(2*PI*440*t),0.1*({SPEECH}+0.002*sin(2*PI*5000*t)))")
+    rep = ar.repair(edit, tmp_path / "ok.mp4", 3.0, 11.5, original=orig, mode="edit")
+    assert rep.passed, rep.problems
+    n = rep.noise_floor_db
+    assert abs(n["snr_repaired_db"] - n["snr_original_db"]) < 1.5
+
+
+def _sections(path: Path, sha: str, frames: int, reading: tuple[int, int]) -> None:
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"schemaVersion": 1, "sourceSha256": sha, "fps": 30.0, "total_frames": frames,
+                                "sections": [{"kind": "intro", "start_frame": 0, "end_frame": reading[0]},
+                                             {"kind": "reading", "start_frame": reading[0], "end_frame": reading[1]},
+                                             {"kind": "end_card", "start_frame": reading[1], "end_frame": frames}]}))  # fmt: skip
+
+
+def test_batch_reads_the_section_manifest_repairs_and_never_overwrites(edit: Path, tmp_path: Path) -> None:
+    hq, orig, review = tmp_path / "HQ1080", tmp_path / "videos", tmp_path / "Review"
+    hq.mkdir(), orig.mkdir()
+    shutil.copy(edit, orig / "aaa.mov")
+    sha = ar.sha256_file(orig / "aaa.mov")
+    _sections(review / "vid" / "run" / "sections.json", sha, 360, (90, 345))  # 3.0 .. 11.5 s
+    shutil.copy(edit, hq / "Aaa-2027-HQ1080.mp4")
+    (hq / "Aaa-2027-HQ1080_render_report.json").write_text(
+        json.dumps({"sourceSha256": sha, "nb_frames": 360})
+    )
+    shutil.copy(edit, hq / "Bbb-2027-HQ1080.mp4")  # no render report yet: still being written
+    slept: list[float] = []
+    res = ar.batch(hq, orig, review, target=-16.0, tp=-1.5, names=("Aaa", "Bbb"), wait_s=600, poll_s=600,
+                   sleep=slept.append)  # fmt: skip
+    a = res["Aaa"]
+    assert a["status"] == "repaired" and a["reading_s"] == [3.0, 11.5], a
+    assert (hq / "Aaa-2027-HQ1080-audiofix.mp4").exists() and Path(str(a["qc_report"])).exists()
+    assert res["Bbb"]["status"] == "not rendered yet" and slept == [600]
+    assert (hq / "Aaa-2027-HQ1080.mp4").read_bytes() == edit.read_bytes()  # the render is never touched
+    fixed = (hq / "Aaa-2027-HQ1080-audiofix.mp4").read_bytes()
+    res2 = ar.batch(hq, orig, review, target=-16.0, tp=-1.5, names=("Aaa",))
+    assert res2["Aaa"]["status"] == "already repaired"
+    assert (hq / "Aaa-2027-HQ1080-audiofix.mp4").read_bytes() == fixed  # never overwritten
+    assert len(list(hq.glob("audio-repair-batch-*.json"))) >= 1
+
+
+def test_batch_refuses_an_edit_with_cuts(edit: Path, tmp_path: Path) -> None:
+    review = tmp_path / "Review"
+    _sections(review / "v" / "r" / "sections.json", "abc", 400, (90, 345))
+    with pytest.raises(ar.RepairError, match="has cuts"):
+        ar.reading_from_sections(review, "abc", 360)
+
+
+def test_rebuild_from_the_original_matches_the_edit_timing(tmp_path: Path) -> None:
+    """Rebuild mode: the render's voice branch on the original, calibrated, aligned to the edit (lag 0)."""
+    orig = tmp_path / "orig.mp4"
+    _clip(orig, f"if(lt(t,3),0.5*sin(2*PI*440*t),4*({SPEECH})*(1+0.3*sin(2*PI*7*t)))")
+    edit = tmp_path / "edit.mp4"  # what the broken render made: the reading's level far too low
+    subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", str(orig), "-map", "0:v", "-map", "0:a", "-c:v", "copy",
+                    "-af", "aresample=48000,volume='if(lt(t,3),1,0.03)':eval=frame", "-c:a", "aac", "-b:a", "192k",
+                    str(edit)], check=True)  # fmt: skip
+    rep = ar.repair(edit, tmp_path / "rebuilt.mp4", 3.0, 11.5, original=orig, mode="rebuild")
+    assert rep.mode == "rebuild" and rep.rebuild["voice_latency_samples"] is not None
+    assert rep.video_sha256_equal and rep.lag_samples and all(x == 0 for x in rep.lag_samples)
+    assert abs(rep.after_reading["I"] + 16.0) <= 0.5 and rep.after_whole["TP"] <= -1.5
+
+
 def test_gain_only_inside_the_reading() -> None:
-    f = ar.gain_filter(6.0, 15.833, 777.433, 0.25, -2.5)
+    f = ar.gain_filter(6.0, 15.833, 777.433, 0.25, -2.5, 48000)
     assert "if(lt(t,15.833),1," in f and "if(lt(t,777.433)," in f and ",1))))" in f
     assert "alimiter=limit=0.749894" in f and "latency=1" in f and "aresample=192000" in f

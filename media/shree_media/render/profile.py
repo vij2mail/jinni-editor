@@ -48,10 +48,12 @@ class Profile:
     interpolation: str  # camera warp
     sharpen_after_zoom: bool
     sharpen_amount: float | None  # None: the plan's grade amount
+    # whole-mix true-peak ceiling of the delivered audio (dBTP); None: no limiter (the laptop graph)
+    max_true_peak_dbtp: float | None = None
 
 
 LAPTOP = Profile("laptop", "yuv420p", 12, "slow", False, "cubic", False, None)
-HQ_1080 = Profile("hq-1080", "yuv444p", 8, "slow", True, "lanczos", True, 0.12)
+HQ_1080 = Profile("hq-1080", "yuv444p", 8, "slow", True, "lanczos", True, 0.12, -1.5)
 
 
 def encode_args(exact: bool) -> list[str]:
