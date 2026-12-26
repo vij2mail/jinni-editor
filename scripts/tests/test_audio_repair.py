@@ -203,7 +203,7 @@ def test_gain_only_inside_the_reading() -> None:
     assert "if(lt(t,15.833),1," in f and "if(lt(t,777.433)," in f and ",1))))" in f
     assert (
         "alimiter=limit=0.749894" in f
-        and "attack=0.5:release=3" in f
+        and "attack=0.1:release=1" in f
         and "latency=1" in f
         and "aresample=192000" in f
     )
@@ -288,3 +288,72 @@ def test_batch_cli_takes_only_the_named_videos(tmp_path: Path) -> None:
                   "--videos", "Libra", "Scorpio"])  # fmt: skip
     summary = json.loads(next(hq.glob("audio-repair-batch-*.json")).read_text())
     assert set(summary) == {"Libra", "Scorpio"} and rc == 1  # not rendered here: nothing repaired
+
+
+def test_gain_curve_expression_matches_the_numeric_curve(tmp_path: Path) -> None:
+    """The ffmpeg expression and the reference scaling used by the checks are the same curve."""
+    pts = ar.gain_points(2.0, 9.0, 0.25, 6.0, 5.0, -4.0)
+    wav = tmp_path / "ones.wav"
+    subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-f", "lavfi", "-i", "aevalsrc=1:s=48000:d=10",
+                    "-af", f"volume='{ar.piecewise_expr(pts)}':eval=frame:precision=float", "-c:a", "pcm_f32le",
+                    str(wav)], check=True)  # fmt: skip
+    got = ar.pcm_exact(wav, 0.0, 10.0, 48000)
+    want = ar.curve_at(pts, 0.0, len(got), 48000)
+    # eval=frame: the gain is evaluated once per audio frame (1024 samples), so compare away from the ramps
+    for t in (1.0, 3.0, 4.5, 6.0, 8.5, 9.5):
+        i = int(t * 48000)
+        assert abs(got[i] - want[i]) < 1e-3, t
+
+
+def test_shared_opening_is_found_by_comparing_recordings(tmp_path: Path) -> None:
+    shared = "0.3*sin(2*PI*330*t)*sin(2*PI*0.9*t)"
+    a, b = tmp_path / "a.mp4", tmp_path / "b.mp4"
+    _clip(a, f"if(lt(t,7),{shared},0.2*sin(2*PI*500*t))")
+    _clip(b, f"if(lt(t,7),{shared},0.2*sin(2*PI*230*t+1))")
+    end = ar.shared_opening_end(a, [b], 0.5, search_s=11.0)
+    assert end is not None and abs(end - 7.0) <= 0.1
+
+
+def test_source_mode_gives_the_opening_its_own_gain(tmp_path: Path) -> None:
+    """A loud shared opening and a quiet reading each end at the target (one static gain each)."""
+    orig = tmp_path / "orig.mp4"
+    _clip(
+        orig,
+        f"if(lt(t,3),0.5*sin(2*PI*440*t),if(lt(t,7),1.5*({SPEECH})*(1+0.3*sin(2*PI*5*t)),0.5*({SPEECH})+0.002*sin(2*PI*5000*t)))",
+    )
+    edit = tmp_path / "edit.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", str(orig), "-map", "0:v", "-map", "0:a", "-c:v", "copy",
+                    "-af", "aresample=48000,volume='if(lt(t,3),1,0.05)':eval=frame", "-c:a", "aac", "-b:a", "192k",
+                    str(edit)], check=True)  # fmt: skip
+    rep = ar.repair(edit, tmp_path / "out.mp4", 3.0, 11.5, original=orig, mode="source", opening_end=7.0)
+    assert rep.passed, rep.problems
+    seg = rep.rebuild["after_segments"]
+    assert abs(seg["opening"]["I"] + 16) <= 0.5 and abs(seg["reading"]["I"] + 16) <= 0.5  # type: ignore[index]
+    assert rep.rebuild["gains_db"]["opening"] < rep.rebuild["gains_db"]["reading"]  # type: ignore[index]
+    assert len(rep.reading_windows) == 4 and rep.reading_windows[0]["start_s"] < 7.0
+
+
+def test_transient_rule_leaves_out_isolated_knocks_only() -> None:
+    sr = 48000
+    x = np.zeros((sr * 2, 1), dtype=np.float32)
+    x[1000 : 1000 + int(0.04 * sr)] = 1.6  # 40 ms over full scale, isolated: left out
+    x[30000 : 30000 + int(0.15 * sr)] = 1.4  # 150 ms: too long, counts
+    x[70000:70100] = 1.3  # two events 50 ms apart: not isolated, count
+    x[72400:72500] = 1.3
+    events, spans = ar.transient_events(x, sr)
+    assert [e["excluded"] for e in events] == [True, False, False, False]
+    assert len(spans) == 1 and spans[0][0] < 1000 and spans[0][1] > 1000 + int(0.04 * sr)
+
+
+def test_transient_rule_caps_the_reduction(tmp_path: Path) -> None:
+    """An isolated knock far above full scale would need more than 12 dB: reported as a problem."""
+    orig = tmp_path / "orig.mp4"
+    _clip(orig, f"if(lt(t,3),0.5*sin(2*PI*440*t),{SPEECH}+if(between(t,5.0,5.03),12*sin(2*PI*900*t),0))")
+    edit = tmp_path / "edit.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", str(orig), "-map", "0:v", "-map", "0:a", "-c:v", "copy",
+                    "-af", "aresample=48000,volume='if(lt(t,3),1,0.05)':eval=frame", "-c:a", "aac", "-b:a", "192k",
+                    str(edit)], check=True)  # fmt: skip
+    rep = ar.repair(edit, tmp_path / "out.mp4", 3.0, 11.5, original=orig, mode="source")
+    left = [e for w in rep.reading_windows for e in w["transients"] if e["left_out"]]  # type: ignore[union-attr]
+    assert left, rep.reading_windows
+    assert not rep.passed and any("transient at" in p for p in rep.problems), rep.problems

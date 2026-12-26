@@ -26,7 +26,7 @@ Three ways to make the new audio (``--mode``):
 - ``rebuild``: the original through the render's voice branch (voice chain, latency undone, limiter);
 - ``auto``: ``source``, then ``edit``, then ``rebuild``, the first that passes every check.
 
-All end with a 4x-oversampled peak-only limiter on the whole file (0.5 ms look-ahead, 3 ms release; true peak
+All end with a 4x-oversampled peak-only limiter on the whole file (0.1 ms look-ahead, 1 ms release; true peak
 <= ``--tp``; the recordings' own audio exceeds full scale), are written as float WAV first, ALIGNED by
 measurement (the processing delay differs between ffmpeg builds: 0 samples on one, 48 on Vijay's laptop)
 against the timing reference (the original in ``source`` mode, decoded sample-exactly; else the edit), cut /
@@ -47,6 +47,16 @@ written to a temporary file next to OUT and kept only if it passes every check:
   loudness minus the quietest moments' level, 10th percentile of 400 ms RMS) is at most 3 dB below the
   original recording's.
 
+The section manifest's reading starts with a pre-produced opening shared by every recording (about 66 s,
+-10.8 LUFS, peaks +8.8 dBTP; her reading itself -18 to -23 LUFS). ``--batch`` finds its end by comparing
+each original with the other recordings and gives it a static gain of its own (``--opening-end`` for one
+edit); each segment is brought to ``--target`` and checked on its own (loudness, speech-to-noise), and the
+opening gets a distortion check window of its own.
+
+Owner-approved transient rule (Dec 2026): isolated events under 100 ms (no other within 250 ms) where the
+ORIGINAL itself exceeds full scale (table knocks, card taps) are left out of the distortion residual
+(+-5 ms), listed one by one in the QC report, and may be reduced by at most 12 dB.
+
 Each check window's QC entry (``reading_windows``) says where a residual comes from: before the encode
 (gain + limiter) or the AAC encode itself, how far the reference goes above full scale, the worst second.
 
@@ -58,6 +68,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import itertools
 import json
 import re
 import subprocess
@@ -120,13 +131,28 @@ def audio_info(path: Path) -> tuple[int, float]:
     return int(s["sample_rate"]), float(s["duration"])
 
 
+def channels(path: Path) -> int:
+    p = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=channels",  # noqa: S603,S607 - fixed tool
+                        "-of", "csv=p=0", str(path)], capture_output=True, text=True, check=True)  # fmt: skip
+    return int(p.stdout.strip())
+
+
+def _mono(raw: bytes, path: Path) -> np.ndarray:
+    """The true average of the channels, decoded interleaved (ffmpeg's ``-ac 1`` sums stereo at 0.707 each:
+    +3 dB on these recordings' identical channels, which inflated the 'above full scale' counts; residual and
+    lag ratios were unaffected)."""
+    ch = channels(path)
+    x = np.frombuffer(raw, dtype=np.float32)
+    return x[: len(x) // ch * ch].reshape(-1, ch).mean(axis=1, dtype=np.float32) if ch > 1 else x
+
+
 def pcm(path: Path, start: float, seconds: float, sr: int) -> np.ndarray:
     """Mono float samples at ``sr``."""
     p = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-ss", f"{start}", "-t", f"{seconds}", "-i", str(path),  # noqa: S603,S607 - fixed tool
-                        "-map", "0:a:0", "-ac", "1", "-ar", str(sr), "-f", "f32le", "-"], capture_output=True)  # fmt: skip
+                        "-map", "0:a:0", "-ar", str(sr), "-f", "f32le", "-"], capture_output=True)  # fmt: skip
     if p.returncode:
         raise RepairError(f"could not decode {path}: {p.stderr[-500:]!r}")
-    return np.frombuffer(p.stdout, dtype=np.float32)
+    return _mono(p.stdout, path)
 
 
 def pcm_exact(path: Path, start: float, seconds: float, sr: int) -> np.ndarray:
@@ -134,11 +160,11 @@ def pcm_exact(path: Path, start: float, seconds: float, sr: int) -> np.ndarray:
     sample-exact for a source at another rate, where ``-ss`` lands on a different sub-sample per point."""
     s0 = round(start * sr)
     af = f"aresample={sr}:resampler=soxr,asetpts=N/SR/TB,atrim=start_sample={s0}:end_sample={s0 + round(seconds * sr)}"
-    p = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", str(path), "-map", "0:a:0", "-af", af, "-ac", "1",  # noqa: S603,S607 - fixed tool
+    p = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", str(path), "-map", "0:a:0", "-af", af,  # noqa: S603,S607 - fixed tool
                         "-f", "f32le", "-"], capture_output=True)  # fmt: skip
     if p.returncode:
         raise RepairError(f"could not decode {path}: {p.stderr[-500:]!r}")
-    return np.frombuffer(p.stdout, dtype=np.float32)
+    return _mono(p.stdout, path)
 
 
 def lag_samples(a: np.ndarray, b: np.ndarray, sr: int) -> int:
@@ -157,18 +183,27 @@ def lag_samples(a: np.ndarray, b: np.ndarray, sr: int) -> int:
     return k if k <= max_lag else k - len(lags)
 
 
-#: peak-only limiting (measured on Capricorn's densest passage, Dec 2026): a 0.5 ms look-ahead and a 3 ms
-#: release touch each peak alone (0.7% of 10 ms windows reduced > 1 dB, at most 2.1 dB), where a 50 ms release
-#: rode the gain after every syllable peak and changed the waveform more than the -25 dB residual allows
-LIMITER_ATTACK_MS = 0.5
-LIMITER_RELEASE_MS = 3
+#: peak-only limiting, chosen on the real originals (Dec 2026; whole files, real AAC encode, the three check
+#: windows): their recorder keeps table knocks / card taps up to +5.5 dBFS, 10 dB above the speech. A 0.1 ms
+#: look-ahead and a 1 ms release treat each peak alone: closest to the minimum possible change to the
+#: waveform without the true-peak overshoot a hard clip gives after the AAC encode (0.5 ms / 3 ms changed
+#: 2 dB more; a 4x clip then this limiter 2-4 dB less, but peaked at -0.1 to +0.6 dBTP after the encode).
+LIMITER_ATTACK_MS = 0.1
+LIMITER_RELEASE_MS = 1
 LIMITER_HEADROOM_DB = 0.5  # first try: ceiling this far below --tp (lowered by 0.5 dB if the AAC overshoots)
 
 
-def peak_limiter(limit_dbfs: float, sr: int) -> str:
+#: the protected sections (from the edit: intro music, end card) can hold loud material: a smooth limiter
+#: (1 ms look-ahead, 50 ms release) brings them under the ceiling first, so the fast one finds nothing to shape
+PROTECTED_ATTACK_MS = 1
+PROTECTED_RELEASE_MS = 50
+
+
+def peak_limiter(limit_dbfs: float, sr: int, attack_ms: float = LIMITER_ATTACK_MS,
+                 release_ms: float = LIMITER_RELEASE_MS) -> str:  # fmt: skip
     lim = 10 ** (limit_dbfs / 20)
     return (f"aresample={sr * OVERSAMPLE}:resampler=soxr,alimiter=limit={lim:.6f}:level=false:"
-            f"attack={LIMITER_ATTACK_MS}:release={LIMITER_RELEASE_MS}:asc=1:latency=1,aresample={sr}:resampler=soxr")  # fmt: skip
+            f"attack={attack_ms}:release={release_ms}:asc=1:latency=1,aresample={sr}:resampler=soxr")  # fmt: skip
 
 
 def gain_filter(gain_db: float, r0: float, r1: float, ramp: float, limit_dbfs: float, sr: int) -> str:
@@ -178,33 +213,151 @@ def gain_filter(gain_db: float, r0: float, r1: float, ramp: float, limit_dbfs: f
     a, b = r0, r1
     expr = (f"if(lt(t,{a}),1,if(lt(t,{a + ramp}),1+({g}-1)*(t-{a})/{ramp},"
             f"if(lt(t,{b - ramp}),{g},if(lt(t,{b}),{g}+(1-{g})*(t-({b - ramp}))/{ramp},1))))")  # fmt: skip
-    return f"aformat=sample_fmts=flt,volume='{expr}':eval=frame:precision=float," + peak_limiter(
+    smooth = peak_limiter(
+        limit_dbfs, sr, PROTECTED_ATTACK_MS, PROTECTED_RELEASE_MS
+    )  # held loud material first
+    return f"aformat=sample_fmts=flt,volume='{expr}':eval=frame:precision=float,{smooth}," + peak_limiter(
         limit_dbfs, sr
     )
 
 
-def source_filter(gain_db: float, r0: float, r1: float, ramp: float, limit_dbfs: float, sr: int) -> str:
+def source_filter(
+    points: list[tuple[float, float]], r0: float, r1: float, ramp: float, limit_dbfs: float, sr: int
+) -> str:
     """``source`` mode (input 0 = the delivered edit, input 1 = the original recording):
 
-    - the reading: the ORIGINAL's audio, resampled to the edit's rate, one static gain (ramps of ``ramp`` s
-      inside its edges). No EQ, compression or noise reduction: the recording's speech-to-noise is kept;
+    - the reading: the ORIGINAL's audio, resampled to the edit's rate, with the static gain(s) of ``points``
+      (``gain_points``: her reading, and the shared opening on its own). No EQ, compression or noise
+      reduction: the recording's speech-to-noise is kept;
     - the protected sections (intro / welcome / DISCLAIMER, THANK YOU card): the EDIT's own audio, the level
       that was approved. Crossfaded to the original over ``ramp`` s just outside the reading, where both are
       the same unprocessed recording;
-    - then the whole-file true-peak limiter, the only processing the protected sections get."""
-    a, b = r0, r1
-    # weight of the edit: 1 in the protected sections, 0 in the reading, linear crossfades outside its edges
-    we = (f"if(lt(t,{a - ramp}),1,if(lt(t,{a}),({a}-t)/{ramp},"
-          f"if(lt(t,{b}),0,if(lt(t,{b + ramp}),(t-{b})/{ramp},1))))")  # fmt: skip
-    g = 10 ** (gain_db / 20)
-    go = (f"if(lt(t,{a}),1,if(lt(t,{a + ramp}),1+({g}-1)*(t-{a})/{ramp},"
-          f"if(lt(t,{b - ramp}),{g},if(lt(t,{b}),{g}+(1-{g})*(t-({b - ramp}))/{ramp},1))))")  # fmt: skip
+    - the protected sections pass a smooth limiter (they can hold loud music), then everything the fast
+      whole-file true-peak limiter: the only processing the protected sections get."""
+    we = piecewise_expr([(r0 - ramp, 1.0), (r0, 0.0), (r1, 0.0), (r1 + ramp, 1.0)])
+    go = piecewise_expr(points)
     return ";".join([
-        f"[0:a:0]aformat=sample_fmts=flt,asetpts=N/SR/TB,volume='{we}':eval=frame:precision=float[e]",
+        f"[0:a:0]aformat=sample_fmts=flt,asetpts=N/SR/TB,volume='{we}':eval=frame:precision=float,"
+        f"{peak_limiter(limit_dbfs, sr, PROTECTED_ATTACK_MS, PROTECTED_RELEASE_MS)}[e]",
         f"[1:a:0]aresample={sr}:resampler=soxr,asetpts=N/SR/TB,aformat=sample_fmts=flt,"
         f"volume='({go})*(1-({we}))':eval=frame:precision=float[o]",
         f"[e][o]amix=inputs=2:normalize=0:duration=first,aformat=sample_fmts=flt,{peak_limiter(limit_dbfs, sr)}[aout]",
     ])  # fmt: skip
+
+
+def gain_points(r0: float, r1: float, ramp: float, g_reading: float, opening_end: float | None = None,
+                g_opening: float | None = None) -> list[tuple[float, float]]:  # fmt: skip
+    """Breakpoints (seconds, linear gain) of the original's gain: 1 outside the reading, ramps of ``ramp`` s
+    inside its edges; with a shared opening, its own gain until ``opening_end`` (a ``ramp``-long crossfade
+    centred on it), her reading's after."""
+    gr = 10 ** (g_reading / 20)
+    if opening_end is None or g_opening is None:
+        return [(r0, 1.0), (r0 + ramp, gr), (r1 - ramp, gr), (r1, 1.0)]
+    go = 10 ** (g_opening / 20)
+    b = opening_end
+    return [(r0, 1.0), (r0 + ramp, go), (b - ramp / 2, go), (b + ramp / 2, gr), (r1 - ramp, gr), (r1, 1.0)]
+
+
+def piecewise_expr(points: list[tuple[float, float]], outside: float = 1.0) -> str:
+    """ffmpeg expression of t for a piecewise-linear curve through ``points`` (``outside`` before / after)."""
+    expr = f"{outside}"
+    for (t0, v0), (t1, v1) in reversed(list(itertools.pairwise(points))):
+        expr = f"if(lt(t,{t1}),{v0}+({v1}-{v0})*(t-{t0})/{t1 - t0},{expr})"
+    return f"if(lt(t,{points[0][0]}),{outside},{expr})"
+
+
+def curve_at(
+    points: list[tuple[float, float]], start: float, n: int, sr: int, outside: float = 1.0
+) -> np.ndarray:
+    t = start + np.arange(n) / sr
+    ts, vs = zip(*points, strict=True)
+    return np.interp(t, ts, vs, left=outside, right=outside)
+
+
+def pcm_channels(path: Path, start: float, seconds: float, sr: int) -> np.ndarray:
+    """(samples, channels) at ``sr``, sample-exact like ``pcm_exact``."""
+    s0 = round(start * sr)
+    af = f"aresample={sr}:resampler=soxr,asetpts=N/SR/TB,atrim=start_sample={s0}:end_sample={s0 + round(seconds * sr)}"
+    p = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", str(path), "-map", "0:a:0", "-af", af,  # noqa: S603,S607 - fixed tool
+                        "-f", "f32le", "-"], capture_output=True)  # fmt: skip
+    if p.returncode:
+        raise RepairError(f"could not decode {path}: {p.stderr[-500:]!r}")
+    ch = channels(path)
+    x = np.frombuffer(p.stdout, dtype=np.float32)
+    return x[: len(x) // ch * ch].reshape(-1, ch)
+
+
+#: the owner-approved transient rule (Dec 2026): isolated events shorter than this, where the ORIGINAL itself
+#: exceeds full scale (table knocks, card taps), are left out of the distortion residual, reported one by one,
+#: and their gain reduction is capped
+TRANSIENT_MAX_S = 0.100
+TRANSIENT_ISOLATION_S = 0.250  # no other such event closer than this
+TRANSIENT_MERGE_S = 0.010  # over-full-scale samples closer than this belong to one event
+TRANSIENT_MARGIN_S = 0.005  # left out around each event: the limiter's 0.1 ms look-ahead and 1 ms release
+TRANSIENT_MAX_REDUCTION_DB = 12.0
+
+
+def transient_events(orig: np.ndarray, sr: int) -> tuple[list[dict[str, float]], list[tuple[int, int]]]:
+    """Events where the original (samples x channels, its own level) exceeds full scale: each with its
+    duration and peak; returns (all events, the sample spans that the approved rule leaves out)."""
+    over = np.flatnonzero(np.max(np.abs(orig), axis=1) > 1.0)
+    if not len(over):
+        return [], []
+    groups, start, prev = [], over[0], over[0]
+    for i in over[1:]:
+        if i - prev > TRANSIENT_MERGE_S * sr:
+            groups.append((start, prev))
+            start = i
+        prev = i
+    groups.append((start, prev))
+    events, spans = [], []
+    for k, (a, b) in enumerate(groups):
+        gap_before = (a - groups[k - 1][1]) / sr if k else np.inf
+        gap_after = (groups[k + 1][0] - b) / sr if k + 1 < len(groups) else np.inf
+        dur = (b - a + 1) / sr
+        excluded = dur < TRANSIENT_MAX_S and min(gap_before, gap_after) >= TRANSIENT_ISOLATION_S
+        events.append({"i0": int(a), "i1": int(b), "seconds": round(dur, 4), "excluded": bool(excluded),
+                       "peak_dbfs": round(float(20 * np.log10(np.max(np.abs(orig[a : b + 1])))), 1)})  # fmt: skip
+        if excluded:
+            m = round(TRANSIENT_MARGIN_S * sr)
+            spans.append((max(0, a - m), min(len(orig), b + 1 + m)))
+    return events, spans
+
+
+def shared_opening_end(
+    original: Path, others: list[Path], r0: float, search_s: float = 300.0
+) -> float | None:
+    """End of the stretch after ``r0`` that this recording shares sample-for-sample with another recording
+    (the pre-produced opening that every video carries; the section manifest counts it as reading)."""
+    sr = 8000
+    a = pcm_exact(original, r0, search_s, sr).astype(np.float64)
+
+    def corr(x: np.ndarray, y: np.ndarray) -> float:
+        n = min(len(x), len(y))
+        if n == 0:
+            return 0.0
+        x, y = x[:n], y[:n]
+        d = np.linalg.norm(x) * np.linalg.norm(y)
+        return float(np.dot(x, y) / d) if d > 1e-9 else 0.0
+
+    best = None
+    for other in others:
+        b = pcm_exact(other, r0, search_s, sr).astype(np.float64)
+        w = sr  # 1 s steps
+        k = 0
+        while (k + 1) * w <= min(len(a), len(b)) and corr(
+            a[k * w : (k + 1) * w], b[k * w : (k + 1) * w]
+        ) > 0.95:
+            k += 1
+        if k < 5:
+            continue  # nothing shared beyond a few seconds
+        f = sr // 20  # refine to 50 ms inside the first second that is no longer shared
+        j = k * w
+        while j + f <= min(len(a), len(b)) and corr(a[j : j + f], b[j : j + f]) > 0.95:
+            j += f
+        end = r0 + j / sr
+        best = end if best is None else max(best, end)
+    return round(best, 3) if best is not None else None
 
 
 def audio_offset(path: Path) -> float:
@@ -338,7 +491,8 @@ def _check_points(r0: float, r1: float, ramp: float) -> tuple[list[float], float
 
 
 def _attempt(edit: Path, out: Path, mode: str, r0: float, r1: float, *, target: float, tp: float, ramp: float,
-             original: Path | None, bitrate: str, max_tries: int, extra_filter: str) -> Report:  # fmt: skip
+             original: Path | None, bitrate: str, max_tries: int, extra_filter: str,
+             opening_end: float | None = None) -> Report:  # fmt: skip
     rep = Report(str(edit), str(out), (r0, r1), target, tp, mode)
     sr, dur = audio_info(edit)
     rep.sample_rate = sr
@@ -349,6 +503,16 @@ def _attempt(edit: Path, out: Path, mode: str, r0: float, r1: float, *, target: 
     v_in = stream_sha256(edit, "0:v:0")
     extra = f",{extra_filter}" if extra_filter else ""
     points, probe = _check_points(r0, r1, ramp)
+    windows = [(p, probe) for p in points]
+    if mode == "source" and opening_end is not None:
+        if not (r0 + 4 * ramp + 2.0 < opening_end < r1 - 4 * ramp - 2.0):
+            raise RepairError(f"shared opening end {opening_end} s is not inside the reading {r0}-{r1}")
+        # the opening gets a check window of its own (it is where the limiter worked hardest)
+        windows.insert(0, (r0 + ramp + 0.1, min(PROBE_S, opening_end - r0 - 2 * ramp - 0.3)))
+        moved = [
+            (max(p, opening_end + ramp + 0.1), n) for p, n in windows[1:]
+        ]  # none straddles the crossfade
+        windows[1:] = [(p, min(n, r1 - ramp - 0.1 - p)) for p, n in moved]
     if mode == "rebuild":
         from shree_media.render import audio as raudio
         from shree_media.render.graph import SR
@@ -378,8 +542,19 @@ def _attempt(edit: Path, out: Path, mode: str, r0: float, r1: float, *, target: 
                 f"the original's audio starts {off * 1000:.1f} ms off its video: source mode needs 0"
             )
         src_reading = loudness(original, r0, r1)
-        gain = round(target - src_reading["I"], 2)
-        rep.rebuild = {"original": str(original), "original_reading": src_reading, "gain_passes": []}
+        # segments with their own static gain: her reading, and the shared pre-produced opening if any
+        segs = {"reading": (r0 + ramp, r1 - ramp)}
+        if opening_end is not None:
+            segs = {"opening": (r0 + ramp, opening_end - ramp), "reading": (opening_end + ramp, r1 - ramp)}
+        seg_gain = {k: round(target - loudness(original, *v)["I"], 2) for k, v in segs.items()}
+        rep.rebuild = {"original": str(original), "original_reading": src_reading, "opening_end_s": opening_end,
+                       "segments": {k: [round(a_, 3), round(b_, 3)] for k, (a_, b_) in segs.items()},
+                       "original_segments": {k: loudness(original, *v) for k, v in segs.items()},
+                       "gain_passes": []}  # fmt: skip
+
+        def gpoints() -> list[tuple[float, float]]:
+            return gain_points(r0, r1, ramp, seg_gain["reading"], opening_end, seg_gain.get("opening"))
+
     limit = tp - LIMITER_HEADROOM_DB  # lowered by 0.5 dB per try while the AAC encode still peaks too high
     # the timing reference: the original itself in source mode (the edit's reading went through the voice chain)
     ref = original if mode == "source" else edit
@@ -391,16 +566,19 @@ def _attempt(edit: Path, out: Path, mode: str, r0: float, r1: float, *, target: 
         for k in range(1, max_tries + 1):
             wav, tmp = Path(tmpd) / f"try{k}.wav", Path(tmpd) / f"try{k}{out.suffix}"
             if mode == "source":
-                for _ in range(4):  # closed loop: the limiter takes a little loudness off the peaks
+                for _ in range(
+                    5
+                ):  # closed loop per segment: the limiter takes a little loudness off the peaks
                     ffmpeg("-v", "error", "-y", "-i", str(edit), "-i", str(original),
-                           "-filter_complex", source_filter(gain, r0, r1, ramp, limit, sr) .replace("[aout]", f"{extra}[aout]"),
+                           "-filter_complex", source_filter(gpoints(), r0, r1, ramp, limit, sr).replace("[aout]", f"{extra}[aout]"),
                            "-map", "[aout]", "-c:a", "pcm_f32le", str(wav))  # fmt: skip
-                    level = loudness(wav, r0, r1)["I"]
-                    rep.rebuild["gain_passes"].append({"gain_db": gain, "reading_lufs": level})  # type: ignore[union-attr]
-                    if abs(level - target) <= 0.2:
+                    levels = {k: loudness(wav, *v)["I"] for k, v in segs.items()}
+                    rep.rebuild["gain_passes"].append({"gains_db": dict(seg_gain), "lufs": levels})  # type: ignore[union-attr]
+                    if all(abs(lv - target) <= 0.2 for lv in levels.values()):
                         break
-                    gain = round(gain + target - level, 2)
-                rep.gain_db = gain
+                    seg_gain = {k: round(seg_gain[k] + target - levels[k], 2) for k in segs}
+                rep.gain_db = seg_gain["reading"]
+                rep.rebuild["gains_db"] = dict(seg_gain)
             elif mode == "rebuild":
                 ffmpeg("-v", "error", "-n", "-i", str(edit), "-i", str(original),
                        "-filter_complex", rebuild_graph(r0, r1, total, 30.0, vg, vl, limit, params, extra),
@@ -410,7 +588,7 @@ def _attempt(edit: Path, out: Path, mode: str, r0: float, r1: float, *, target: 
                        "-af", gain_filter(rep.gain_db, r0, r1, ramp, limit, sr) + extra,
                        "-c:a", "pcm_f32le", "-ar", str(sr), str(wav))  # fmt: skip
             # the processing delay, measured on the result itself (differs between ffmpeg builds)
-            lags = {lag_samples(ref_pcm(p, probe), pcm_exact(wav, p, probe, sr), sr) for p in points}
+            lags = {lag_samples(ref_pcm(p, n), pcm_exact(wav, p, n, sr), sr) for p, n in windows}
             if len(lags) != 1:
                 raise RepairError(f"inconsistent processing delay {sorted(lags)}: not aligning by guess")
             rep.processing_delay_samples = lags.pop()
@@ -437,30 +615,62 @@ def _attempt(edit: Path, out: Path, mode: str, r0: float, r1: float, *, target: 
             rep.gain_db if mode in ("source", "edit") else rep.after_reading["I"] - rep.before_reading["I"]
         )
         delay = rep.processing_delay_samples
-        for p in points:
-            a, b = ref_pcm(p, probe), pcm_exact(tmp, p, probe, sr)
+        limit_used = float(rep.tries[-1]["limiter_dbfs"])  # type: ignore[arg-type]
+        for p, n in windows:
+            a, b = ref_pcm(p, n), pcm_exact(tmp, p, n, sr)
             rep.lag_samples.append(lag_samples(a, b, sr))
-            rep.reading_residual_db.append(round(residual_db(a, b, gain_now), 1))
-            # diagnostics: where the change comes from (processing before the encode vs the AAC encode) and
-            # how far the reference itself goes above full scale (no deliverable file can keep that)
-            w = pcm_exact(wav, p + delay / sr, probe, sr)
-            g = 10 ** (gain_now / 20)
+            # the reference at the level the gain curve gives it (one static gain per segment)
+            scale = (
+                curve_at(gpoints(), p, len(a), sr)
+                if mode == "source"
+                else np.full(len(a), 10 ** (gain_now / 20))
+            )
+            a_s = a.astype(np.float64) * scale
+            m = min(len(a_s), len(b))
+            keep = np.ones(m, dtype=bool)
+            events: list[dict[str, object]] = []
+            if (
+                mode == "source"
+            ):  # the approved transient rule: isolated events where the original exceeds full scale
+                evs, spans = transient_events(pcm_channels(original, p, n, sr), sr)  # type: ignore[arg-type]
+                for ev in evs:
+                    i0, i1 = int(ev["i0"]), min(int(ev["i1"]) + 1, m)
+                    red = float(
+                        20
+                        * np.log10((np.max(np.abs(a_s[i0:i1])) + 1e-12) / (np.max(np.abs(b[i0:i1])) + 1e-12))
+                    )
+                    events.append({"at_s": round(p + i0 / sr, 3), "ms": round(float(ev["seconds"]) * 1000, 1),
+                                   "original_peak_dbfs": ev["peak_dbfs"], "reduction_db": round(red, 1),
+                                   "left_out": ev["excluded"]})  # fmt: skip
+                for x0, x1 in spans:
+                    keep[x0 : min(x1, m)] = False
+            res_all = residual_db(a_s[:m], b[:m], 0.0)
+            res = residual_db(a_s[:m][keep], b[:m][keep], 0.0) if keep.any() else res_all
+            rep.reading_residual_db.append(round(res, 1))
+            # diagnostics: where the change comes from (processing before the encode vs the AAC encode)
+            w = pcm_exact(wav, p + delay / sr, n, sr)
             res_1s = [
-                round(residual_db(a[i : i + sr], b[i : i + sr], gain_now), 1)
-                for i in range(0, len(b) - sr + 1, sr)
+                round(residual_db(a_s[k : k + sr], b[k : k + sr], 0.0), 1) for k in range(0, m - sr + 1, sr)
             ]
             worst = int(np.argmax(res_1s)) if res_1s else 0
             rep.reading_windows.append({
-                "start_s": round(p, 3), "seconds": round(probe, 3), "residual_db": rep.reading_residual_db[-1],
-                "residual_before_encode_db": round(residual_db(a, w, gain_now), 1),
+                "start_s": round(p, 3), "seconds": round(n, 3), "residual_db": rep.reading_residual_db[-1],
+                "residual_all_samples_db": round(res_all, 1),
+                "residual_before_encode_db": round(residual_db(a_s, w, 0.0), 1),
                 "encode_residual_db": round(residual_db(w, b, 0.0), 1),
-                "reference_peak_dbfs": round(float(20 * np.log10(np.max(np.abs(a)) * g + 1e-12)), 1),
-                "reference_samples_over_full_scale": int(np.sum(np.abs(a) * g > 1.0)),
-                "reference_samples_over_ceiling": int(np.sum(np.abs(a) * g > 10 ** (float(rep.tries[-1]["limiter_dbfs"]) / 20))),  # type: ignore[arg-type]
+                "reference_peak_dbfs": round(float(20 * np.log10(np.max(np.abs(a_s)) + 1e-12)), 1),
+                "reference_samples_over_full_scale": int(np.sum(np.abs(a_s) > 1.0)),
+                "reference_samples_over_ceiling": int(np.sum(np.abs(a_s) > 10 ** (limit_used / 20))),
                 "worst_second_at_s": round(p + worst, 1), "worst_second_residual_db": res_1s[worst] if res_1s else None,
+                "transients": events[:50], "transients_left_out": sum(1 for e in events if e["left_out"]),
             })  # fmt: skip
+            for e in events:
+                if e["left_out"] and float(e["reduction_db"]) > TRANSIENT_MAX_REDUCTION_DB:  # type: ignore[arg-type]
+                    rep.problems.append(
+                        f"transient at {e['at_s']} s reduced {e['reduction_db']} dB (max {TRANSIENT_MAX_REDUCTION_DB})"
+                    )
             if mode == "source":  # informative: the edit's reading went through EQ / compression (phase)
-                rep.reading_lag_vs_edit_info.append(lag_samples(pcm_exact(edit, p, probe, sr), b, sr))
+                rep.reading_lag_vs_edit_info.append(lag_samples(pcm_exact(edit, p, n, sr), b, sr))
         if mode == "source":  # strict: the delivered edit's protected intro is the unprocessed recording
             intro = min(r0 - ramp - 0.1, 15.0)
             if intro >= 2.0:
@@ -484,12 +694,21 @@ def _attempt(edit: Path, out: Path, mode: str, r0: float, r1: float, *, target: 
         if (
             original is not None
         ):  # speech over background, level-independent: did noise rise more than speech?
-            o_i, o_n = loudness(original, r0, r1)["I"], noise_floor_db(original, r0, r1)
-            e_n, r_n = noise_floor_db(edit, r0, r1), noise_floor_db(tmp, r0, r1)
-            rep.noise_floor_db = {"original": round(o_n, 1), "edit": round(e_n, 1), "repaired": round(r_n, 1),
-                                  "snr_original_db": round(o_i - o_n, 1),
-                                  "snr_edit_db": round(rep.before_reading["I"] - e_n, 1),
-                                  "snr_repaired_db": round(rep.after_reading["I"] - r_n, 1)}  # fmt: skip
+            # per segment in source mode: each has one static gain, so each keeps its own ratio (a whole-reading
+            # figure would compare the loud opening's speech with the noise in her reading's pauses)
+            spans = segs if mode == "source" else {"reading": (r0, r1)}
+            rep.noise_floor_db = {}
+            for k, (s_a, s_b) in spans.items():
+                if k != "reading" and s_b - s_a < 5.0:
+                    rep.noise_floor_db[f"{k}_skipped_too_short_s"] = round(s_b - s_a, 2)  # type: ignore[assignment]
+                    continue
+                o_i, o_n = loudness(original, s_a, s_b)["I"], noise_floor_db(original, s_a, s_b)
+                e_i, e_n = loudness(edit, s_a, s_b)["I"], noise_floor_db(edit, s_a, s_b)
+                t_i, t_n = loudness(tmp, s_a, s_b)["I"], noise_floor_db(tmp, s_a, s_b)
+                pre = "" if k == "reading" else f"{k}_"
+                rep.noise_floor_db.update({f"{pre}original": round(o_n, 1), f"{pre}edit": round(e_n, 1),
+                                           f"{pre}repaired": round(t_n, 1), f"{pre}snr_original_db": round(o_i - o_n, 1),
+                                           f"{pre}snr_edit_db": round(e_i - e_n, 1), f"{pre}snr_repaired_db": round(t_i - t_n, 1)})  # fmt: skip
 
         if not rep.video_sha256_equal:
             rep.problems.append("video stream differs from the edit's")
@@ -505,13 +724,18 @@ def _attempt(edit: Path, out: Path, mode: str, r0: float, r1: float, *, target: 
             )
         if abs(rep.after_reading["I"] - target) > 0.5:
             rep.problems.append(f"reading at {rep.after_reading['I']} LUFS, target {target}")
+        if mode == "source":
+            rep.rebuild["after_segments"] = {k: loudness(tmp, *v) for k, v in segs.items()}
+            for k, v in rep.rebuild["after_segments"].items():  # type: ignore[union-attr]
+                if abs(v["I"] - target) > 0.5:
+                    rep.problems.append(f"{k} at {v['I']} LUFS, target {target}")
         if rep.after_whole["TP"] > tp:
             rep.problems.append(
                 f"true peak {rep.after_whole['TP']} dBTP above {tp} after {len(rep.tries)} tries"
             )
         if max(rep.reading_residual_db) > RESIDUAL_MAX_DB:
             rep.problems.append(
-                f"distortion: reading differs from the {'aligned original' if mode == 'source' else 'edit'} beyond the gain ({rep.reading_residual_db} dB, max {RESIDUAL_MAX_DB})"
+                f"distortion: reading differs from the {'aligned original' if mode == 'source' else 'edit'} beyond the gain ({rep.reading_residual_db} dB, max {RESIDUAL_MAX_DB}; windows at {[w['start_s'] for w in rep.reading_windows]} s)"
             )
         for p in rep.protected:
             change, corr, allowed = (
@@ -523,14 +747,13 @@ def _attempt(edit: Path, out: Path, mode: str, r0: float, r1: float, *, target: 
                 rep.problems.append(
                     f"protected section {p['span']} changed: {change:+.2f} dB RMS (allowed -{allowed}..+0.5), correlation {corr}"
                 )
-        if (
-            rep.noise_floor_db
-            and rep.noise_floor_db["snr_repaired_db"]
-            < rep.noise_floor_db["snr_original_db"] - NOISE_MAX_LIFT_DB
-        ):
-            rep.problems.append(
-                f"background noise raised: {rep.noise_floor_db} (speech-to-noise more than {NOISE_MAX_LIFT_DB} dB below the original)"
-            )
+        for key in [k for k in rep.noise_floor_db if k.endswith("snr_repaired_db")]:
+            pre = key[: -len("snr_repaired_db")]
+            if rep.noise_floor_db[key] < rep.noise_floor_db[f"{pre}snr_original_db"] - NOISE_MAX_LIFT_DB:
+                rep.problems.append(
+                    f"background noise raised{' in the ' + pre.rstrip('_') if pre else ''}: {rep.noise_floor_db} "
+                    f"(speech-to-noise more than {NOISE_MAX_LIFT_DB} dB below the original)"
+                )
         rep.passed = not rep.problems
         if rep.passed:
             if out.exists():
@@ -541,7 +764,7 @@ def _attempt(edit: Path, out: Path, mode: str, r0: float, r1: float, *, target: 
 
 def repair(edit: Path, out: Path, r0: float, r1: float, *, target: float = -16.0, tp: float = -1.5,
            ramp: float = 0.25, original: Path | None = None, mode: str = "source", bitrate: str = "320k",
-           max_tries: int = 4, extra_filter: str = "") -> Report:  # fmt: skip
+           max_tries: int = 4, extra_filter: str = "", opening_end: float | None = None) -> Report:  # fmt: skip
     """``extra_filter`` is only for tests (it simulates an ffmpeg build whose processing adds a delay).
     ``auto``: ``edit`` first; ``rebuild`` (with ``original``) when that fails a check."""
     edit, out = edit.resolve(), out.resolve()
@@ -554,7 +777,7 @@ def repair(edit: Path, out: Path, r0: float, r1: float, *, target: float = -16.0
     if mode not in MODES:
         raise RepairError(f"unknown mode {mode}")
     kw = {"target": target, "tp": tp, "ramp": ramp, "original": original, "bitrate": bitrate,
-          "max_tries": max_tries, "extra_filter": extra_filter}  # fmt: skip
+          "max_tries": max_tries, "extra_filter": extra_filter, "opening_end": opening_end}  # fmt: skip
     order = ["source", "edit", "rebuild"] if mode == "auto" else [mode]
     if original is None:
         order = [m for m in order if m == "edit"] or order
@@ -639,9 +862,14 @@ def _reading_of(edit: Path, review: Path) -> tuple[float, float, Path, str]:
 
 def batch(hq: Path, orig: Path, review: Path, *, target: float, tp: float, names: tuple[str, ...] = BATCH,
           mode: str = "source", tolerance_lu: float = 1.0, wait_s: float = 0, poll_s: float = 600,
-          sleep: Callable[[float], None] = time.sleep) -> dict[str, dict[str, object]]:  # fmt: skip
+          sleep: Callable[[float], None] = time.sleep, suffix: str = SUFFIX) -> dict[str, dict[str, object]]:  # fmt: skip
     """Measure every finished render; repair the ones whose reading is off target or peaks too high, into
-    ``<stem>-audiofix.mp4`` (never overwriting). Waits up to ``wait_s`` for renders still missing."""
+    ``<stem><suffix>.mp4`` (never overwriting; a new ``suffix`` such as ``-audiofix2`` makes new versions
+    next to earlier repairs). The shared pre-produced opening at the start of the reading is found by
+    comparing each original with the other recordings in ``orig`` and gets its own gain.
+    Waits up to ``wait_s`` for renders still missing."""
+    if not suffix.startswith(SUFFIX):
+        raise RepairError(f"suffix must start with {SUFFIX} (so repairs are never taken for renders)")
     log = hq / f"audio-repair-batch-{datetime.now():%Y%m%d-%H%M%S}.json"
     results: dict[str, dict[str, object]] = {}
     waited = 0.0
@@ -653,7 +881,7 @@ def batch(hq: Path, orig: Path, review: Path, *, target: float, tp: float, names
             if edit is None:
                 results[name] = {"status": "not rendered yet"}
                 continue
-            out = edit.with_name(edit.stem + SUFFIX + edit.suffix)
+            out = edit.with_name(edit.stem + suffix + edit.suffix)
             try:
                 r0, r1, sections, src_sha = _reading_of(edit, review)
                 base: dict[str, object] = {
@@ -675,11 +903,20 @@ def batch(hq: Path, orig: Path, review: Path, *, target: float, tp: float, names
                             f"{name}: reading {reading['I']} LUFS, true peak {whole['TP']} dBTP -> repairing",
                             flush=True,
                         )
-                        rep = repair(edit, out, r0, r1, target=target, tp=tp, original=original, mode=mode)
+                        others = [q for q in orig.iterdir() if q.is_file() and q != original
+                                  and q.suffix.lower() in (".mov", ".mp4", ".mkv", ".m4v", ".m4a")]  # fmt: skip
+                        opening = shared_opening_end(original, others, r0) if mode == "source" else None
+                        base["shared_opening_end_s"] = opening
+                        print(f"{name}: shared opening ends at {opening} s", flush=True)
+                        rep = repair(edit, out, r0, r1, target=target, tp=tp, original=original, mode=mode,
+                                     opening_end=opening)  # fmt: skip
                         results[name] = {"status": "repaired" if rep.passed else "repair FAILED (nothing written)", **base,
                                          "out": str(out) if rep.passed else None, "mode": rep.mode, "original": str(original),
                                          "after_reading": rep.after_reading, "after_whole": rep.after_whole,
                                          "noise_floor_db": rep.noise_floor_db, "lag_samples": rep.lag_samples,
+                                         "segments_lufs": rep.rebuild.get("after_segments"),
+                                         "worst_residual_db": max(rep.reading_residual_db) if rep.reading_residual_db else None,
+                                         "transients_left_out": sum(int(w["transients_left_out"]) for w in rep.reading_windows if "transients_left_out" in w),  # type: ignore[call-overload]
                                          "problems": rep.problems, "qc_report": rep.qc_report}  # fmt: skip
             except (RepairError, OSError, KeyError, RuntimeError, subprocess.CalledProcessError) as e:
                 results[name] = {"status": "error", "error": str(e)[:800]}
@@ -713,6 +950,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--hq-dir", type=Path, default=HQ_DIR)
     ap.add_argument("--originals", type=Path, default=ORIG_DIR)
     ap.add_argument("--review", type=Path, default=REVIEW_DIR, help="where the runs' sections.json are")
+    ap.add_argument(
+        "--suffix", default=SUFFIX, help="with --batch: output name suffix, e.g. -audiofix2 for new versions"
+    )
+    ap.add_argument(
+        "--opening-end", type=float, help="single edit: end (s) of a shared opening that gets its own gain"
+    )
     ap.add_argument("--videos", nargs="+", metavar="NAME", default=list(BATCH), choices=list(BATCH),
                     help="with --batch: only these videos (default: all six)")  # fmt: skip
     ap.add_argument(
@@ -721,7 +964,7 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     if a.batch:
         res = batch(
-            a.hq_dir, a.originals, a.review, target=a.target, tp=a.tp, mode=a.mode, names=tuple(a.videos),
+            a.hq_dir, a.originals, a.review, target=a.target, tp=a.tp, mode=a.mode, names=tuple(a.videos), suffix=a.suffix,
             wait_s=a.wait_hours * 3600,
         )  # fmt: skip
         for n, r in res.items():
@@ -733,7 +976,7 @@ def main(argv: list[str] | None = None) -> int:
     if not (a.edit and a.out and a.reading):
         ap.error("EDIT, OUT and --reading are required (or use --batch)")
     rep = repair(a.edit, a.out, a.reading[0], a.reading[1], target=a.target, tp=a.tp, ramp=a.ramp,
-                 original=a.original, mode=a.mode)  # fmt: skip
+                 original=a.original, mode=a.mode, opening_end=a.opening_end)  # fmt: skip
     print(json.dumps({k: v for k, v in asdict(rep).items() if k != "tries"}, indent=2))
     print("PASS: wrote " + rep.out if rep.passed else "FAIL (nothing written): " + "; ".join(rep.problems))
     return 0 if rep.passed else 1

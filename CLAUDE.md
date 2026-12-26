@@ -142,6 +142,10 @@ check **`ci-ok`**. Any change under `.github/workflows/` runs every job.
   repaired with `scripts/dev/audio_repair.py --batch` (video copied, create-only; default `source` mode = the
   original's audio, static gain on the reading + peak-only limiter: the voice chain's compressor costs 4-6 dB of
   speech-to-noise, so it is not re-applied).
+  The recordings' first ~66 s after the disclaimer are a shared pre-produced opening (-10.8 LUFS) that
+  sections.json counts as reading: the repair gives it its own gain. Owner-approved transient rule: isolated
+  < 100 ms events where the original exceeds full scale are left out of the distortion residual (reported,
+  <= 12 dB reduction).
 - Final render from the ORIGINAL recording, original resolution; the proxy is only for previews.
 
 ## Hard-won technical lessons (keep them in the port)
