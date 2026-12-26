@@ -149,7 +149,7 @@ def final(ctx: JobContext) -> dict[str, Any]:
     if out.sheet is not None:
         cv2.imwrite(str(ctx.out_dir / "qc_stills.jpg"), out.sheet, [cv2.IMWRITE_JPEG_QUALITY, 92])
     return {"video": ctx.args.video_id, "run": ctx.args.run_id, "render": edited[0].uri, "result": verdict(out.checks),
-            "checks": [c.__dict__ for c in out.checks], "stills": out.stills}  # fmt: skip
+            "checks": [c.__dict__ for c in out.checks], "stills": out.stills, "joins": out.joins}  # fmt: skip
 
 
 def work(ctx: JobContext) -> None:
