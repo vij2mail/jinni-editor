@@ -59,6 +59,16 @@ def test_joins_are_the_cuts_and_the_chunk_boundaries() -> None:
     assert joins(KEEPS, FPS, 195, CHUNK) == [(60, "cut"), (90, "chunk join"), (150, "chunk join")]
 
 
+def test_mapping_is_frame_exact_at_four_decimal_keep_times() -> None:
+    from shree_jobs.framecheck import edit_to_source
+
+    # the approved Gemini plan: 0-139.2667, 140.8333-152.6667 (139.2667 x 30 = 4178.001)
+    keeps = [(0.0, 139.2667), (140.8333, 152.6667)]
+    to_source = edit_to_source(keeps, 30)
+    assert [to_source(e) for e in (4176, 4177, 4178, 4179)] == [4176, 4177, 4225, 4226]
+    assert joins(keeps, 30, 4533, 1800) == [(1800, "chunk join"), (3600, "chunk join"), (4178, "cut")]
+
+
 def test_a_correct_render_passes(media, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
     c, rows = check(media, source_order(), tmp_path)
     assert c.status == "PASS" and rows == [] and "3 join(s) checked" in c.detail
@@ -119,3 +129,14 @@ def test_encode_profile_and_bitrate(media, tmp_path: Path) -> None:  # type: ign
         ].status
         == "PASS"
     )
+
+
+def test_encode_baseline_measures_what_compression_alone_costs(media) -> None:  # type: ignore[no-untyped-def]
+    from shree_jobs import qcmetrics as qm
+    from shree_jobs.finalqc import _encode_baseline
+
+    src, frames = media
+    base = _encode_baseline(src, 100, W, H, FPS)
+    assert base is not None and base.shape == (H, W, 3)
+    p = qm.psnr(base, frames[100].astype(np.float32))
+    assert 30 < p < 99  # lossy, but close: testsrc2 at CRF 8 then CRF 16
