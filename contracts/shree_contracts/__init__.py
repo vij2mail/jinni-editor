@@ -16,6 +16,7 @@ from shree_contracts.firestore import (
     UploadDoc,
     UploadState,
     VideoDoc,
+    VideoStatus,
 )
 from shree_contracts.jobs import JobArgs, JobEvent, JobName, JobStatus, OutputFile, Phase, PhaseManifest
 from shree_contracts.manifest import Manifest
@@ -47,6 +48,7 @@ __all__ = [
     "UploadDoc",
     "UploadState",
     "VideoDoc",
+    "VideoStatus",
     "Words",
     "read_edl_csv",
     "write_edl_csv",

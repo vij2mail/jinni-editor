@@ -61,6 +61,8 @@ Ingestion (M4): shree-raw OBJECT_FINALIZE -> Pub/Sub `raw-uploads` (bucket notif
 (retry, dead letter) -> intake-api (only `<id>/manifest.json` counts): size + SHA-256 checked,
 `uploads/{sha256}` create-only (one run per file; duplicates, conflicts and bad uploads start nothing) -> cloud run.
 New runs wait for reviewed decisions (no AI decisions until approved). Trigger test: `scripts\dev\ingest_smoke.cmd`.
+Laptop upload (M4-01, #38): `scripts\dev\upload.cmd FILE...` (resumable sessions in `~/.jinni-uploader`, create-only,
+size + MD5 verified, manifest last; same file again = `already_uploaded`; one failure never stops the batch).
 Deterministic job failures (`permanent = True` on SectionError, IntakeError, IntegrityError) are recorded as
 `attempt-<n>.failed-task-<i>.json`, end the task without an error exit (no Cloud Run retry) and stop the run (no
 orchestrator retry; only a person's resume tries again). Transient errors still raise and are retried.
