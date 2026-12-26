@@ -180,3 +180,17 @@ def test_pro_grade_comes_from_the_render_sidecar_when_recorded() -> None:
     assert src["source"] == "render sidecar" and np.array_equal(
         lut, pro_pass.luts_from(grd, [1.02, 1.0, 0.97], 1.0)
     )
+
+
+def test_effect_free_psnr_is_judged_against_the_encode_baseline() -> None:
+    from shree_jobs.finalqc import _psnr_check
+
+    c = qm.Collector(enforce=True)
+    c.add("effect_free_psnr_db", 40.48)
+    assert _psnr_check(c).status == "FAIL"  # no baseline: the absolute 45 dB
+    c.add("effect_free_encode_baseline_psnr_db", 40.74)
+    c.add("effect_free_psnr_vs_baseline_db", -0.26)  # Virgo's end card: compression only
+    ok = _psnr_check(c)
+    assert ok.status == "PASS" and "40.48 dB" in ok.detail and "40.74 dB" in ok.detail
+    c.add("effect_free_psnr_vs_baseline_db", -1.8)  # 1.8 dB worse than the encodes alone: a defect
+    assert _psnr_check(c).status == "FAIL"
