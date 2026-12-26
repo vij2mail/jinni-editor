@@ -2,13 +2,7 @@
  "schemaVersion": 1,
  "videoId": "0d39838fbe4d42961c6892aee9a20356",
  "sourceSha256": "0d39838fbe4d42961c6892aee9a2035656f04bac5cc4951783e052df4a3c3aac",
- "retakes": [
-  {
-   "start": 81.967,
-   "end": 103.4,
-   "reason": "abandoned first welcome take ('hello to my Libra, welcome to your reading ... aage relationship') and the repeated 'hello'; kept: the recording's own zoom transition with her first 'hello', then the complete take 'Libra, welcome to your reading' from 108.06 s (verified in audio and frames)"
-  }
- ],
+ "retakes": [],
  "card_drawing": [
   {
    "start": 155.6,
