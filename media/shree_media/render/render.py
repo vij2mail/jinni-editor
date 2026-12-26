@@ -71,14 +71,16 @@ def beauty_frames(ranges: list[list[float]], fps: float) -> tuple[FrameRange, ..
     return tuple(FrameRange(math.ceil(a * fps - 1e-6), math.floor(b * fps + 1e-6) + 1) for a, b in ranges)
 
 
-def _edit_seconds(franges: Any, fps: float, frame: int) -> float | None:
-    """Source frame -> edit seconds through the kept frame ranges (None if cut)."""
-    acc = 0
+def _edit_span(franges: Any, fps: float, f0: int, f1: int) -> tuple[float, float] | None:
+    """Source frames [f0, f1) -> the edit seconds of the part of them that is kept (None if none is)."""
+    acc, t0, t1 = 0, None, None
     for a, b in franges:
-        if a <= frame <= b:
-            return (acc + frame - a) / fps
+        lo, hi = max(a, f0), min(b, f1)
+        if lo < hi:
+            t0 = (acc + lo - a) / fps if t0 is None else t0
+            t1 = (acc + hi - a) / fps
         acc += b - a
-    return None
+    return None if t0 is None or t1 is None else (t0, t1)
 
 
 def audio_gate(out: Path, plan: dict[str, Any], franges: Any, fps: float, voice: bool,
@@ -90,10 +92,11 @@ def audio_gate(out: Path, plan: dict[str, Any], franges: Any, fps: float, voice:
     if not voice:
         return out_rep
     rd = [round(x * fps) for x in plan["pro"]["camera"]["range"]]
-    t0, t1 = _edit_seconds(franges, fps, rd[0]), _edit_seconds(franges, fps, rd[1])
-    if t0 is None or t1 is None:
-        out_rep["error_audio"] = "reading boundaries are not in the edit"
+    span = _edit_span(franges, fps, rd[0], rd[1])  # a test render may keep only the reading's start
+    if span is None or span[1] - span[0] < 3.0:
+        out_rep["error_audio"] = f"the edit keeps too little of the reading to check its loudness: {span}"
         return out_rep
+    t0, t1 = span
     target = plan["pro"]["audio"]["params"]["loudness"]["I"]
     i, tp, whole_tp = audio.output_loudness(out, t0, t1)
     rep.update({"reading_s": [round(t0, 3), round(t1, 3)], "target_lufs": target, "reading_lufs": i,

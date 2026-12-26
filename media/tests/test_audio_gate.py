@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 from shree_media.render import audio, graph
 from shree_media.render.profile import HQ_1080, LAPTOP
-from shree_media.render.render import _edit_seconds, audio_gate
+from shree_media.render.render import _edit_span, audio_gate
 
 ROOT = Path(__file__).parents[2]
 FIX = ROOT / "contracts/tests/fixtures/fd8bc9bdad744be4b90b29f5220e784a"
@@ -75,11 +75,11 @@ def test_gate_passes_a_reading_on_target_and_checks_the_peak(tmp_path: Path) -> 
     assert "true peak" in rep["error_audio"]  # the hot intro, without the HQ_1080 limiter
 
 
-def test_edit_seconds_through_cuts() -> None:
+def test_reading_span_through_cuts_and_partial_renders() -> None:
     fr = [(0, 300), (450, 900)]
-    assert _edit_seconds(fr, 30.0, 150) == 5.0
-    assert _edit_seconds(fr, 30.0, 450) == 10.0
-    assert _edit_seconds(fr, 30.0, 350) is None
+    assert _edit_span(fr, 30.0, 150, 600) == (5.0, 15.0)  # 150..300 then 450..600, cut removed
+    assert _edit_span(fr, 30.0, 150, 2000) == (5.0, 25.0)  # a test render stops inside the reading
+    assert _edit_span(fr, 30.0, 320, 440) is None  # all of it cut
 
 
 def test_hq_profile_limits_true_peak_laptop_graph_unchanged() -> None:
