@@ -262,3 +262,29 @@ def test_auto_tries_source_first(tmp_path: Path) -> None:
                     str(edit)], check=True)  # fmt: skip
     rep = ar.repair(edit, tmp_path / "out.mp4", 3.0, 11.5, original=orig, mode="auto")
     assert rep.passed and rep.mode == "source" and rep.earlier_attempts == []
+
+
+def test_source_mode_keeps_the_approved_level_of_the_protected_sections(tmp_path: Path) -> None:
+    """The delivered edit's intro is quieter than the original's (as approved): source mode takes the
+    protected sections from the edit, so their level stays the approved one; only peaks are limited."""
+    orig = tmp_path / "orig.mp4"
+    _clip(orig, SPEECH_HISS)
+    edit = tmp_path / "edit.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", str(orig), "-map", "0:v", "-map", "0:a", "-c:v", "copy",
+                    "-af", "aresample=48000,volume='if(lt(t,3),0.8,0.05)':eval=frame", "-c:a", "aac", "-b:a", "192k",
+                    str(edit)], check=True)  # fmt: skip
+    rep = ar.repair(edit, tmp_path / "out.mp4", 3.0, 11.5, original=orig, mode="source")
+    assert rep.passed, rep.problems
+    intro = rep.protected[0]
+    assert abs(float(intro["rms_change_db"])) < 0.3 and float(intro["correlation"]) > 0.99  # type: ignore[arg-type]
+    w = rep.reading_windows
+    assert len(w) == len(rep.lag_samples) and all("encode_residual_db" in x for x in w)
+
+
+def test_batch_cli_takes_only_the_named_videos(tmp_path: Path) -> None:
+    hq = tmp_path / "HQ1080"
+    hq.mkdir()
+    rc = ar.main(["--batch", "--hq-dir", str(hq), "--originals", str(tmp_path), "--review", str(tmp_path),
+                  "--videos", "Libra", "Scorpio"])  # fmt: skip
+    summary = json.loads(next(hq.glob("audio-repair-batch-*.json")).read_text())
+    assert set(summary) == {"Libra", "Scorpio"} and rc == 1  # not rendered here: nothing repaired

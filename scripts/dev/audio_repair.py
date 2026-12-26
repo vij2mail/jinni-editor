@@ -16,9 +16,10 @@ files without touching their pictures.
 
 Three ways to make the new audio (``--mode``):
 
-- ``source`` (default): the ORIGINAL recording's audio, resampled to the edit's rate, one static gain on the
-  reading only (closed loop to ``--target``; ramps of ``--ramp`` s at its edges), the intro / welcome /
-  DISCLAIMER / THANK YOU card at their recorded level. No EQ, compression or noise reduction, so the
+- ``source`` (default): the reading from the ORIGINAL recording's audio, resampled to the edit's rate, one
+  static gain (closed loop to ``--target``; ramps of ``--ramp`` s at its edges); the intro / welcome /
+  DISCLAIMER / THANK YOU card from the delivered EDIT's audio, the approved level (crossfaded over ``--ramp``
+  s just outside the reading, where both are the same unprocessed recording), peak-limited only. No EQ, compression or noise reduction, so the
   recording's own speech-to-noise ratio is kept (the render's voice chain cost 4-6 dB of it: its compressor
   lifts the pauses). Needs ``--original`` and an edit without cuts (edit time = source time);
 - ``edit``: the edit's own audio, one static gain on the reading only;
@@ -45,6 +46,9 @@ written to a temporary file next to OUT and kept only if it passes every check:
 - with ``--original``: no background-noise amplification: the reading's speech-to-noise ratio (integrated
   loudness minus the quietest moments' level, 10th percentile of 400 ms RMS) is at most 3 dB below the
   original recording's.
+
+Each check window's QC entry (``reading_windows``) says where a residual comes from: before the encode
+(gain + limiter) or the AAC encode itself, how far the reference goes above full scale, the worst second.
 
 A JSON QC report is written next to OUT either way (``OUT.audio-repair.json``, create-only: a timestamped
 name if an earlier attempt's report is there), and ``--batch`` a summary ``audio-repair-batch-<time>.json``.
@@ -180,14 +184,27 @@ def gain_filter(gain_db: float, r0: float, r1: float, ramp: float, limit_dbfs: f
 
 
 def source_filter(gain_db: float, r0: float, r1: float, ramp: float, limit_dbfs: float, sr: int) -> str:
-    """``source`` mode (the original recording's audio, input 1): resampled to the edit's rate, one static
-    gain on the reading only (ramps inside its edges), the whole-file true-peak limiter. No EQ, compression
-    or noise reduction, so the recording's own speech-to-noise ratio is kept."""
-    return (
-        f"[1:a:0]aresample={sr}:resampler=soxr,asetpts=N/SR/TB,"
-        + gain_filter(gain_db, r0, r1, ramp, limit_dbfs, sr)
-        + "[aout]"
-    )
+    """``source`` mode (input 0 = the delivered edit, input 1 = the original recording):
+
+    - the reading: the ORIGINAL's audio, resampled to the edit's rate, one static gain (ramps of ``ramp`` s
+      inside its edges). No EQ, compression or noise reduction: the recording's speech-to-noise is kept;
+    - the protected sections (intro / welcome / DISCLAIMER, THANK YOU card): the EDIT's own audio, the level
+      that was approved. Crossfaded to the original over ``ramp`` s just outside the reading, where both are
+      the same unprocessed recording;
+    - then the whole-file true-peak limiter, the only processing the protected sections get."""
+    a, b = r0, r1
+    # weight of the edit: 1 in the protected sections, 0 in the reading, linear crossfades outside its edges
+    we = (f"if(lt(t,{a - ramp}),1,if(lt(t,{a}),({a}-t)/{ramp},"
+          f"if(lt(t,{b}),0,if(lt(t,{b + ramp}),(t-{b})/{ramp},1))))")  # fmt: skip
+    g = 10 ** (gain_db / 20)
+    go = (f"if(lt(t,{a}),1,if(lt(t,{a + ramp}),1+({g}-1)*(t-{a})/{ramp},"
+          f"if(lt(t,{b - ramp}),{g},if(lt(t,{b}),{g}+(1-{g})*(t-({b - ramp}))/{ramp},1))))")  # fmt: skip
+    return ";".join([
+        f"[0:a:0]aformat=sample_fmts=flt,asetpts=N/SR/TB,volume='{we}':eval=frame:precision=float[e]",
+        f"[1:a:0]aresample={sr}:resampler=soxr,asetpts=N/SR/TB,aformat=sample_fmts=flt,"
+        f"volume='({go})*(1-({we}))':eval=frame:precision=float[o]",
+        f"[e][o]amix=inputs=2:normalize=0:duration=first,aformat=sample_fmts=flt,{peak_limiter(limit_dbfs, sr)}[aout]",
+    ])  # fmt: skip
 
 
 def audio_offset(path: Path) -> float:
@@ -297,6 +314,9 @@ class Report:
     lag_vs_edit_samples: list[int] = field(default_factory=list)  # source mode: the edit's unprocessed intro
     reading_lag_vs_edit_info: list[int] = field(default_factory=list)  # source mode, informative only
     reading_residual_db: list[float] = field(default_factory=list)
+    reading_windows: list[dict[str, object]] = field(
+        default_factory=list
+    )  # per check window: where the residual comes from
     protected: list[dict[str, object]] = field(default_factory=list)
     noise_floor_db: dict[str, float] = field(default_factory=dict)
     qc_report: str = ""
@@ -397,7 +417,10 @@ def _attempt(edit: Path, out: Path, mode: str, r0: float, r1: float, *, target: 
             ffmpeg("-v", "error", "-n", "-i", str(edit), "-i", str(wav), "-map", "0:v:0", "-map", "1:a:0",
                    "-map_metadata", "0", "-c:v", "copy", "-af", align_filter(rep.processing_delay_samples, total),
                    "-c:a", "aac", "-b:a", bitrate, "-ar", str(sr), "-movflags", "+faststart", str(tmp))  # fmt: skip
-            wav.unlink()
+            if k > 1:
+                (Path(tmpd) / f"try{k - 1}.wav").unlink(
+                    missing_ok=True
+                )  # the last one stays for the diagnostics
             whole = loudness(tmp)
             rep.tries.append({"try": k, "limiter_dbfs": round(limit, 2), "whole": whole})
             if whole["TP"] <= tp:
@@ -413,10 +436,29 @@ def _attempt(edit: Path, out: Path, mode: str, r0: float, r1: float, *, target: 
         gain_now = (
             rep.gain_db if mode in ("source", "edit") else rep.after_reading["I"] - rep.before_reading["I"]
         )
+        delay = rep.processing_delay_samples
         for p in points:
             a, b = ref_pcm(p, probe), pcm_exact(tmp, p, probe, sr)
             rep.lag_samples.append(lag_samples(a, b, sr))
             rep.reading_residual_db.append(round(residual_db(a, b, gain_now), 1))
+            # diagnostics: where the change comes from (processing before the encode vs the AAC encode) and
+            # how far the reference itself goes above full scale (no deliverable file can keep that)
+            w = pcm_exact(wav, p + delay / sr, probe, sr)
+            g = 10 ** (gain_now / 20)
+            res_1s = [
+                round(residual_db(a[i : i + sr], b[i : i + sr], gain_now), 1)
+                for i in range(0, len(b) - sr + 1, sr)
+            ]
+            worst = int(np.argmax(res_1s)) if res_1s else 0
+            rep.reading_windows.append({
+                "start_s": round(p, 3), "seconds": round(probe, 3), "residual_db": rep.reading_residual_db[-1],
+                "residual_before_encode_db": round(residual_db(a, w, gain_now), 1),
+                "encode_residual_db": round(residual_db(w, b, 0.0), 1),
+                "reference_peak_dbfs": round(float(20 * np.log10(np.max(np.abs(a)) * g + 1e-12)), 1),
+                "reference_samples_over_full_scale": int(np.sum(np.abs(a) * g > 1.0)),
+                "reference_samples_over_ceiling": int(np.sum(np.abs(a) * g > 10 ** (float(rep.tries[-1]["limiter_dbfs"]) / 20))),  # type: ignore[arg-type]
+                "worst_second_at_s": round(p + worst, 1), "worst_second_residual_db": res_1s[worst] if res_1s else None,
+            })  # fmt: skip
             if mode == "source":  # informative: the edit's reading went through EQ / compression (phase)
                 rep.reading_lag_vs_edit_info.append(lag_samples(pcm_exact(edit, p, probe, sr), b, sr))
         if mode == "source":  # strict: the delivered edit's protected intro is the unprocessed recording
@@ -469,7 +511,7 @@ def _attempt(edit: Path, out: Path, mode: str, r0: float, r1: float, *, target: 
             )
         if max(rep.reading_residual_db) > RESIDUAL_MAX_DB:
             rep.problems.append(
-                f"distortion: reading differs from the edit beyond the gain ({rep.reading_residual_db} dB, max {RESIDUAL_MAX_DB})"
+                f"distortion: reading differs from the {'aligned original' if mode == 'source' else 'edit'} beyond the gain ({rep.reading_residual_db} dB, max {RESIDUAL_MAX_DB})"
             )
         for p in rep.protected:
             change, corr, allowed = (
@@ -671,14 +713,17 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--hq-dir", type=Path, default=HQ_DIR)
     ap.add_argument("--originals", type=Path, default=ORIG_DIR)
     ap.add_argument("--review", type=Path, default=REVIEW_DIR, help="where the runs' sections.json are")
+    ap.add_argument("--videos", nargs="+", metavar="NAME", default=list(BATCH), choices=list(BATCH),
+                    help="with --batch: only these videos (default: all six)")  # fmt: skip
     ap.add_argument(
         "--wait-hours", type=float, default=0, help="with --batch: keep waiting for renders still missing"
     )
     a = ap.parse_args(argv)
     if a.batch:
         res = batch(
-            a.hq_dir, a.originals, a.review, target=a.target, tp=a.tp, mode=a.mode, wait_s=a.wait_hours * 3600
-        )
+            a.hq_dir, a.originals, a.review, target=a.target, tp=a.tp, mode=a.mode, names=tuple(a.videos),
+            wait_s=a.wait_hours * 3600,
+        )  # fmt: skip
         for n, r in res.items():
             print(
                 f"  {n:12s} {r['status']}"
