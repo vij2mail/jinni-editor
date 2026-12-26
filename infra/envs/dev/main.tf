@@ -90,3 +90,17 @@ module "ingest" {
 
   depends_on = [module.project_base, module.orchestration]
 }
+
+# Phone batch upload (M4-06), DEV only: an IAP-protected page; the manifest it writes last starts intake.
+module "upload" {
+  source         = "../../modules/upload"
+  project_id     = var.project_id
+  region         = var.region
+  upload_image   = var.upload_image
+  uploaders      = var.uploaders
+  raw_bucket     = module.storage.bucket_names["raw"]
+  intake_service = "intake-api"
+  intake_url     = module.ingest.intake_url
+
+  depends_on = [module.project_base, module.ingest]
+}

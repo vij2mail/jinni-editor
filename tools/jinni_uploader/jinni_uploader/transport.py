@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Protocol
 
 DONE = -1  # offset meaning "the object is complete"
@@ -31,6 +32,7 @@ class Obj:
     size: int
     md5: str | None  # base64, as Cloud Storage reports it
     generation: str | None
+    updated: datetime | None = None  # when the object was written
 
 
 class Transport(Protocol):
@@ -38,8 +40,9 @@ class Transport(Protocol):
 
     def read(self, uri: str) -> bytes: ...
 
-    def start(self, uri: str, size: int, content_type: str) -> str:
-        """A create-only resumable session for ``uri``; returns its URL."""
+    def start(self, uri: str, size: int, content_type: str, origin: str | None = None) -> str:
+        """A create-only resumable session for ``uri``; returns its URL. ``origin``: the only web origin that
+        may send the bytes (a browser upload; Cloud Storage then answers it with CORS headers)."""
         ...
 
     def offset(self, session: str, size: int) -> int:
@@ -94,7 +97,7 @@ class GcsTransport:
         return (
             None
             if b is None
-            else Obj(int(b.size or 0), b.md5_hash, str(b.generation) if b.generation else None)
+            else Obj(int(b.size or 0), b.md5_hash, str(b.generation) if b.generation else None, b.updated)
         )
 
     def read(self, uri: str) -> bytes:
@@ -102,13 +105,13 @@ class GcsTransport:
         data: bytes = self.client.bucket(bucket).blob(name).download_as_bytes()
         return data
 
-    def start(self, uri: str, size: int, content_type: str) -> str:
+    def start(self, uri: str, size: int, content_type: str, origin: str | None = None) -> str:
         bucket, name = _split(uri)
         url: str = (
             self.client.bucket(bucket)
             .blob(name)
             .create_resumable_upload_session(
-                content_type=content_type, size=size, if_generation_match=0, checksum=None
+                content_type=content_type, size=size, if_generation_match=0, checksum=None, origin=origin
             )
         )
         return url

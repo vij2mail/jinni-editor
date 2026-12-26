@@ -63,6 +63,9 @@ Ingestion (M4): shree-raw OBJECT_FINALIZE -> Pub/Sub `raw-uploads` (bucket notif
 New runs wait for reviewed decisions (no AI decisions until approved). Trigger test: `scripts\dev\ingest_smoke.cmd`.
 Laptop upload (M4-01, #38): `scripts\dev\upload.cmd FILE...` (resumable sessions in `~/.jinni-uploader`, create-only,
 size + MD5 verified, manifest last; same file again = `already_uploaded`; one failure never stops the batch).
+Phone upload (M4-06, #116): upload-api behind IAP (allow-listed Google accounts); SHA-256 in the browser, bytes straight
+to a create-only resumable session, server-side size check + ffprobe (HDR refused), manifest last; per-video status from
+`videos/{id}` / `upload_events`, "start now" hands a late manifest to intake-api. Setup: `scripts\dev\setup_upload_iap.cmd`.
 Deterministic job failures (`permanent = True` on SectionError, IntakeError, IntegrityError) are recorded as
 `attempt-<n>.failed-task-<i>.json`, end the task without an error exit (no Cloud Run retry) and stop the run (no
 orchestrator retry; only a person's resume tries again). Transient errors still raise and are retried.
@@ -79,8 +82,8 @@ check **`ci-ok`**. Any change under `.github/workflows/` runs every job.
 | `media/` | `shree_media` | Port of the laptop scripts (M1). Pure functions, no cloud calls |
 | `jobs/` | `shree_jobs` + `jobs/Dockerfile` (`shree-media` image) | Cloud Run Jobs: intake, analyze, assets, render, qc (M2) |
 | `orchestrator/` | `shree_orchestrator` | Workflow of phases 1-7 over the jobs (M3-01); ADK app on Agent Runtime (M3-02, M3-09) |
-| `services/` | `intake_api`, `callback_api`, `review_ui` | Cloud Run services (callback-api M3-02; M4, M5) |
-| `infra/` | Terraform | `modules/{project_base,storage,core,jobs,ci_deploy,orchestration,ingest}` (orchestration, ingest: dev only), `envs/{dev,prd}`, provider `hashicorp/google ~> 8.12` |
+| `services/` | `intake_api`, `callback_api`, `upload_api`, `review_ui` | Cloud Run services (callback-api M3-02; M4, M5) |
+| `infra/` | Terraform | `modules/{project_base,storage,core,jobs,ci_deploy,orchestration,ingest,upload}` (orchestration, ingest, upload: dev only), `envs/{dev,prd}`, provider `hashicorp/google ~> 8.12` |
 | `evals/` | `shree_evals` | Golden videos + LLM node evals |
 | `tools/jinni_uploader/` | `jinni_uploader` | Laptop upload to `shree-raw` (M4) |
 

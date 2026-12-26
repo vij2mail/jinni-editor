@@ -30,6 +30,7 @@ members = [
     "jobs",
     "orchestrator",
     "services/intake_api",
+    "services/upload_api",
     "services/callback_api",
     "services/review_ui",
     "evals",
@@ -42,6 +43,7 @@ shree-media = { workspace = true }
 shree-jobs = { workspace = true }
 shree-orchestrator = { workspace = true }
 intake-api = { workspace = true }
+upload-api = { workspace = true }
 callback-api = { workspace = true }
 review-ui = { workspace = true }
 shree-evals = { workspace = true }
@@ -73,6 +75,7 @@ testpaths = [
     "jobs/tests",
     "orchestrator/tests",
     "services/intake_api/tests",
+    "services/upload_api/tests",
     "services/callback_api/tests",
     "services/review_ui/tests",
     "evals/tests",

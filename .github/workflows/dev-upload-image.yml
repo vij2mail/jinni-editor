@@ -1,0 +1,124 @@
+name: dev upload image
+
+# Publish the upload-api image (M4-06) to the DEV Artifact Registry after a merge to main:
+#   us-central1-docker.pkg.dev/jinni-editor-dev/jinni-editor/upload-api:<40-char git commit sha>
+# Same gates as the shree-media image: verify without credentials (build, Dockerfile lint, offline
+# import smoke test, Trivy critical fixable vulnerabilities + secrets), then push the very image verify
+# tested, through Workload Identity as jinni-ci-deploy (main only, push only), immutable commit tag.
+# The service keeps its current image until scripts\deploy\roll_dev_upload.cmd rolls it. Never prd.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "contracts/**"
+      - "media/**"
+      - "tools/jinni_uploader/**"
+      - "services/upload_api/**"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".github/workflows/dev-upload-image.yml"
+  pull_request:
+    paths:
+      - "contracts/**"
+      - "media/**"
+      - "tools/jinni_uploader/**"
+      - "services/upload_api/**"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".github/workflows/dev-upload-image.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dev-upload-image
+  cancel-in-progress: false
+
+env:
+  IMAGE: us-central1-docker.pkg.dev/jinni-editor-dev/jinni-editor/upload-api
+  TRIVY: aquasec/trivy:0.58.1
+
+jobs:
+  verify:
+    name: build + security checks (no credentials)
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      image_id: ${{ steps.id.outputs.image_id }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: services/upload_api/Dockerfile
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: services/upload_api/Dockerfile
+          push: false
+          load: true
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
+          cache-from: type=gha,scope=dev-upload-image
+          cache-to: type=gha,scope=dev-upload-image,mode=max
+      - id: id
+        run: echo "image_id=$(docker image inspect "$IMAGE:$GITHUB_SHA" --format '{{.Id}}')" >> "$GITHUB_OUTPUT"
+      - name: smoke test (offline; the app imports and builds without cloud access)
+        run: >-
+          docker run --rm --network none "$IMAGE:$GITHUB_SHA"
+          sh -c "ffprobe -version | head -1 && python -c 'import upload_api.app as a; print(\"ok\", a.app.title)'"
+      - name: trivy - critical fixable vulnerabilities and secrets in the image
+        run: >-
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY"
+          image --scanners vuln,secret --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress
+          "$IMAGE:$GITHUB_SHA"
+
+  push:
+    name: push to dev Artifact Registry (Workload Identity)
+    needs: verify
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: services/upload_api/Dockerfile
+          push: false
+          load: true
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
+          cache-from: type=gha,scope=dev-upload-image
+      - name: same image that verify tested
+        env:
+          VERIFIED: ${{ needs.verify.outputs.image_id }}
+        run: |
+          got=$(docker image inspect "$IMAGE:$GITHUB_SHA" --format '{{.Id}}')
+          echo "verified $VERIFIED"; echo "rebuilt  $got"
+          test -n "$VERIFIED" && test "$got" = "$VERIFIED"
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: projects/440028121651/locations/global/workloadIdentityPools/github/providers/jinni-editor
+          service_account: jinni-ci-deploy@jinni-editor-dev.iam.gserviceaccount.com
+      - run: gcloud auth configure-docker us-central1-docker.pkg.dev --quiet
+      - name: push (immutable commit tag)
+        run: |
+          if gcloud artifacts docker images describe "$IMAGE:$GITHUB_SHA" --format="value(image_summary.digest)" >/dev/null 2>&1; then
+            echo "::notice::$IMAGE:$GITHUB_SHA already exists - not pushing again"
+          else
+            docker push "$IMAGE:$GITHUB_SHA"
+          fi
+          digest=$(gcloud artifacts docker images describe "$IMAGE:$GITHUB_SHA" --format="value(image_summary.digest)")
+          {
+            echo "### upload-api image (dev)"
+            echo "- tag: \`$IMAGE:$GITHUB_SHA\`"
+            echo "- digest: \`$IMAGE@$digest\`"
+            echo "- first create: terraform var upload_image = \`$IMAGE:$GITHUB_SHA\`"
+            echo "- later: \`scripts\\deploy\\roll_dev_upload.cmd $GITHUB_SHA\`"
+          } | tee -a "$GITHUB_STEP_SUMMARY"

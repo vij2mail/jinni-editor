@@ -45,7 +45,7 @@ class FakeGcs:
     def read(self, uri: str) -> bytes:
         return self.objects[uri]
 
-    def start(self, uri: str, size: int, content_type: str) -> str:
+    def start(self, uri: str, size: int, content_type: str, origin: str | None = None) -> str:
         url = f"https://upload/{len(self.sessions)}"
         self.sessions[url] = (uri, size, bytearray())
         return url

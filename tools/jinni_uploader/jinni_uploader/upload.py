@@ -33,6 +33,7 @@ from typing import Any
 
 from shree_contracts import Manifest
 from shree_contracts.manifest import StreamInfo
+from shree_media.probe import MediaInfo
 
 from jinni_uploader.transport import (
     DONE,
@@ -86,9 +87,13 @@ def stream_info(path: Path) -> StreamInfo:
     """The manifest's stream description (ffprobe). HDR is refused: the edits are SDR BT.709."""
     from shree_media.probe import probe
 
-    i = probe(path)
+    return to_stream_info(probe(path), path.name)
+
+
+def to_stream_info(i: MediaInfo, name: str) -> StreamInfo:
+    """ffprobe result -> the manifest's StreamInfo; raises ValueError for HDR (the edits are SDR BT.709)."""
     if i.color_transfer in ("smpte2084", "arib-std-b67"):
-        raise ValueError(f"{path.name} is HDR ({i.color_transfer}); export it as SDR BT.709 first")
+        raise ValueError(f"{name} is HDR ({i.color_transfer}); record or export it as SDR (HDR video off)")
     return StreamInfo(
         duration=round(i.duration, 6), width=i.width, height=i.height, audio=i.has_audio,
         audioDuration=None if i.audio_duration is None else round(i.audio_duration, 6),
