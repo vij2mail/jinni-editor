@@ -195,7 +195,8 @@ def final(ctx: JobContext) -> None:
     src = inp.fetch_original(ctx)
     out = ctx.work_dir / "render" / f"{inp.probe.videoId}_edited.mp4"
     opts = Options(beauty_cfg={}, face_model=Path("unused"), prebuilt_intermediate=inter,
-                   prebuilt_has_pro=inp.has_pro, exact_color=PROFILE.exact_color)  # fmt: skip
+                   prebuilt_has_pro=inp.has_pro, exact_color=PROFILE.exact_color,
+                   max_true_peak_dbtp=PROFILE.max_true_peak_dbtp)  # fmt: skip
     try:
         report = render(pkg / "effects-plan.json", src, out, asset_root=pkg, opts=opts)
     except RenderError as e:  # the work folder is temporary: put the failed checks in the error (logs)

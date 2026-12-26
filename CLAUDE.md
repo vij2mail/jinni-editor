@@ -135,6 +135,11 @@ check **`ci-ok`**. Any change under `.github/workflows/` runs every job.
   every stage hand-off, 4:4:4 CRF 8 intermediates, one mild sharpen (0.12) on the final framing, final x264
   slow CRF 16 yuv420p tagged BT.709. `LAPTOP` stays only for the golden regression tests.
 - Keyword text only for months/years actually spoken; never while a card or B-roll is on screen.
+- Audio (Dec 2026, after the -35 LUFS cloud renders): the voice gain is calibrated on the graph's own voice
+  branch with the running ffmpeg (`audio.calibrate_voice_gain`; the image's ffmpeg is unpinned Debian). The
+  render is not published unless the reading measures the plan's target +-1 LU and, on `HQ_1080`, the whole
+  mix peaks <= -1.5 dBTP (a 4x-oversampled limiter, its delay measured and removed). Delivered edits are
+  repaired with `scripts/dev/audio_repair.py --batch` (video copied, create-only).
 - Final render from the ORIGINAL recording, original resolution; the proxy is only for previews.
 
 ## Hard-won technical lessons (keep them in the port)
