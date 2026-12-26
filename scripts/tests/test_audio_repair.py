@@ -38,7 +38,7 @@ def edit(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 def test_repairs_the_reading_and_keeps_the_video_and_the_intro(edit: Path, tmp_path: Path) -> None:
     out = tmp_path / "repaired.mp4"
-    rep = ar.repair(edit, out, 3.0, 11.5, target=-16.0, tp=-1.5)
+    rep = ar.repair(edit, out, 3.0, 11.5, target=-16.0, tp=-1.5, mode="edit")
     assert rep.passed, rep.problems
     assert out.exists() and out.with_suffix(".audio-repair.json").exists()
     assert rep.video_sha256_equal and rep.lag_samples == [0, 0, 0]
@@ -58,19 +58,23 @@ def test_never_overwrites(edit: Path, tmp_path: Path) -> None:
     out = tmp_path / "exists.mp4"
     out.write_bytes(b"keep me")
     with pytest.raises(ar.RepairError, match="already exists"):
-        ar.repair(edit, out, 3.0, 11.5)
+        ar.repair(edit, out, 3.0, 11.5, mode="edit")
     assert out.read_bytes() == b"keep me"
     with pytest.raises(ar.RepairError, match="new file"):
-        ar.repair(edit, edit, 3.0, 11.5)
+        ar.repair(edit, edit, 3.0, 11.5, mode="edit")
 
 
 def test_a_failed_check_writes_nothing(edit: Path, tmp_path: Path) -> None:
     out = tmp_path / "unreachable.mp4"
-    rep = ar.repair(edit, out, 3.0, 11.5, target=-3.0, tp=-1.5)  # -3 LUFS cannot fit under -1.5 dBTP
+    rep = ar.repair(
+        edit, out, 3.0, 11.5, target=-3.0, tp=-1.5, mode="edit"
+    )  # -3 LUFS cannot fit under -1.5 dBTP
     assert not rep.passed and not out.exists()
     assert out.with_suffix(".audio-repair.json").exists()  # the report says why
     first = out.with_suffix(".audio-repair.json").read_bytes()
-    rep2 = ar.repair(edit, out, 3.0, 11.5, target=-3.0, tp=-1.5)  # again: the first report is kept
+    rep2 = ar.repair(
+        edit, out, 3.0, 11.5, target=-3.0, tp=-1.5, mode="edit"
+    )  # again: the first report is kept
     assert out.with_suffix(".audio-repair.json").read_bytes() == first and rep2.qc_report != str(
         out.with_suffix(".audio-repair.json")
     )
@@ -82,7 +86,7 @@ def test_a_build_specific_processing_delay_is_measured_and_removed(edit: Path, t
     does not. Simulate that: the delay is measured on an excerpt and removed, and the strict check still
     requires lag 0 at every check point."""
     out = tmp_path / "delayed.mp4"
-    rep = ar.repair(edit, out, 3.0, 11.5, extra_filter="adelay=delays=48S:all=1")
+    rep = ar.repair(edit, out, 3.0, 11.5, extra_filter="adelay=delays=48S:all=1", mode="edit")
     assert rep.processing_delay_samples == 48
     assert rep.passed, rep.problems
     assert rep.lag_samples == [0, 0, 0] and rep.audio_duration_s[0] == pytest.approx(
@@ -197,4 +201,64 @@ def test_rebuild_from_the_original_matches_the_edit_timing(tmp_path: Path) -> No
 def test_gain_only_inside_the_reading() -> None:
     f = ar.gain_filter(6.0, 15.833, 777.433, 0.25, -2.5, 48000)
     assert "if(lt(t,15.833),1," in f and "if(lt(t,777.433)," in f and ",1))))" in f
-    assert "alimiter=limit=0.749894" in f and "latency=1" in f and "aresample=192000" in f
+    assert (
+        "alimiter=limit=0.749894" in f
+        and "attack=0.5:release=3" in f
+        and "latency=1" in f
+        and "aresample=192000" in f
+    )
+
+
+SPEECH_HISS = f"if(lt(t,3),0.5*sin(2*PI*440*t),4*({SPEECH})*(1+0.3*sin(2*PI*7*t))+0.003*sin(2*PI*5000*t))"
+
+
+def test_source_mode_keeps_the_original_speech_to_noise(tmp_path: Path) -> None:
+    """The edit's compressor lifted the pauses (noise) with the speech: repairing the edit fails the noise
+    gate; the original's audio with a static gain keeps its ratio and passes every check."""
+    orig = tmp_path / "orig.mp4"
+    _clip(orig, SPEECH_HISS)
+    edit = tmp_path / "edit.mp4"  # intro raw, reading compressed (pauses lifted) and far too quiet
+    fc = (
+        "[0:a]aresample=48000,asplit=2[a][b];[a]volume='lt(t,3)':eval=frame[raw];"
+        "[b]acompressor=threshold=-45dB:ratio=8:attack=5:release=200:makeup=1,volume='gte(t,3)*0.05':eval=frame[v];"
+        "[raw][v]amix=inputs=2:normalize=0[aout]"
+    )
+    subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", str(orig), "-filter_complex", fc, "-map", "0:v",
+                    "-map", "[aout]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", str(edit)], check=True)  # fmt: skip
+    bad = ar.repair(edit, tmp_path / "from-edit.mp4", 3.0, 11.5, original=orig, mode="edit")
+    assert not bad.passed and any("background noise" in p for p in bad.problems), bad.problems
+    rep = ar.repair(edit, tmp_path / "from-source.mp4", 3.0, 11.5, original=orig, mode="source")
+    assert rep.passed, rep.problems
+    n = rep.noise_floor_db
+    assert abs(n["snr_repaired_db"] - n["snr_original_db"]) < 1.0
+    assert rep.video_sha256_equal and rep.lag_samples == [0, 0, 0] and rep.lag_vs_edit_samples == [0]
+    assert abs(rep.after_reading["I"] + 16.0) <= 0.5 and rep.after_whole["TP"] <= -1.5
+
+
+def test_source_mode_removes_a_build_specific_delay(tmp_path: Path) -> None:
+    orig = tmp_path / "orig.mp4"
+    _clip(orig, SPEECH_HISS)
+    edit = tmp_path / "edit.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", str(orig), "-map", "0:v", "-map", "0:a", "-c:v", "copy",
+                    "-af", "aresample=48000,volume='if(lt(t,3),1,0.05)':eval=frame", "-c:a", "aac", "-b:a", "192k",
+                    str(edit)], check=True)  # fmt: skip
+    rep = ar.repair(edit, tmp_path / "out.mp4", 3.0, 11.5, original=orig, mode="source",
+                    extra_filter="adelay=delays=48S:all=1")  # fmt: skip
+    assert rep.processing_delay_samples == 48 and rep.passed, rep.problems
+    assert rep.lag_samples == [0, 0, 0] and rep.lag_vs_edit_samples == [0]
+
+
+def test_source_mode_needs_the_original(edit: Path, tmp_path: Path) -> None:
+    with pytest.raises(ar.RepairError, match="needs --original"):
+        ar.repair(edit, tmp_path / "x.mp4", 3.0, 11.5, mode="source")
+
+
+def test_auto_tries_source_first(tmp_path: Path) -> None:
+    orig = tmp_path / "orig.mp4"
+    _clip(orig, SPEECH_HISS)
+    edit = tmp_path / "edit.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", str(orig), "-map", "0:v", "-map", "0:a", "-c:v", "copy",
+                    "-af", "aresample=48000,volume='if(lt(t,3),1,0.05)':eval=frame", "-c:a", "aac", "-b:a", "192k",
+                    str(edit)], check=True)  # fmt: skip
+    rep = ar.repair(edit, tmp_path / "out.mp4", 3.0, 11.5, original=orig, mode="auto")
+    assert rep.passed and rep.mode == "source" and rep.earlier_attempts == []

@@ -139,7 +139,9 @@ check **`ci-ok`**. Any change under `.github/workflows/` runs every job.
   branch with the running ffmpeg (`audio.calibrate_voice_gain`; the image's ffmpeg is unpinned Debian). The
   render is not published unless the reading measures the plan's target +-1 LU and, on `HQ_1080`, the whole
   mix peaks <= -1.5 dBTP (a 4x-oversampled limiter, its delay measured and removed). Delivered edits are
-  repaired with `scripts/dev/audio_repair.py --batch` (video copied, create-only).
+  repaired with `scripts/dev/audio_repair.py --batch` (video copied, create-only; default `source` mode = the
+  original's audio, static gain on the reading + peak-only limiter: the voice chain's compressor costs 4-6 dB of
+  speech-to-noise, so it is not re-applied).
 - Final render from the ORIGINAL recording, original resolution; the proxy is only for previews.
 
 ## Hard-won technical lessons (keep them in the port)

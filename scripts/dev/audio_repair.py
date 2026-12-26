@@ -7,34 +7,39 @@ All six urgent-batch videos (each measured, repaired only if needed):
 
 One edit:
 
-    uv run python scripts/dev/audio_repair.py EDIT.mp4 OUT.mp4 --reading START END [--original REC.mov] [--mode auto|edit|rebuild]
+    uv run python scripts/dev/audio_repair.py EDIT.mp4 OUT.mp4 --reading START END --original REC.mov [--mode source|edit|rebuild|auto]
 
 Why: the cloud renders of Dec 2026 delivered the reading at about -35 LUFS (target -15): the render predicted
 the voice gain on another path than the one it applied, with an unpinned ffmpeg (fixed in
 ``shree_media.render.audio.calibrate_voice_gain`` + the render's audio gate). This tool fixes the delivered
 files without touching their pictures.
 
-Two ways to make the new audio (``--mode auto`` tries ``edit`` first, ``rebuild`` if that fails a check):
+Three ways to make the new audio (``--mode``):
 
-- ``edit``: the edit's own audio; one static gain on the reading only (ramps of ``--ramp`` s at its edges),
-  so the narration keeps its dynamics and the intro / welcome / DISCLAIMER / THANK YOU card keep their level;
-- ``rebuild``: the ORIGINAL recording through the render's own voice branch (``shree_media.render.audio``:
-  same voice chain, latency undone, limiter), the gain calibrated on that path; the protected sections raw
-  as recorded. Needs ``--original`` and an edit without cuts (edit time = source time).
+- ``source`` (default): the ORIGINAL recording's audio, resampled to the edit's rate, one static gain on the
+  reading only (closed loop to ``--target``; ramps of ``--ramp`` s at its edges), the intro / welcome /
+  DISCLAIMER / THANK YOU card at their recorded level. No EQ, compression or noise reduction, so the
+  recording's own speech-to-noise ratio is kept (the render's voice chain cost 4-6 dB of it: its compressor
+  lifts the pauses). Needs ``--original`` and an edit without cuts (edit time = source time);
+- ``edit``: the edit's own audio, one static gain on the reading only;
+- ``rebuild``: the original through the render's voice branch (voice chain, latency undone, limiter);
+- ``auto``: ``source``, then ``edit``, then ``rebuild``, the first that passes every check.
 
-Both end with a 4x-oversampled limiter on the whole file (true peak <= ``--tp``; the recordings' own
-audio exceeds full scale), are written as float WAV first, ALIGNED to the edit by measurement (the
-processing delay differs between ffmpeg builds: 0 samples on one, 48 on Vijay's laptop), cut / padded to the
-edit's exact sample count, then encoded to AAC with the video stream copied.
+All end with a 4x-oversampled peak-only limiter on the whole file (0.5 ms look-ahead, 3 ms release; true peak
+<= ``--tp``; the recordings' own audio exceeds full scale), are written as float WAV first, ALIGNED by
+measurement (the processing delay differs between ffmpeg builds: 0 samples on one, 48 on Vijay's laptop)
+against the timing reference (the original in ``source`` mode, decoded sample-exactly; else the edit), cut /
+padded to the edit's exact sample count, then encoded to AAC with the video stream copied.
 
 Safety: OUT must not exist (create-only) and must differ from EDIT; nothing is overwritten. The result is
 written to a temporary file next to OUT and kept only if it passes every check:
 
 - the video packets are identical to the edit's (SHA-256 of the copied stream);
-- sample rate and duration (+-1 AAC frame) as the edit's; lag 0 against the edit at three places;
+- sample rate and duration (+-1 AAC frame) as the edit's; lag 0 against the timing reference at three places
+  in the reading and, in ``source`` mode, lag 0 against the delivered edit's unprocessed intro;
 - the reading measures ``--target`` +-0.5 LU; the whole file's true peak <= ``--tp``;
-- no distortion: the reading matches the edit's waveform scaled by the gain (residual <= -25 dB), i.e.
-  the limiter only shaved peaks;
+- no distortion: the reading matches the reference's waveform scaled by the applied gain (residual <= -25 dB),
+  i.e. the limiter only shaved peaks;
 - the protected sections keep their waveform (correlation >= 0.98) and level: never louder (+0.5 dB) and
   quieter only by what limiting their peaks to the ceiling implies;
 - with ``--original``: no background-noise amplification: the reading's speech-to-noise ratio (integrated
@@ -120,6 +125,18 @@ def pcm(path: Path, start: float, seconds: float, sr: int) -> np.ndarray:
     return np.frombuffer(p.stdout, dtype=np.float32)
 
 
+def pcm_exact(path: Path, start: float, seconds: float, sr: int) -> np.ndarray:
+    """Mono float samples at ``sr``, resampled from t=0 (soxr, as the repair does) and cut by sample index:
+    sample-exact for a source at another rate, where ``-ss`` lands on a different sub-sample per point."""
+    s0 = round(start * sr)
+    af = f"aresample={sr}:resampler=soxr,asetpts=N/SR/TB,atrim=start_sample={s0}:end_sample={s0 + round(seconds * sr)}"
+    p = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", str(path), "-map", "0:a:0", "-af", af, "-ac", "1",  # noqa: S603,S607 - fixed tool
+                        "-f", "f32le", "-"], capture_output=True)  # fmt: skip
+    if p.returncode:
+        raise RepairError(f"could not decode {path}: {p.stderr[-500:]!r}")
+    return np.frombuffer(p.stdout, dtype=np.float32)
+
+
 def lag_samples(a: np.ndarray, b: np.ndarray, sr: int) -> int:
     """Lag of b against a (samples; positive = b late), by FFT cross-correlation within +-MAX_LAG_S."""
     max_lag = int(MAX_LAG_S * sr)
@@ -136,10 +153,18 @@ def lag_samples(a: np.ndarray, b: np.ndarray, sr: int) -> int:
     return k if k <= max_lag else k - len(lags)
 
 
+#: peak-only limiting (measured on Capricorn's densest passage, Dec 2026): a 0.5 ms look-ahead and a 3 ms
+#: release touch each peak alone (0.7% of 10 ms windows reduced > 1 dB, at most 2.1 dB), where a 50 ms release
+#: rode the gain after every syllable peak and changed the waveform more than the -25 dB residual allows
+LIMITER_ATTACK_MS = 0.5
+LIMITER_RELEASE_MS = 3
+LIMITER_HEADROOM_DB = 0.5  # first try: ceiling this far below --tp (lowered by 0.5 dB if the AAC overshoots)
+
+
 def peak_limiter(limit_dbfs: float, sr: int) -> str:
     lim = 10 ** (limit_dbfs / 20)
-    return (f"aresample={sr * OVERSAMPLE}:resampler=soxr,alimiter=limit={lim:.6f}:level=false:attack=1:release=50:asc=1:latency=1,"
-            f"aresample={sr}:resampler=soxr")  # fmt: skip
+    return (f"aresample={sr * OVERSAMPLE}:resampler=soxr,alimiter=limit={lim:.6f}:level=false:"
+            f"attack={LIMITER_ATTACK_MS}:release={LIMITER_RELEASE_MS}:asc=1:latency=1,aresample={sr}:resampler=soxr")  # fmt: skip
 
 
 def gain_filter(gain_db: float, r0: float, r1: float, ramp: float, limit_dbfs: float, sr: int) -> str:
@@ -152,6 +177,27 @@ def gain_filter(gain_db: float, r0: float, r1: float, ramp: float, limit_dbfs: f
     return f"aformat=sample_fmts=flt,volume='{expr}':eval=frame:precision=float," + peak_limiter(
         limit_dbfs, sr
     )
+
+
+def source_filter(gain_db: float, r0: float, r1: float, ramp: float, limit_dbfs: float, sr: int) -> str:
+    """``source`` mode (the original recording's audio, input 1): resampled to the edit's rate, one static
+    gain on the reading only (ramps inside its edges), the whole-file true-peak limiter. No EQ, compression
+    or noise reduction, so the recording's own speech-to-noise ratio is kept."""
+    return (
+        f"[1:a:0]aresample={sr}:resampler=soxr,asetpts=N/SR/TB,"
+        + gain_filter(gain_db, r0, r1, ramp, limit_dbfs, sr)
+        + "[aout]"
+    )
+
+
+def audio_offset(path: Path) -> float:
+    """Audio start minus video start of a recording (s); the render puts the audio on the video clock."""
+    p = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,start_time", "-of", "json", str(path)],  # noqa: S603,S607 - fixed tool
+                       capture_output=True, text=True, check=True)  # fmt: skip
+    starts = {
+        s["codec_type"]: float(s.get("start_time") or 0) for s in reversed(json.loads(p.stdout)["streams"])
+    }
+    return starts.get("audio", 0.0) - starts.get("video", 0.0)
 
 
 def align_filter(lag: int, total: int) -> str:
@@ -245,11 +291,18 @@ class Report:
     after_reading: dict[str, float] = field(default_factory=dict)
     video_sha256_equal: bool = False
     audio_duration_s: tuple[float, float] = (0.0, 0.0)
-    lag_samples: list[int] = field(default_factory=list)
+    lag_samples: list[int] = field(
+        default_factory=list
+    )  # against the timing reference (edit; original in source mode)
+    lag_vs_edit_samples: list[int] = field(default_factory=list)  # source mode: the edit's unprocessed intro
+    reading_lag_vs_edit_info: list[int] = field(default_factory=list)  # source mode, informative only
     reading_residual_db: list[float] = field(default_factory=list)
     protected: list[dict[str, object]] = field(default_factory=list)
     noise_floor_db: dict[str, float] = field(default_factory=dict)
     qc_report: str = ""
+    earlier_attempts: list[dict[str, object]] = field(
+        default_factory=list
+    )  # auto: the modes tried before this one
     passed: bool = False
     problems: list[str] = field(default_factory=list)
 
@@ -297,14 +350,38 @@ def _attempt(edit: Path, out: Path, mode: str, r0: float, r1: float, *, target: 
             "voice_latency_samples": vl,
             "calibration": passes,
         }
-    limit = (
-        tp - 1.0
-    )  # headroom for the AAC encode's overshoot; lowered further if the result still peaks too high
+    if mode == "source":
+        if original is None:
+            raise RepairError("source mode needs --original")
+        if abs(off := audio_offset(original)) > 0.0005:
+            raise RepairError(
+                f"the original's audio starts {off * 1000:.1f} ms off its video: source mode needs 0"
+            )
+        src_reading = loudness(original, r0, r1)
+        gain = round(target - src_reading["I"], 2)
+        rep.rebuild = {"original": str(original), "original_reading": src_reading, "gain_passes": []}
+    limit = tp - LIMITER_HEADROOM_DB  # lowered by 0.5 dB per try while the AAC encode still peaks too high
+    # the timing reference: the original itself in source mode (the edit's reading went through the voice chain)
+    ref = original if mode == "source" else edit
+
+    def ref_pcm(at: float, seconds: float) -> np.ndarray:
+        return pcm_exact(ref, at, seconds, sr) if mode == "source" else pcm(ref, at, seconds, sr)  # type: ignore[arg-type]
 
     with tempfile.TemporaryDirectory(prefix=".audio-repair-", dir=out.parent) as tmpd:
         for k in range(1, max_tries + 1):
             wav, tmp = Path(tmpd) / f"try{k}.wav", Path(tmpd) / f"try{k}{out.suffix}"
-            if mode == "rebuild":
+            if mode == "source":
+                for _ in range(4):  # closed loop: the limiter takes a little loudness off the peaks
+                    ffmpeg("-v", "error", "-y", "-i", str(edit), "-i", str(original),
+                           "-filter_complex", source_filter(gain, r0, r1, ramp, limit, sr) .replace("[aout]", f"{extra}[aout]"),
+                           "-map", "[aout]", "-c:a", "pcm_f32le", str(wav))  # fmt: skip
+                    level = loudness(wav, r0, r1)["I"]
+                    rep.rebuild["gain_passes"].append({"gain_db": gain, "reading_lufs": level})  # type: ignore[union-attr]
+                    if abs(level - target) <= 0.2:
+                        break
+                    gain = round(gain + target - level, 2)
+                rep.gain_db = gain
+            elif mode == "rebuild":
                 ffmpeg("-v", "error", "-n", "-i", str(edit), "-i", str(original),
                        "-filter_complex", rebuild_graph(r0, r1, total, 30.0, vg, vl, limit, params, extra),
                        "-map", "[aout]", "-c:a", "pcm_f32le", str(wav))  # fmt: skip
@@ -313,7 +390,7 @@ def _attempt(edit: Path, out: Path, mode: str, r0: float, r1: float, *, target: 
                        "-af", gain_filter(rep.gain_db, r0, r1, ramp, limit, sr) + extra,
                        "-c:a", "pcm_f32le", "-ar", str(sr), str(wav))  # fmt: skip
             # the processing delay, measured on the result itself (differs between ffmpeg builds)
-            lags = {lag_samples(pcm(edit, p, probe, sr), pcm(wav, p, probe, sr), sr) for p in points}
+            lags = {lag_samples(ref_pcm(p, probe), pcm_exact(wav, p, probe, sr), sr) for p in points}
             if len(lags) != 1:
                 raise RepairError(f"inconsistent processing delay {sorted(lags)}: not aligning by guess")
             rep.processing_delay_samples = lags.pop()
@@ -331,11 +408,25 @@ def _attempt(edit: Path, out: Path, mode: str, r0: float, r1: float, *, target: 
         rep.video_sha256_equal = stream_sha256(tmp, "0:v:0") == v_in
         out_sr, out_dur = audio_info(tmp)
         rep.audio_duration_s = (round(dur, 4), round(out_dur, 4))
-        gain_now = rep.after_reading["I"] - rep.before_reading["I"]
+        # the gain actually applied (the limiter lowers integrated loudness a little, so a gain estimated
+        # from the loudness change would leave a level mismatch in the residual); rebuild: re-processed, measured
+        gain_now = (
+            rep.gain_db if mode in ("source", "edit") else rep.after_reading["I"] - rep.before_reading["I"]
+        )
         for p in points:
-            a, b = pcm(edit, p, probe, sr), pcm(tmp, p, probe, sr)
+            a, b = ref_pcm(p, probe), pcm_exact(tmp, p, probe, sr)
             rep.lag_samples.append(lag_samples(a, b, sr))
             rep.reading_residual_db.append(round(residual_db(a, b, gain_now), 1))
+            if mode == "source":  # informative: the edit's reading went through EQ / compression (phase)
+                rep.reading_lag_vs_edit_info.append(lag_samples(pcm_exact(edit, p, probe, sr), b, sr))
+        if mode == "source":  # strict: the delivered edit's protected intro is the unprocessed recording
+            intro = min(r0 - ramp - 0.1, 15.0)
+            if intro >= 2.0:
+                rep.lag_vs_edit_samples.append(
+                    lag_samples(pcm_exact(edit, 0.0, intro, sr), pcm_exact(tmp, 0.0, intro, sr), sr)
+                )
+            else:
+                rep.problems.append("no unprocessed intro to check the alignment against the delivered edit")
         for s, e in protected_spans(r0, r1, ramp, dur):
             c = compare_span(pcm(edit, s, e - s, sr), pcm(tmp, s, e - s, sr))
             peak = loudness(edit, s, e)["TP"]
@@ -366,6 +457,10 @@ def _attempt(edit: Path, out: Path, mode: str, r0: float, r1: float, *, target: 
             rep.problems.append(f"audio duration changed: {rep.audio_duration_s}")
         if any(lag != 0 for lag in rep.lag_samples):
             rep.problems.append(f"audio shifted by {rep.lag_samples} samples")
+        if any(lag != 0 for lag in rep.lag_vs_edit_samples):
+            rep.problems.append(
+                f"audio shifted against the delivered edit by {rep.lag_vs_edit_samples} samples"
+            )
         if abs(rep.after_reading["I"] - target) > 0.5:
             rep.problems.append(f"reading at {rep.after_reading['I']} LUFS, target {target}")
         if rep.after_whole["TP"] > tp:
@@ -403,7 +498,7 @@ def _attempt(edit: Path, out: Path, mode: str, r0: float, r1: float, *, target: 
 
 
 def repair(edit: Path, out: Path, r0: float, r1: float, *, target: float = -16.0, tp: float = -1.5,
-           ramp: float = 0.25, original: Path | None = None, mode: str = "auto", bitrate: str = "256k",
+           ramp: float = 0.25, original: Path | None = None, mode: str = "source", bitrate: str = "320k",
            max_tries: int = 4, extra_filter: str = "") -> Report:  # fmt: skip
     """``extra_filter`` is only for tests (it simulates an ffmpeg build whose processing adds a delay).
     ``auto``: ``edit`` first; ``rebuild`` (with ``original``) when that fails a check."""
@@ -414,18 +509,21 @@ def repair(edit: Path, out: Path, r0: float, r1: float, *, target: float = -16.0
         raise RepairError(f"{out} already exists: nothing is overwritten; choose a new name")
     if not (0 <= r0 < r1):
         raise RepairError("--reading START END must satisfy 0 <= START < END")
-    if mode not in ("auto", "edit", "rebuild"):
+    if mode not in MODES:
         raise RepairError(f"unknown mode {mode}")
     kw = {"target": target, "tp": tp, "ramp": ramp, "original": original, "bitrate": bitrate,
           "max_tries": max_tries, "extra_filter": extra_filter}  # fmt: skip
-    rep = _attempt(edit, out, "rebuild" if mode == "rebuild" else "edit", r0, r1, **kw)  # type: ignore[arg-type]
-    if mode == "auto" and not rep.passed and original is not None:
-        first = asdict(rep)
-        rep = _attempt(edit, out, "rebuild", r0, r1, **kw)  # type: ignore[arg-type]
-        rep.rebuild["edit_mode_attempt"] = {
-            "problems": first["problems"],
-            "after_reading": first["after_reading"],
-        }
+    order = ["source", "edit", "rebuild"] if mode == "auto" else [mode]
+    if original is None:
+        order = [m for m in order if m == "edit"] or order
+    attempts: list[dict[str, object]] = []
+    for m in order:
+        rep = _attempt(edit, out, m, r0, r1, **kw)  # type: ignore[arg-type]
+        if rep.passed:
+            break
+        attempts.append({"mode": m, "problems": rep.problems, "after_reading": rep.after_reading,
+                         "noise_floor_db": rep.noise_floor_db})  # fmt: skip
+    rep.earlier_attempts = attempts[:-1] if not rep.passed else attempts
     qc = out.with_suffix(".audio-repair.json")
     if qc.exists():  # an earlier attempt's report: kept, this one gets its own name
         qc = out.with_name(f"{out.stem}.audio-repair-{datetime.now():%Y%m%d-%H%M%S}.json")
@@ -442,6 +540,7 @@ REVIEW_DIR = Path(r"C:\SRC\SEEMA VIJAY\Jinni-Editor-DEV-Intake\Review")
 BATCH = ("Capricorn", "Aquarius", "Libra", "Sagittarius", "Pisces", "Scorpio")
 SUFFIX = "-audiofix"
 DONE = ("repaired", "ok, no repair needed", "already repaired")
+MODES = ("auto", "source", "edit", "rebuild")
 
 
 def find_edit(hq: Path, name: str) -> Path | None:
@@ -497,7 +596,7 @@ def _reading_of(edit: Path, review: Path) -> tuple[float, float, Path, str]:
 
 
 def batch(hq: Path, orig: Path, review: Path, *, target: float, tp: float, names: tuple[str, ...] = BATCH,
-          mode: str = "auto", tolerance_lu: float = 1.0, wait_s: float = 0, poll_s: float = 600,
+          mode: str = "source", tolerance_lu: float = 1.0, wait_s: float = 0, poll_s: float = 600,
           sleep: Callable[[float], None] = time.sleep) -> dict[str, dict[str, object]]:  # fmt: skip
     """Measure every finished render; repair the ones whose reading is off target or peaks too high, into
     ``<stem>-audiofix.mp4`` (never overwriting). Waits up to ``wait_s`` for renders still missing."""
@@ -561,7 +660,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("out", type=Path, nargs="?")
     ap.add_argument("--reading", nargs=2, type=float, metavar=("START", "END"))
     ap.add_argument("--original", type=Path, help="the original recording (noise check; rebuild mode)")
-    ap.add_argument("--mode", choices=("auto", "edit", "rebuild"), default="auto")
+    ap.add_argument("--mode", choices=MODES, default="source",
+                    help="source (default): the original's audio, static gain + peak limiter; auto: source, then edit, then rebuild")  # fmt: skip
     ap.add_argument("--target", type=float, default=-16.0, help="reading integrated loudness, LUFS")
     ap.add_argument("--tp", type=float, default=-1.5, help="maximum true peak of the whole file, dBTP")
     ap.add_argument("--ramp", type=float, default=0.25)
