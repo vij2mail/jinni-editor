@@ -63,3 +63,19 @@ variable "qc_gcs_mounts" {
   type        = list(string)
   default     = []
 }
+
+variable "render_memory" {
+  description = <<-EOT
+    render-job memory per task (8 vCPU). Cloud Run's disk is in memory and counts against this limit: a
+    Shimmer task holds the original recording plus its own 4:4:4 chunks until upload, a pro task holds every
+    Shimmer chunk plus their join. 8 vCPU allows up to 32 GiB. More memory per task can lower how many tasks
+    the project's regional quota runs at once.
+  EOT
+  type        = string
+  default     = "16Gi"
+
+  validation {
+    condition     = contains(["16Gi", "24Gi", "32Gi"], var.render_memory)
+    error_message = "render_memory must be 16Gi, 24Gi or 32Gi (8 vCPU)."
+  }
+}
