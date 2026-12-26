@@ -12,10 +12,12 @@ from shree_contracts.plan import Sha256, VideoId
 class VideoStatus(StrEnum):
     QUEUED = "queued"
     RUNNING = "running"
+    WAITING = "waiting"  # needs something outside the cloud flow, e.g. reviewed editing decisions
     AWAITING_APPROVAL = "awaiting_approval"
     APPROVED = "approved"
     REJECTED = "rejected"
     FAILED = "failed"
+    RETIRED = "retired"  # its run was stopped on purpose (a test, a superseded run)
 
 
 class VideoDoc(BaseModel):
@@ -26,6 +28,12 @@ class VideoDoc(BaseModel):
     source_sha256: Sha256
     status: VideoStatus = VideoStatus.QUEUED
     current_run: str | None = None
+    step: str | None = Field(
+        default=None, description="where the current run stands (e.g. analysis, decisions)"
+    )
+    status_detail: str | None = Field(
+        default=None, description="why, for people (e.g. the permanent failure)"
+    )
     created_at: datetime
     updated_at: datetime
 
