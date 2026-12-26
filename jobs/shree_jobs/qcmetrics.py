@@ -25,14 +25,16 @@ from shree_jobs.compare import Check
 
 #: name -> (limit, comparison, agreed in #25?)
 THRESHOLDS: dict[str, tuple[float, str, bool]] = {
-    "effect_free_psnr_db": (45.0, ">=", True),
+    "effect_free_psnr_db": (45.0, ">=", True),  # used only when the encode baseline cannot be measured
+    # calibration (Dec 2026, Virgo + Leo HQ_1080): the agreed encodes alone (yuv444p CRF 8, then CRF 16
+    # yuv420p) reach 40.7-43.8 dB on the effect-free frames; renders sit 0.07-0.26 dB below that. 45 dB
+    # is not reachable at CRF 16, so a defect is measured against what the encodes alone cost: proposed
+    "effect_free_psnr_vs_baseline_db": (-0.5, ">=", False),
     "effect_free_shift": (0.5, "<=", True),
     "reading_channel_shift": (1.5, "<=", True),
-    "skin_dL": (
-        3.0,
-        "<=",
-        False,
-    ),  # vs the Shimmer look: #25 "not paler than Shimmer allows" (no number): proposed
+    # vs the Shimmer look; #25 gives no number. HQ_1080 renders measure <= +0.10 L* (Virgo, Leo), the old
+    # laptop pipeline +1.36/+1.44: proposed 1.5 (tighter than the first proposal, 3.0)
+    "skin_dL": (1.5, "<=", False),
     "skin_hue_deg": (3.0, "<=", True),
     "overlay_dE": (3.0, "<=", True),
     "detail_min": (0.90, ">=", True),
