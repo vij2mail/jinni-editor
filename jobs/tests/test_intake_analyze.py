@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """intake-job and analyze-job end to end on a tiny synthetic recording (no cloud, no paid ASR).
 
 Section detection needs the channel's real intro, so it is replaced here; it has its own golden
@@ -204,7 +205,14 @@ def test_analyze_builds_the_timeline(raw) -> None:  # type: ignore[no-untyped-de
     run_task(args(JobName.ANALYZE, Phase.ANALYSIS), work, storage=storage, status=status, events=events)
 
     out = outputs(storage, Phase.ANALYSIS)
-    assert sorted(out) == ["asr.json", "pauses.json", "sentences.json", "whisper.json", "words.json"]
+    assert sorted(out) == [
+        "asr.json",
+        "pauses.json",
+        "sentences.json",
+        "timings.json",
+        "whisper.json",
+        "words.json",
+    ]
     pauses = Pauses.model_validate_json(out["pauses.json"].read_text()).pauses
     assert any(abs(p.start - 1.5) < 0.1 and abs(p.end - 2.3) < 0.1 for p in pauses)
     words = Words.model_validate_json(out["words.json"].read_text())
@@ -285,4 +293,93 @@ def test_asr_waits_in_parallel_with_whisper(raw) -> None:  # type: ignore[no-unt
     work = analyze.make_work(SlowAsr, lambda s: SignallingWhisper())
     run(storage, JobName.ANALYZE, Phase.ANALYSIS, work)
     assert sorted(outputs(storage, Phase.ANALYSIS)) == ["asr.json", "pauses.json", "sentences.json",
-                                                         "whisper.json", "words.json"]  # fmt: skip
+                                                         "timings.json", "whisper.json", "words.json"]  # fmt: skip
+
+
+# ---- parallel Whisper stage (#90) ---------------------------------------------------------------
+
+
+def run_stage(storage: LocalStorage, work: Any, count: int) -> list[MemoryEvents]:
+    out = []
+    for i in range(count):
+        events = MemoryEvents()
+        a = args(JobName.ANALYZE, Phase.ANALYSIS, task_count=count, stage=analyze.WHISPER_STAGE)
+        run_task(
+            a,
+            work,
+            storage=storage,
+            status=MemoryStatus([RUN]),
+            events=events,
+            task=TaskEnv(index=i, count=count),
+        )
+        out.append(events)
+    return out
+
+
+def test_whisper_stage_then_analyze_matches_a_single_run(raw, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    storage, src = raw
+    upload_raw(storage, src)
+    run(storage, JobName.INTAKE, Phase.INTAKE, intake.work)
+    asr = FakeAsr()
+    stage_events = run_stage(storage, analyze.make_work(lambda: asr, lambda s: FakeWhisper()), 2)
+    assert len(asr.requests) == 1  # only task 0 asks the provider, while the tasks decode
+    assert stage_events[0].events[-1].cost_usd == 0.07 and stage_events[1].events[-1].cost_usd == 0
+    t0 = json.loads(storage.read_bytes(f"{WORK}/2-analysis/whisper/attempt-1.0/task-000/timings.json"))
+    assert t0["task_count"] == 2 and {s["step"] for s in t0["steps"]} >= {
+        "pauses",
+        "whisper_decode",
+        "asr_wait",
+    }
+
+    def no_model(s: Any) -> Any:
+        raise AssertionError("the analyze run decoded a chunk the whisper tasks had already done")
+
+    events = MemoryEvents()
+    run_task(args(JobName.ANALYZE, Phase.ANALYSIS), analyze.make_work(lambda: asr, no_model), storage=storage,
+             status=MemoryStatus([RUN]), events=events)  # fmt: skip
+    assert len(asr.requests) == 1  # the stage's transcript is used: never asked (or paid) twice
+    assert events.events[-1].cost_usd == 0  # counted once, by the task that paid it
+    out = outputs(storage, Phase.ANALYSIS)
+    timings = json.loads(out["timings.json"].read_text())
+    assert timings["asr_source"] == "stage" and timings["whisper_chunks"] == []
+
+    # the same recording analysed by one task gives byte-identical files
+    single = tmp_path / "single"
+    storage2 = LocalStorage(single)
+    upload_raw(storage2, src)
+    run(storage2, JobName.INTAKE, Phase.INTAKE, intake.work)
+    run(storage2, JobName.ANALYZE, Phase.ANALYSIS, analyze.make_work(FakeAsr, lambda s: FakeWhisper()))
+    ref = outputs(storage2, Phase.ANALYSIS)
+    for name in ("whisper.json", "pauses.json", "asr.json", "words.json", "sentences.json"):
+        assert out[name].read_bytes() == ref[name].read_bytes(), name
+
+
+def test_a_failed_stage_asr_is_asked_again_by_the_analyze_run(raw) -> None:  # type: ignore[no-untyped-def]
+    storage, src = raw
+    upload_raw(storage, src)
+    run(storage, JobName.INTAKE, Phase.INTAKE, intake.work)
+
+    class DownAsr(FakeAsr):
+        def transcribe(self, req: Any) -> AsrTranscript:
+            raise TimeoutError("provider queue")
+
+    run_stage(storage, analyze.make_work(DownAsr, lambda s: FakeWhisper()), 2)  # the stage still succeeds
+    assert len(storage.list(f"{WORK}/2-analysis/whisper/")) and storage.list(
+        f"{WORK}/2-analysis/whisper-cache/"
+    )
+    asr = FakeAsr()
+    run(storage, JobName.ANALYZE, Phase.ANALYSIS, analyze.make_work(lambda: asr, lambda s: FakeWhisper()))
+    assert len(asr.requests) == 1  # asked here (transcribe.so reuses an earlier job of the recording)
+    assert (
+        json.loads(outputs(storage, Phase.ANALYSIS)["timings.json"].read_text())["asr_source"] == "provider"
+    )
+
+
+def test_analyze_refuses_an_unknown_stage(raw) -> None:  # type: ignore[no-untyped-def]
+    storage, src = raw
+    upload_raw(storage, src)
+    run(storage, JobName.INTAKE, Phase.INTAKE, intake.work)
+    a = args(JobName.ANALYZE, Phase.ANALYSIS, stage="bogus")
+    with pytest.raises(ValueError, match="no stage"):
+        run_task(a, analyze.make_work(FakeAsr, lambda s: FakeWhisper()), storage=storage,
+                 status=MemoryStatus([RUN]), events=MemoryEvents())  # fmt: skip

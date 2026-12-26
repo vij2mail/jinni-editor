@@ -220,3 +220,48 @@ def test_demo_runs() -> None:
     from shree_orchestrator.__main__ import demo
 
     assert demo() == 0
+
+
+# ---- parallel Whisper (#90) ------------------------------------------------------------------------
+
+
+def test_whisper_across_tasks_before_the_analyze_run(tmp_path: Path) -> None:
+    wf, _, jobs = flow(tmp_path, analyze_tasks=4)
+    report = wf.run(V, RUN)
+    assert report.outcome is Outcome.AWAITING_APPROVAL
+    assert [s.step for s in report.steps][:3] == ["intake", "analysis:whisper", "analysis"]
+    assert [(a.job, a.stage, a.task_count) for a in jobs.calls][:3] == [
+        (JobName.INTAKE, None, 1), (JobName.ANALYZE, "whisper", 4), (JobName.ANALYZE, None, 1),
+    ]  # fmt: skip
+    assert (JobName.RENDER, "shimmer", 3) in [
+        (a.job, a.stage, a.task_count) for a in jobs.calls
+    ]  # render unchanged
+    assert report.cost_usd == pytest.approx(0.15)  # transcribe.so counted once, by the stage's task 0
+    again = wf.run(V, RUN)
+    assert again.cost_usd == pytest.approx(0.15) and {s.status for s in again.steps} == {"done"}
+
+
+def test_a_run_already_analysed_is_never_sent_back_to_the_whisper_stage(tmp_path: Path) -> None:
+    wf, _, jobs = flow(tmp_path)
+    wf.run(V, RUN, through="analysis")  # analysed with one analyze task, then stopped
+    n = len(jobs.calls)
+    wf.analyze_tasks = 4  # switched on later
+    report = wf.run(V, RUN)
+    assert "analysis:whisper" not in [s.step for s in report.steps]
+    assert all(a.stage != "whisper" for a in jobs.calls[n:])
+
+
+def test_one_task_keeps_the_single_analyze_step(tmp_path: Path) -> None:
+    wf, _, jobs = flow(tmp_path, analyze_tasks=1)
+    report = wf.run(V, RUN)
+    assert [s.step for s in report.steps][:3] == ["intake", "analysis", "decisions"]
+    assert (JobName.ANALYZE, None, 1) in [(a.job, a.stage, a.task_count) for a in jobs.calls]
+
+
+def test_a_failing_whisper_task_is_retried_without_redoing_the_others(tmp_path: Path) -> None:
+    wf, storage, _ = flow(tmp_path, analyze_tasks=3)
+    wf.jobs = LocalJobs(storage, fail={(JobName.ANALYZE, "whisper"): 1})
+    report = wf.run(V, RUN)
+    assert report.outcome is Outcome.AWAITING_APPROVAL
+    whisper = [a for a in wf.jobs.calls if a.stage == "whisper"]
+    assert [a.attempt for a in whisper] == [1, 2]

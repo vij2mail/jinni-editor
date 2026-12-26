@@ -2,7 +2,8 @@
 """Phases 1-7 as code: one run of one recording, from the raw upload to a render waiting for approval.
 
     1-intake      intake-job                     verify the upload, proxy, audio
-    2-analysis    analyze-job                    Whisper + transcribe.so + pauses -> words, sentences
+    2-analysis    analyze-job [whisper,] final   Whisper (chunks across N tasks first when analyze_tasks
+                                                 > 1, #90) + transcribe.so + pauses -> words, sentences
     4-decisions   DecisionSource                 EditDecisions (LLM nodes M3-03..06; reviewed file for now)
     5-assets      assets-job                     plan, effects-plan, graphics, subtitles, B-roll package
     preflight     gates                          editing-rule checks + cut check, before any render spend
@@ -85,7 +86,7 @@ class Step:
     kind: Kind
     job: JobName | None = None
     stage: str | None = None
-    parallel: bool = False  # runs as the run's render task count
+    parallel: bool = False  # runs as several tasks (analyze_tasks for analyze-job, else render_tasks)
 
     @property
     def label(self) -> str:
@@ -94,6 +95,8 @@ class Step:
 
 INTAKE = Step("intake", Phase.INTAKE, Kind.JOB, JobName.INTAKE)
 ANALYSIS = Step("analysis", Phase.ANALYSIS, Kind.JOB, JobName.ANALYZE)
+#: Whisper chunks decoded across tasks before the analyze run, which then decodes nothing (#90)
+WHISPER = Step("analysis", Phase.ANALYSIS, Kind.JOB, JobName.ANALYZE, "whisper", parallel=True)
 DECISIONS = Step("decisions", Phase.DECISIONS, Kind.DECISIONS)
 ASSETS = Step("assets", Phase.ASSETS, Kind.JOB, JobName.ASSETS)
 PREFLIGHT = Step("preflight", Phase.ASSETS, Kind.GATE)
@@ -215,6 +218,7 @@ class Workflow:
     preflight: list[tuple[str, Gate]] = field(default_factory=list)
     qc: list[tuple[str, Gate]] = field(default_factory=list)
     render_tasks: int = 8
+    analyze_tasks: int = 1  # > 1: Whisper across that many tasks first (#90); 1 = one analyze task
     retries: int = 1  # automatic extra attempts per job step
     max_cost_usd: float | None = None
     cloud_checks: bool = False  # run unavailable checks as qc-job (preflight stage, final stage)
@@ -231,7 +235,20 @@ class Workflow:
             render = render_steps(self.storage, self.work_prefix(video, run))
         except RuntimeError:
             render = [FINAL]
-        return [INTAKE, ANALYSIS, DECISIONS, ASSETS, PREFLIGHT, *render, QC]
+        return [INTAKE, *self._analysis_steps(video, run), DECISIONS, ASSETS, PREFLIGHT, *render, QC]
+
+    def _analysis_steps(self, video: str, run: str) -> list[Step]:
+        """[whisper,] analysis. The whisper stage only for a run not analysed yet (a finished run is never
+        sent back to it), and always once it has been started (its tasks count in the run's cost)."""
+        prefix = self.work_prefix(video, run)
+        started = bool(claims(self.storage, prefix, Phase.ANALYSIS, WHISPER.stage))
+        analysed = self.storage.stat(manifest_uri(prefix, Phase.ANALYSIS)) is not None
+        return [WHISPER, ANALYSIS] if started or (self.analyze_tasks > 1 and not analysed) else [ANALYSIS]
+
+    def _task_count(self, step: Step) -> int:
+        if not step.parallel:
+            return 1
+        return self.analyze_tasks if step.job is JobName.ANALYZE else self.render_tasks
 
     def _gates(self, step: Step) -> dict[str, Gate]:
         return dict(self.preflight if step is PREFLIGHT else self.qc)
@@ -354,7 +371,7 @@ class Workflow:
         )
         args = JobArgs(
             job=step.job, video_id=video, run_id=run, phase=step.phase, work_prefix=prefix, attempt=n,
-            task_count=self.render_tasks if step.parallel else 1, stage=step.stage, **extra,
+            task_count=self._task_count(step), stage=step.stage, **extra,
         )  # fmt: skip
         ex_uri = execution_uri(prefix, step.phase, step.stage, n)
         record: dict[str, Any] = {"at": self.now().isoformat(), "task_count": args.task_count}
