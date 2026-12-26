@@ -35,6 +35,8 @@ class FinalQc:
     stills: list[dict[str, Any]] = field(default_factory=list)
     joins: list[dict[str, Any]] = field(default_factory=list)  # joins with a duplicated or dropped frame
     metrics: dict[str, Any] = field(default_factory=dict)  # #25 part 2: per metric min/median/max
+    crops: list[dict[str, Any]] = field(default_factory=list)  # #25 part 3: QcCrop fields + "image"
+    contact: np.ndarray | None = None  # #25 part 3: contact sheet of the delivered render
     sheet: np.ndarray | None = None  # original left, delivered right
 
 
@@ -64,6 +66,7 @@ def check_final(
     retakes: list[tuple[float, float]], validation: dict[str, Any], *,
     face_model: Path | None = None, asset: Callable[[str], Path | None] | None = None,
     enforce_metrics: bool = False, grade: dict[str, Any] | None = None,
+    card_drawing: list[tuple[float, float]] = (), crops: bool = True,
 ) -> FinalQc:  # fmt: skip
     """``retakes``: the run's decisions; ``validation``: assets' validation.json ({} if none);
     ``face_model``: MediaPipe face landmarker (regions); ``asset``: plan file name -> local file (overlay
@@ -226,9 +229,17 @@ def check_final(
         skip=broll + graphics + zoomed_spans,
     )  # fmt: skip
     checks.append(join_check)
+    review: list[dict[str, Any]] = []
+    contact = None
+    if crops:
+        moments = _moments(samples, eff, keeps, fps, nb, list(card_drawing), to_source, free)
+        review = _crops(moments, final, original, to_source, W, H, oi, find_face, eff)
+        contact = _contact_sheet(final, nb, fps, W, H)
     return FinalQc(
-        checks,
-        rows,
+        crops=review,
+        contact=contact,
+        checks=checks,
+        stills=rows,
         joins=bad_joins,
         sheet=np.vstack(sheet) if sheet else None,
         metrics={
@@ -522,3 +533,125 @@ def _encode_baseline(original: Path, s: int, w: int, h: int, fps: float, span: i
     except (FFmpegError, OSError, subprocess.CalledProcessError):
         return None
     return out[0].astype(np.float32) if out else None
+
+
+# ---- #25 part 3: what the reviewer looks at -----------------------------------------------------------
+
+
+def _source_to_edit(keeps: list[tuple[float, float]], fps: float, s: int) -> int | None:
+    from shree_jobs.framecheck import edit_ranges
+
+    for e0, s0, s1 in edit_ranges(keeps, fps):
+        if s0 <= s < s1:
+            return e0 + (s - s0)
+    return None
+
+
+def _moments(samples: list[tuple[int, str]], eff: dict[str, Any], keeps: list[tuple[float, float]], fps: float,
+             nb: int, card_drawing: list[tuple[float, float]], to_source: Callable[[int], int],
+             free: list[tuple[float, float, str]]) -> list[tuple[int, str]]:  # fmt: skip
+    """Edit frames of the key moments: the wide reading, card drawing, B-roll, an info card, the end card."""
+    out: list[tuple[int, str]] = []
+    reading = [e for e, k in samples if k == "reading"]
+    if reading:
+        out.append((reading[0], "reading-wide"))
+
+    def at(t: float, label: str) -> None:
+        e = _source_to_edit(keeps, fps, round(t * fps))
+        if e is not None and 0 <= e < nb:
+            out.append((e, label))
+
+    if card_drawing:
+        a, b = card_drawing[0]
+        at((a + b) / 2, "card-drawing")
+    if eff.get("broll"):
+        br = eff["broll"][0]
+        at((br["source_start"] + br["source_end"]) / 2, "broll")
+    cards = [g for g in eff.get("graphics", []) if g.get("type") == "info_card"]
+    if cards:
+        at((cards[0]["source_start"] + cards[0]["source_end"]) / 2, "info-card")
+    end = [e for e, k in samples if k.startswith("effect-free") and "thank" in k.lower()]
+    if end:
+        out.append((end[0], "end-card"))
+    return out
+
+
+def _box(cx: float, cy: float, w: int, h: int, W: int, H: int) -> tuple[int, int, int, int]:
+    w, h = min(w, W), min(h, H)
+    x = int(min(max(0, cx - w / 2), W - w))
+    y = int(min(max(0, cy - h / 2), H - h))
+    return x, y, w, h
+
+
+def _label(img: np.ndarray, text: str) -> np.ndarray:
+    import cv2
+
+    bar = np.full((30, img.shape[1], 3), 24, np.uint8)
+    cv2.putText(bar, text, (8, 21), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (235, 235, 235), 1, cv2.LINE_AA)
+    return np.vstack([bar, img])
+
+
+def _crops(moments: list[tuple[int, str]], final: Path, original: Path, to_source: Callable[[int], int], W: int,
+           H: int, oi: Any, find_face: Callable[[np.ndarray], np.ndarray | None],
+           eff: dict[str, Any]) -> list[dict[str, Any]]:  # fmt: skip
+    """1:1 crops (no scaling), original | delivered, per key moment: face, hair, hands/cards, or the card /
+    the frame centre where that is the point."""
+    import cv2
+
+    out = []
+    for e, moment in moments:
+        f = _frame(final, e, W, H)
+        o = _frame(original, to_source(e), oi.width, oi.height)
+        if o.shape != f.shape:
+            o = cv2.resize(o, (W, H), interpolation=cv2.INTER_AREA)
+        boxes: dict[str, tuple[int, int, int, int]] = {}
+        if moment in ("reading-wide", "card-drawing"):
+            pts = find_face(o)
+            if pts is not None:
+                x0, y0 = pts.min(0)
+                x1, y1 = pts.max(0)
+                fw, fh = x1 - x0, y1 - y0
+                boxes["face"] = _box(
+                    (x0 + x1) / 2, (y0 + y1) / 2, max(384, int(fw * 1.3)), max(384, int(fh * 1.3)), W, H
+                )
+                boxes["hair"] = _box((x0 + x1) / 2, y0 - 0.25 * fh, max(384, int(fw * 1.6)), 320, W, H)
+                boxes["hands"] = _box(W / 2, min(H - 180, y1 + 0.9 * fh), 640, 360, W, H)
+            else:
+                boxes["hands"] = _box(W / 2, H * 0.75, 640, 360, W, H)
+        elif moment == "info-card":
+            g = next(g for g in eff["graphics"] if g.get("type") == "info_card")
+            sx, sy = W / 1920, H / 1080
+            boxes["card"] = (max(0, round(g["x"] * sx)), max(0, round(g["y"] * sy)),
+                             min(W, round(g["width"] * sx)), min(H, round(g["height"] * sy)))  # fmt: skip
+        else:
+            boxes["frame"] = _box(W / 2, H / 2, 640, 360, W, H)
+        for region, (x, y, w, h) in boxes.items():
+            pair = np.hstack(
+                [o[y : y + h, x : x + w], np.full((h, 6, 3), 255, np.float32), f[y : y + h, x : x + w]]
+            )
+            img = _label(np.clip(pair, 0, 255).astype(np.uint8),
+                         f"ORIGINAL | DELIVERED   {moment} {region}   edit {e} / source {to_source(e)}   1:1")  # fmt: skip
+            out.append({"file": f"crops/{e:06d}_{moment}_{region}.jpg", "moment": moment, "region": region,
+                        "edit_frame": e, "source_frame": to_source(e), "box": (x, y, w, h), "image": img})  # fmt: skip
+    return out
+
+
+def _contact_sheet(
+    final: Path, nb: int, fps: float, W: int, H: int, cols: int = 4, rows: int = 5
+) -> np.ndarray | None:
+    """The delivered render at ``cols x rows`` evenly spaced frames, with edit timecodes."""
+    import cv2
+
+    n = cols * rows
+    if nb < n:
+        return None
+    tw, th = 384, round(384 * H / W)
+    tiles = []
+    for k in range(n):
+        e = round((k + 0.5) * nb / n)
+        t = e / fps
+        thumb = cv2.resize(
+            np.clip(_frame(final, e, W, H), 0, 255).astype(np.uint8), (tw, th), interpolation=cv2.INTER_AREA
+        )
+        tiles.append(_label(thumb, f"{int(t // 60):02d}:{t % 60:05.2f}  (frame {e})"))
+    return np.vstack([np.hstack(tiles[r * cols : (r + 1) * cols]) for r in range(rows)])

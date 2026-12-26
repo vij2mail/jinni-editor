@@ -20,6 +20,7 @@ from shree_contracts import (
     Pauses,
     PhaseManifest,
     Plan,
+    QcReport,
     RunDoc,
     Sections,
     Sentences,
@@ -47,6 +48,7 @@ MODELS: dict[str, type[BaseModel]] = {
     "orchestration-doc": OrchestrationDoc,
     "run-doc": RunDoc,
     "upload-doc": UploadDoc,
+    "qc-report": QcReport,
 }
 OUT = Path(__file__).resolve().parent.parent / "schemas"
 

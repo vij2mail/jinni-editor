@@ -87,9 +87,12 @@ def test_qc_passes_a_faithful_cut_and_fails_a_tinted_one(tmp_path: Path, monkeyp
                         "-crf", "4", "-pix_fmt", "yuv420p", *BT709_TAGS, str(out)], check=True)  # fmt: skip
     s = _package(tmp_path, keeps)
     assert delivery.qc(s, VIDEO, "dev-x-01", original, good) == 0
-    rep = json.loads((tmp_path / f"qc-{VIDEO}-dev-x-01.json").read_text())
+    rep = json.loads((tmp_path / f"qc-{VIDEO}-dev-x-01" / "qc_report.json").read_text())
     assert {c["name"]: c["status"] for c in rep["checks"]}["frame count = cut"] == "PASS"
-    (tmp_path / f"qc-{VIDEO}-dev-x-01.json").unlink()
+    folder = tmp_path / f"qc-{VIDEO}-dev-x-01"
+    assert (folder / "qc_contact_sheet.jpg").exists() and all(
+        (folder / c["file"]).exists() for c in rep["crops"]
+    )
     assert (
         delivery.qc(s, VIDEO, "dev-x-01", original, bad) == 1
     )  # the tint shows on the effect-free sections too
@@ -105,8 +108,7 @@ def test_qc_with_silence_removal_off_allows_only_retake_cuts(tmp_path: Path, mon
     off = {"assets": [("validation.json", {"silence_removal": "off"})]}
     s = _package(tmp_path / "a", [(0.0, 1.0), (2.0, 4.0)], {**off, "retakes": [{"start": 1.0, "end": 2.0}]})
     assert delivery.qc(s, VIDEO, "dev-x-01", original, good) == 0  # the 1 s cut is a confirmed retake
-    rep = json.loads((tmp_path / f"qc-{VIDEO}-dev-x-01.json").read_text())
+    rep = json.loads((tmp_path / f"qc-{VIDEO}-dev-x-01" / "qc_report.json").read_text())
     assert {c["name"]: c["status"] for c in rep["checks"]}["only confirmed retakes removed"] == "PASS"
-    (tmp_path / f"qc-{VIDEO}-dev-x-01.json").unlink()
     s2 = _package(tmp_path / "b", [(0.0, 1.0), (2.0, 4.0)], off)  # the same cut, but no retake decided
     assert delivery.qc(s2, VIDEO, "dev-x-01", original, good) == 1
