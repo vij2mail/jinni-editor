@@ -140,6 +140,19 @@ def _face_model() -> Path | None:
     return path if path.exists() else None
 
 
+def _recorded_grade(ctx: JobContext) -> dict[str, Any] | None:
+    """The grade the pro render stage recorded (its chunks' sidecars agree), or None (no pro stage)."""
+    try:
+        tasks = ctx.stage_manifests(Phase.RENDER, "pro")
+    except (FileNotFoundError, RuntimeError):
+        return None
+    side = next((o for m in tasks for o in m.outputs if o.uri.endswith(".json") and "/pro_" in o.uri), None)
+    if side is None:
+        return None
+    grade = json.loads(ctx.fetch(side, "pro-grade.json").read_text(encoding="utf-8")).get("grade") or None
+    return dict(grade) if grade else None
+
+
 def final(ctx: JobContext) -> dict[str, Any]:
     import cv2
 
@@ -165,7 +178,7 @@ def final(ctx: JobContext) -> dict[str, Any]:
 
     out = check_final(mounted(ctx, _original(ctx)), mounted(ctx, edited[0]), eff, plan,
                       [(r.start, r.end) for r in decisions.retakes], validation,
-                      face_model=_face_model(), asset=asset,
+                      face_model=_face_model(), asset=asset, grade=_recorded_grade(ctx),
                       enforce_metrics=os.environ.get("SHREE_QC_ENFORCE_METRICS") == "on")  # fmt: skip
     if out.sheet is not None:
         cv2.imwrite(str(ctx.out_dir / "qc_stills.jpg"), out.sheet, [cv2.IMWRITE_JPEG_QUALITY, 92])

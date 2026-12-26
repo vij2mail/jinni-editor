@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """qcmetrics: each picture metric reacts to the defect it is for, and stays quiet on a faithful copy."""
 
 from __future__ import annotations
@@ -162,3 +163,20 @@ def test_shimmer_reference_applies_the_face_effects_on_top_of_the_looks() -> Non
     assert np.array_equal(shimmered[:20, :20], graded[:20, :20])
     assert not np.array_equal(shimmered[H // 2 - 30 : H // 2 + 30, W // 2 - 30 : W // 2 + 30],
                               graded[H // 2 - 30 : H // 2 + 30, W // 2 - 30 : W // 2 + 30])  # fmt: skip
+
+
+def test_pro_grade_comes_from_the_render_sidecar_when_recorded() -> None:
+    from pathlib import Path
+
+    from shree_jobs.finalqc import _pro_lut
+    from shree_media.render import pro_pass
+
+    assert _pro_lut(Path("unused"), {"pro": {"grade": {"enabled": False}}}, 64, 36)[0] is None
+    grd = {"enabled": True, "range": [10.0, 50.0],
+           "params": {"contrast": 1.04, "highlight_rolloff": True, "white_balance": {"auto": True}, "exposure": {"auto": False}}}  # fmt: skip
+    lut, src = _pro_lut(
+        Path("unused"), {"pro": {"grade": grd}}, 64, 36, {"wb_gains_bgr": [1.02, 1.0, 0.97], "gamma": 1.0}
+    )
+    assert src["source"] == "render sidecar" and np.array_equal(
+        lut, pro_pass.luts_from(grd, [1.02, 1.0, 0.97], 1.0)
+    )

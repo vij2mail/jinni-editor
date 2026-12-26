@@ -129,3 +129,14 @@ def test_encode_profile_and_bitrate(media, tmp_path: Path) -> None:  # type: ign
         ].status
         == "PASS"
     )
+
+
+def test_encode_baseline_measures_what_compression_alone_costs(media) -> None:  # type: ignore[no-untyped-def]
+    from shree_jobs import qcmetrics as qm
+    from shree_jobs.finalqc import _encode_baseline
+
+    src, frames = media
+    base = _encode_baseline(src, 100, W, H, FPS)
+    assert base is not None and base.shape == (H, W, 3)
+    p = qm.psnr(base, frames[100].astype(np.float32))
+    assert 30 < p < 99  # lossy, but close: testsrc2 at CRF 8 then CRF 16

@@ -209,7 +209,15 @@ def qc(storage: Storage, video: str, run: str, original: Path, final: Path, out_
         return dest
 
     model = face_model if face_model is not None and Path(face_model).exists() else None
-    out = check_final(original, final, eff, plan, retakes, validation, face_model=model, asset=asset)
+    a = job_args(JobName.ASSETS, video, run)
+    side = next(
+        (u for u in storage.list(f"{a.work_prefix}/6-render/pro/") if u.endswith(".json") and "/pro_" in u),
+        None,
+    )
+    grade = json.loads(storage.read_bytes(side)).get("grade") if side else None
+    out = check_final(
+        original, final, eff, plan, retakes, validation, face_model=model, asset=asset, grade=grade
+    )
     checks, rows = out.checks, out.stills
     result = verdict(checks)
     width = max(len(c.name) for c in checks)

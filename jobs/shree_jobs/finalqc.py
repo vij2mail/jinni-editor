@@ -63,7 +63,7 @@ def check_final(
     original: Path, final: Path, eff: dict[str, Any], plan: dict[str, Any],
     retakes: list[tuple[float, float]], validation: dict[str, Any], *,
     face_model: Path | None = None, asset: Callable[[str], Path | None] | None = None,
-    enforce_metrics: bool = False,
+    enforce_metrics: bool = False, grade: dict[str, Any] | None = None,
 ) -> FinalQc:  # fmt: skip
     """``retakes``: the run's decisions; ``validation``: assets' validation.json ({} if none);
     ``face_model``: MediaPipe face landmarker (regions); ``asset``: plan file name -> local file (overlay
@@ -135,7 +135,7 @@ def check_final(
     rows, sheet = [], []
     col = qm.Collector(enforce=enforce_metrics)
     find_face = qm.face_points(face_model)
-    lut = _pro_lut(original, eff, oi.width, oi.height)
+    lut, grade_source = _pro_lut(original, eff, oi.width, oi.height, grade)
     ref, look = qm.looks(eff, lut), qm.shimmer(eff, lut)
     layers = _static_layers(eff, asset, W, H, col.notes)
     for e, kind in samples:
@@ -151,6 +151,14 @@ def check_final(
                      "blockiness": round(_block(f) - _block(o), 3)})  # fmt: skip
         if kind.startswith("effect-free"):
             col.add("effect_free_psnr_db", qm.psnr(f, o))
+            rows[-1]["psnr_db"] = round(qm.psnr(f, o), 3)
+            base = _encode_baseline(original, to_source(e), oi.width, oi.height, fps)
+            if base is not None:  # what the agreed encodes alone cost on these very frames
+                if base.shape != o.shape:
+                    base = cv2.resize(base, (W, H), interpolation=cv2.INTER_AREA)
+                rows[-1]["encode_baseline_psnr_db"] = round(qm.psnr(base, o), 3)
+                col.add("effect_free_encode_baseline_psnr_db", qm.psnr(base, o))
+                col.add("effect_free_psnr_vs_baseline_db", qm.psnr(f, o) - qm.psnr(base, o))
             col.add("effect_free_shift", max(abs(v) for v in qm.channel_shift(f, o)))
         else:
             pts = find_face(o)
@@ -226,6 +234,7 @@ def check_final(
         metrics={
             "values": col.summary(),
             "enforced": enforce_metrics,
+            "grade": grade_source,
             "notes": list(dict.fromkeys(col.notes)),
             "thresholds": {k: {"limit": v[0], "op": v[1], "agreed": v[2]} for k, v in qm.THRESHOLDS.items()},
         },
@@ -235,15 +244,52 @@ def check_final(
 # ---- #25 part 2 helpers ----------------------------------------------------------------------------
 
 
-def _pro_lut(original: Path, eff: dict[str, Any], w: int, h: int) -> np.ndarray | None:
-    """The pro grade LUT the render measured, measured the same way on the original (None: no grade)."""
+def _pro_lut(
+    original: Path, eff: dict[str, Any], w: int, h: int, recorded: dict[str, Any] | None = None
+) -> tuple[np.ndarray | None, dict[str, Any]]:
+    """The pro grade LUT the render applied, and where it came from.
+
+    1. ``recorded``: the grade a pro render chunk recorded in its sidecar (``wb_gains_bgr``, ``gamma``):
+       exactly the render's LUT (``pro_pass.luts_from``).
+    2. Otherwise measured as the renderer measures it: on the Shimmer intermediate, i.e. the original
+       after the plan's full-frame looks. Measuring on the untouched original predicts a warmer grade
+       than the render's (the white balance then does not see Shimmer's warm grade): Leo, Dec 2026.
+    """
     grd = (eff.get("pro") or {}).get("grade") or {}
     if not grd.get("enabled"):
-        return None
-    from shree_media.render.pro_pass import build_luts, measure
+        return None, {"source": "none (the plan has no pro grade)"}
+    from shree_media.render import pro_pass
 
-    lut, _ = build_luts(grd, measure(original, grd["range"][0], grd["range"][1], w, h))
-    return lut
+    if recorded and recorded.get("wb_gains_bgr") is not None:
+        gains, gamma = recorded["wb_gains_bgr"], recorded.get("gamma", 1.0)
+        return pro_pass.luts_from(grd, gains, gamma), {
+            "source": "render sidecar",
+            "wb_gains_bgr": gains,
+            "gamma": gamma,
+        }
+    from shree_jobs import qcmetrics as qm
+
+    looks = qm.looks({k: v for k, v in eff.items() if k != "pro"})
+    lut, info = pro_pass.build_luts(grd, _measure_graded(original, grd["range"], w, h, looks))
+    return lut, {"source": "measured on the original after the full-frame looks", **info}
+
+
+def _measure_graded(original: Path, rng: list[float], w: int, h: int,
+                    looks: Callable[[np.ndarray], np.ndarray]) -> tuple[np.ndarray, np.ndarray | None]:  # fmt: skip
+    """``pro_pass.measure`` (same samples, same neutral-pixel rule) on graded frames of the original."""
+    from shree_media.probe import probe
+
+    fps = float(probe(original).fps)
+    ms = []
+    for t in np.linspace(rng[0] + 3, rng[1] - 3, 20):
+        f = looks(_frame(original, round(t * fps), w, h)).astype(np.uint8)
+        c = f[h // 8 : h * 7 // 8, w // 8 : w * 7 // 8].reshape(-1, 3).astype(np.float32) / 255
+        mx, mn = c.max(axis=1), c.min(axis=1)
+        neutral = (mx - mn < 0.08) & (mx > 0.2) & (mx < 0.92)
+        ms.append((c.mean(axis=0), c[neutral].mean(axis=0) if neutral.mean() > 0.02 else None))
+    m = np.median(np.array([x[0] for x in ms]), axis=0)
+    nz = [x[1] for x in ms if x[1] is not None]
+    return m, (np.median(np.array(nz), axis=0) if len(nz) >= 5 else None)
 
 
 def _static_layers(
@@ -432,3 +478,36 @@ def _flicker(col: Any, final: Path, original: Path, keeps: list[tuple[float, flo
         do = g1.reshape(-1, 3).mean(0) - g0.reshape(-1, 3).mean(0)
         col.add("flicker", float(np.abs(df - do).max()))
         done += 1
+
+
+def _encode_baseline(original: Path, s: int, w: int, h: int, fps: float, span: int = 30) -> np.ndarray | None:
+    """Source frame ``s`` after the agreed encodes alone (HQ_1080: yuv444p CRF 8 slow intermediate, then
+    the final x264 slow CRF 16 yuv420p, BT.709), from a window of ``2 x span`` frames around it. Its PSNR
+    against the original is what compression costs on these very frames: a render at that level is
+    compression, below it is a defect."""
+    import subprocess
+    import tempfile
+
+    from shree_media.ffmpeg import FFmpegError, run_tool
+    from shree_media.render.profile import BT709_TAGS, encode_args
+
+    from shree_jobs.framecheck import read_frames
+
+    a = max(0, s - span)
+    frames = read_frames(original, a, s + span, w, h)
+    if len(frames) <= s - a:
+        return None
+    try:
+        with tempfile.TemporaryDirectory(prefix="qc-baseline-") as tmp:
+            inter, final = Path(tmp) / "inter.mp4", Path(tmp) / "final.mp4"
+            enc = ["ffmpeg", "-v", "error", "-nostdin", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{w}x{h}",
+                   "-r", f"{fps}", "-i", "-", *encode_args(True), "-c:v", "libx264", "-preset", "slow", "-crf", "8",
+                   "-pix_fmt", "yuv444p", str(inter)]  # fmt: skip
+            subprocess.run(enc, input=b"".join(np.ascontiguousarray(f).tobytes() for f in frames), check=True,  # noqa: S603
+                           capture_output=True)  # fmt: skip
+            run_tool(["ffmpeg", "-v", "error", "-nostdin", "-y", "-i", str(inter), "-c:v", "libx264", "-preset", "slow",
+                      "-crf", "16", "-pix_fmt", "yuv420p", *BT709_TAGS, str(final)])  # fmt: skip
+            out = read_frames(final, s - a, s - a + 1, w, h)
+    except (FFmpegError, OSError, subprocess.CalledProcessError):
+        return None
+    return out[0].astype(np.float32) if out else None
