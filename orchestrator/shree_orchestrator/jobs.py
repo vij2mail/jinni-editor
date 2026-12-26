@@ -26,6 +26,8 @@ class ExecState:
     error: str | None = None
     succeeded: int = 0
     failed: int = 0
+    #: ended by a person's cancel (or deletion): terminal, and never retried automatically
+    cancelled: bool = False
 
 
 class JobRunner(Protocol):
@@ -62,16 +64,32 @@ def run_request(project: str, region: str, args: JobArgs) -> tuple[str, dict[str
     return url, body
 
 
+#: Condition.executionReason values that end an execution by a person's action
+CANCEL_REASONS = frozenset({"CANCELLED", "DELETED"})
+
+
 def execution_state(ex: dict[str, Any]) -> ExecState:
-    """An Execution resource (Admin API v2) as ExecState: done once it has a completion time."""
+    """An Execution resource (Admin API v2) as ExecState: done once it has a completion time, or once it
+    was cancelled. A cancelled execution need not get a completion time (the API does not guarantee its
+    order; seen on render-job-c4c2c, Dec 2026): its conditions say CANCELLED, or every task is accounted
+    for with some cancelled and none running. Still CANCELLING with a task running: not done yet."""
     ok, failed = int(ex.get("succeededCount", 0)), int(ex.get("failedCount", 0))
     cancelled = int(ex.get("cancelledCount", 0))
-    if not ex.get("completionTime"):
-        return ExecState(False, succeeded=ok, failed=failed)
+    running = int(ex.get("runningCount", 0))
     tasks = int(ex.get("taskCount", 1))
+    reasons = {str(c.get("executionReason", "")) for c in ex.get("conditions") or []}
+    by_person = bool(reasons & CANCEL_REASONS) or (
+        cancelled > 0 and running == 0 and ok + failed + cancelled >= tasks
+    )
+    counts = f"{ok} of {tasks} task(s) succeeded, {failed} failed, {cancelled} cancelled"
+    if not ex.get("completionTime"):
+        if by_person:
+            return ExecState(True, False, f"cancelled: {counts}", ok, failed, cancelled=True)
+        return ExecState(False, succeeded=ok, failed=failed)
     good = failed == 0 and cancelled == 0 and ok >= tasks
-    err = None if good else f"{ok} of {tasks} task(s) succeeded, {failed} failed, {cancelled} cancelled"
-    return ExecState(True, good, err, ok, failed)
+    was_cancelled = not good and (bool(reasons & CANCEL_REASONS) or cancelled > 0)
+    err = None if good else (f"cancelled: {counts}" if was_cancelled else counts)
+    return ExecState(True, good, err, ok, failed, cancelled=was_cancelled)
 
 
 class CloudRunJobs:

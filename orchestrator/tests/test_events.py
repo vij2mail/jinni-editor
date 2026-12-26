@@ -182,6 +182,36 @@ def test_execution_state_and_mirror_docs() -> None:
     assert doc_for(V, RUN, Advance(Outcome.RUNNING, "render:shimmer", 1, "e")).active
 
 
+CANCELLED = [{"type": "Completed", "state": "CONDITION_FAILED", "executionReason": "CANCELLED"}]
+
+
+def test_cancelled_execution_is_terminal_without_a_completion_time() -> None:
+    # render-job-c4c2c (Dec 2026): cancelled during capacity recovery, no completionTime; the laptop
+    # waited on it forever and never started the next attempt
+    pending = {"taskCount": 8, "succeededCount": 3, "runningCount": 0}
+    assert not execution_state(pending).done  # queued tasks, nothing cancelled: still running
+    st = execution_state({**pending, "cancelledCount": 5, "conditions": CANCELLED})
+    assert st.done and not st.ok and st.cancelled
+    assert st.succeeded == 3 and "cancelled" in (st.error or "") and "5 cancelled" in (st.error or "")
+    # no condition yet, but every task is accounted for and none runs: cancelled
+    st = execution_state({**pending, "cancelledCount": 5})
+    assert st.done and st.cancelled
+    # deleted executions end the same way
+    assert execution_state({**pending, "conditions": [{"executionReason": "DELETED"}]}).cancelled
+    # still cancelling with a task running: not done yet (its chunks may still be uploaded)
+    cancelling = [{"type": "Completed", "state": "CONDITION_RECONCILING", "executionReason": "CANCELLING"}]
+    assert not execution_state(
+        {**pending, "runningCount": 1, "cancelledCount": 4, "conditions": cancelling}
+    ).done
+    # with a completion time: failed, marked cancelled; an ordinary failure is not
+    done = execution_state({**pending, "cancelledCount": 5, "completionTime": "x", "conditions": CANCELLED})
+    assert done.done and done.cancelled and not done.ok
+    plain = execution_state({"taskCount": 8, "succeededCount": 7, "failedCount": 1, "completionTime": "x"})
+    assert plain.done and not plain.cancelled
+    good = execution_state({"taskCount": 8, "succeededCount": 8, "completionTime": "x"})
+    assert good.ok and not good.cancelled
+
+
 def test_events_of_runs_not_handed_to_the_cloud_are_left_alone(tmp_path: Path) -> None:
     wf, jobs = cloud_flow(tmp_path)
     mirror = MemoryMirror()
