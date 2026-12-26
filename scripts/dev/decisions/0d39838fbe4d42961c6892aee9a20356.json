@@ -1,0 +1,451 @@
+{
+ "schemaVersion": 1,
+ "videoId": "0d39838fbe4d42961c6892aee9a20356",
+ "sourceSha256": "0d39838fbe4d42961c6892aee9a2035656f04bac5cc4951783e052df4a3c3aac",
+ "retakes": [
+  {
+   "start": 81.967,
+   "end": 103.4,
+   "reason": "abandoned first welcome take ('hello to my Libra, welcome to your reading ... aage relationship') and the repeated 'hello'; kept: the recording's own zoom transition with her first 'hello', then the complete take 'Libra, welcome to your reading' from 108.06 s (verified in audio and frames)"
+  }
+ ],
+ "card_drawing": [
+  {
+   "start": 155.6,
+   "end": 182.4,
+   "reason": "'with guidance and remedies', slow aligning while shuffling, invocation ('one more time please'), jumpers Two of Swords and Page of Cups, the 15-card spread named card by card"
+  },
+  {
+   "start": 323.2,
+   "end": 325.1,
+   "reason": "students card (1.9 s pause)"
+  },
+  {
+   "start": 383.7,
+   "end": 399.5,
+   "reason": "obstacle card pulled and shown (pauses 385.8-389.7, 395.7-398.6)"
+  },
+  {
+   "start": 424.4,
+   "end": 439.0,
+   "reason": "self-inspection card handled (4 s pause), 'so yes okay'"
+  },
+  {
+   "start": 456.6,
+   "end": 458.5,
+   "reason": "singles card (1.5 s pause)"
+  },
+  {
+   "start": 468.8,
+   "end": 472.0,
+   "reason": "cards checked while naming the signs (1.6 s pause)"
+  },
+  {
+   "start": 512.1,
+   "end": 513.45,
+   "reason": "contact card"
+  },
+  {
+   "start": 555.1,
+   "end": 559.7,
+   "reason": "married card shown (1.9 s pause)"
+  },
+  {
+   "start": 576.0,
+   "end": 586.1,
+   "reason": "married: cards handled, one held up (pauses 577.8-580.0, 581.8-583.5)"
+  },
+  {
+   "start": 626.5,
+   "end": 664.3,
+   "reason": "invocation for the no-contact partners ('let's see', 'train please guide', 'one more time please'), shuffle, cards pulled"
+  },
+  {
+   "start": 672.9,
+   "end": 674.4,
+   "reason": "next card ('o okay')"
+  },
+  {
+   "start": 736.3,
+   "end": 740.7,
+   "reason": "intentions card (pauses)"
+  },
+  {
+   "start": 788.8,
+   "end": 795.7,
+   "reason": "obstacle card handled (1.3 s pause)"
+  },
+  {
+   "start": 802.5,
+   "end": 811.0,
+   "reason": "'wow kya baat hai': Two of Cups revealed and shown"
+  },
+  {
+   "start": 852.2,
+   "end": 899.9,
+   "reason": "guidance invocation ('one more time please'); cards pulled and held up throughout the guidance"
+  }
+ ],
+ "cards": [
+  {
+   "start": 182.48,
+   "title": "OVERALL ENERGY 2027",
+   "lines": [
+    "Juggling between two dimensions",
+    "Questioning what is real",
+    "Wanting to understand deeply"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 225.46,
+   "title": "CAREER • JOB SEEKERS",
+   "lines": [
+    "A new job is likely",
+    "Possibly in January",
+    "Satisfying, emotionally and financially"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 239.68,
+   "title": "CAREER • IN A JOB",
+   "lines": [
+    "A job switch is likely",
+    "Wanting promotion or change",
+    "Upskill: a course, new learning"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 266.34,
+   "title": "CAREER • NEW START",
+   "lines": [
+    "Leaving it all for something new",
+    "A rebirth, a fresh restart"
+   ],
+   "duration": 9.0
+  },
+  {
+   "start": 281.95,
+   "title": "BUSINESS",
+   "lines": [
+    "Family business: disputes",
+    "Over finance or property",
+    "Partnerships: misunderstandings"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 302.73,
+   "title": "BUSINESS • CAUTION",
+   "lines": [
+    "Conflicts with employees",
+    "Energy of cheating – be careful"
+   ],
+   "duration": 9.0
+  },
+  {
+   "start": 315.98,
+   "title": "STUDENTS",
+   "lines": [
+    "Deep thinking and reflection",
+    "Distracted? You will find a way",
+    "Yoga or a focus practice"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 355.7,
+   "title": "HEALTH",
+   "lines": [
+    "Ups and downs all year",
+    "Stomach-related issues",
+    "Knee pain or swelling"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 399.6,
+   "title": "OBSTACLE",
+   "lines": [
+    "You create your own resistance",
+    "Doubts before starting anything",
+    "Self-reflection shows the way"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 440.31,
+   "title": "LOVE • SINGLES",
+   "lines": [
+    "Someone may come into your life",
+    "You will put in a lot of effort",
+    "An intense connection"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 465.9,
+   "title": "POSSIBLE SIGNS",
+   "lines": [
+    "Aries • Leo • Sagittarius",
+    "Taurus • Virgo • Capricorn"
+   ],
+   "duration": 8.0
+  },
+  {
+   "start": 475.47,
+   "title": "LOVE • CRUSH",
+   "lines": [
+    "May take you for granted",
+    "Talking to others too",
+    "A proposal, but unclear intentions"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 513.45,
+   "title": "LOVE • IN CONTACT",
+   "lines": [
+    "Slow energy in the relationship",
+    "They are moving towards you",
+    "They want harmony and stability"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 559.7,
+   "title": "LOVE • MARRIED",
+   "lines": [
+    "Pain from family matters",
+    "In-laws interfering",
+    "You may give the pain closure"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 619.25,
+   "title": "LOVE • NO CONTACT",
+   "lines": [
+    "This person is your destiny",
+    "A past-life connection"
+   ],
+   "duration": 9.0
+  },
+  {
+   "start": 664.37,
+   "title": "THEIR FEELINGS",
+   "lines": [
+    "They feel sorry and guilty",
+    "Realising their mistakes",
+    "Child-like, emotionally immature"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 709.23,
+   "title": "THEIR ENERGY",
+   "lines": [
+    "Chasing you mentally, emotionally",
+    "Checking your photos and profile",
+    "Re-reading your chats"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 740.71,
+   "title": "THEIR INTENTIONS",
+   "lines": [
+    "They want to come back",
+    "But fear it won't be the same"
+   ],
+   "duration": 9.0
+  },
+  {
+   "start": 751.9,
+   "title": "HOW THEY SEE YOU",
+   "lines": [
+    "You always fixed the relationship",
+    "Now you speak your mind",
+    "You have learned to say no"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 770.22,
+   "title": "YOUR ENERGY",
+   "lines": [
+    "Not easily persuaded",
+    "You want happiness for yourself",
+    "Financial strength and stability"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 795.71,
+   "title": "OBSTACLE",
+   "lines": [
+    "Equal give and take",
+    "Their effort may never match yours"
+   ],
+   "duration": 9.0
+  },
+  {
+   "start": 811.0,
+   "title": "OUTCOME",
+   "lines": [
+    "A call or message from your partner",
+    "Two of Cups: equal give and take",
+    "Next level: commitment, marriage"
+   ],
+   "duration": 12.0
+  },
+  {
+   "start": 864.5,
+   "title": "GUIDANCE 2027",
+   "lines": [
+    "Manifest what you want",
+    "Trust your willpower; heal",
+    "Surrender what you can't control"
+   ],
+   "duration": 12.0
+  }
+ ],
+ "broll": [
+  {
+   "phrase_start": 232.55,
+   "sentence_end": 238.39,
+   "phrase": "ये job January में होते दिख रही है … satisfied emotionally भी financially भी",
+   "emotion": "Happiness",
+   "moment": "job seekers: a satisfying new job",
+   "clip": "broll/Happiness/claude-new-job-good-package-increment.mp4",
+   "clip_duration": 5.0
+  },
+  {
+   "phrase_start": 257.13,
+   "sentence_end": 266.01,
+   "phrase": "जैसे कि अपने आपको upgrade करना कुछ course लेना कुछ और सीखना",
+   "emotion": "Determination",
+   "moment": "in a job: upskilling, a course",
+   "clip": "broll/Determination/claude-working-hard-never-giving-up.mp4",
+   "clip_duration": 6.0
+  },
+  {
+   "phrase_start": 266.34,
+   "sentence_end": 274.37,
+   "phrase": "जो आप job कर रहे हैं वो सब कुछ छोड़ के आप कुछ नया ही करो",
+   "emotion": "Neutral",
+   "moment": "career: leave it all for something new",
+   "clip": "broll/Neutral/claude-choosing-between-two-paths.mp4",
+   "clip_duration": 6.042
+  },
+  {
+   "phrase_start": 312.15,
+   "sentence_end": 315.09,
+   "phrase": "सावधान रहने की जरूरत है क्योंकि cheating की भी एनर्जी है",
+   "emotion": "Fear",
+   "moment": "business: energy of cheating",
+   "clip": "broll/Fear/claude-sensing-betrayal-from-people-around.mp4",
+   "clip_duration": 6.042
+  },
+  {
+   "phrase_start": 329.12,
+   "sentence_end": 339.05,
+   "phrase": "अगर आपका ध्यान नहीं लगता पढ़ाई में distract होते हुए",
+   "emotion": "Neutral",
+   "moment": "students: distracted from studies",
+   "clip": "broll/Neutral/claude-distracted-student-preparation-not-enough.mp4",
+   "clip_duration": 6.042
+  },
+  {
+   "phrase_start": 340.66,
+   "sentence_end": 348.2,
+   "phrase": "कुछ ना कुछ practice करते हुए आप दिख रहे हो जैसे कि आपका focus पढ़ाई में लग सके",
+   "emotion": "Neutral-calm",
+   "moment": "students: a focus practice (yoga)",
+   "clip": "broll/Neutral-calm/claude-meditation-third-eye-glow.mp4",
+   "clip_duration": 6.0
+  },
+  {
+   "phrase_start": 441.05,
+   "sentence_end": 447.75,
+   "phrase": "तो कोई ये इंसान आपकी life में आ सकता है जिसके लिए आप बहुत effort लेंगे",
+   "emotion": "Love",
+   "moment": "singles: someone comes into your life",
+   "clip": "broll/Love/claude-two-hearts-joining.mp4",
+   "clip_duration": 6.0
+  },
+  {
+   "phrase_start": 503.26,
+   "sentence_end": 508.94,
+   "phrase": "प्रपोजल दे सकते हैं क्योंकि कुछ नीड है इनकी आपसे",
+   "emotion": "Love",
+   "moment": "crush: may propose",
+   "clip": "broll/Love/claude-crush-proposing-with-a-rose.mp4",
+   "clip_duration": 6.042
+  },
+  {
+   "phrase_start": 548.24,
+   "sentence_end": 554.82,
+   "phrase": "ये इंसान चाहेंगे हार्मोनी आए रिश्ते में चीजें स्टेबल हो जाएं",
+   "emotion": "Love",
+   "moment": "in contact: they want harmony and stability",
+   "clip": "broll/Love/claude-couple-in-harmony-at-sunset.mp4",
+   "clip_duration": 6.042
+  },
+  {
+   "phrase_start": 566.76,
+   "sentence_end": 575.95,
+   "phrase": "बहुत सारे प्रॉब्लम्स दिख रहे हैं फैमिली मेटर्स … इनलॉस का बहुत ज़्यादा इंफ्लुएंस",
+   "emotion": "Anger",
+   "moment": "married: family problems, in-laws",
+   "clip": "broll/Anger/claude-married-couple-arguing-at-home.mp4",
+   "clip_duration": 6.042
+  },
+  {
+   "phrase_start": 682.29,
+   "sentence_end": 687.73,
+   "phrase": "तो ये इंसान सॉरी बोलना चाहते हैं मन में ऐसा कि सॉरी बोलना है",
+   "emotion": "Love",
+   "moment": "their feelings: want to say sorry",
+   "clip": "broll/Love/claude-reconciliation-with-partner.mp4",
+   "clip_duration": 6.042
+  },
+  {
+   "phrase_start": 720.81,
+   "sentence_end": 736.27,
+   "phrase": "बहुत ज्यादा आपके बारे में सोचना बहुत ज्यादा आपके फोटोस वगैरह देखना",
+   "emotion": "Neutral",
+   "moment": "their energy: thinking about you constantly",
+   "clip": "broll/Neutral/claude-awake-at-night-with-a-big-dream.mp4",
+   "clip_duration": 6.042
+  },
+  {
+   "phrase_start": 781.64,
+   "sentence_end": 788.84,
+   "phrase": "आप फिनैंशली बहुत स्ट्रॉंग होना चाहते हैं या फिर आप स्टेबिलिटी चाहते हैं",
+   "emotion": "Neutral-calm",
+   "moment": "your energy: financial strength, stability",
+   "clip": "broll/Neutral-calm/claude-relaxed-about-money-investments.mp4",
+   "clip_duration": 5.0
+  },
+  {
+   "phrase_start": 838.02,
+   "sentence_end": 842.61,
+   "phrase": "फ्यूचर में भी इंसान देखना चाहते हैं इस रिश्ते को … कुछ प्लानिंग भी है",
+   "emotion": "Happiness",
+   "moment": "outcome: planning a future together",
+   "clip": "broll/Happiness/claude-manifesting-dreams-in-a-journal.mp4",
+   "clip_duration": 6.042
+  }
+ ],
+ "sign_panel": {
+  "start": 108.06,
+  "title": "TULA • LIBRA",
+  "subtitle": "2027",
+  "sign": "libra"
+ },
+ "subscribe_at": 907.55,
+ "reading": "Tula (Libra) 2027"
+}
