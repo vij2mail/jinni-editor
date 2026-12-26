@@ -28,7 +28,11 @@ from upload_api.core import UploadError, Uploads
 
 log = logging.getLogger("upload_api")
 STATIC = Path(__file__).parent / "static"
-ASSETS = {"app.js": "text/javascript", "sha256.js": "text/javascript", "style.css": "text/css"}
+# the only files served: a fixed table, so no request value ever becomes part of a path
+ASSETS = {
+    n: (STATIC / n, t)
+    for n, t in [("app.js", "text/javascript"), ("sha256.js", "text/javascript"), ("style.css", "text/css")]
+}
 
 
 class Begin(BaseModel):
@@ -119,9 +123,11 @@ def create_app(
 
     @app.get("/static/{name}", include_in_schema=False)
     async def asset(name: str, who: str = Depends(user)) -> FileResponse:
-        if name not in ASSETS:
+        found = ASSETS.get(name)
+        if found is None:
             raise HTTPException(404)
-        return FileResponse(STATIC / name, media_type=ASSETS[name], headers={"Cache-Control": "no-store"})
+        path, media_type = found
+        return FileResponse(path, media_type=media_type, headers={"Cache-Control": "no-store"})
 
     return app
 
