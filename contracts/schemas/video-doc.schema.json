@@ -4,10 +4,12 @@
       "enum": [
         "queued",
         "running",
+        "waiting",
         "awaiting_approval",
         "approved",
         "rejected",
-        "failed"
+        "failed",
+        "retired"
       ],
       "title": "VideoStatus",
       "type": "string"
@@ -44,6 +46,32 @@
     "status": {
       "$ref": "#/$defs/VideoStatus",
       "default": "queued"
+    },
+    "status_detail": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "why, for people (e.g. the permanent failure)",
+      "title": "Status Detail"
+    },
+    "step": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "where the current run stands (e.g. analysis, decisions)",
+      "title": "Step"
     },
     "updated_at": {
       "format": "date-time",

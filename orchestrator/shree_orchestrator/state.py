@@ -18,7 +18,7 @@ import hashlib
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
-from shree_contracts import OrchestrationDoc, OrchestrationState
+from shree_contracts import OrchestrationDoc, OrchestrationState, VideoStatus
 
 from shree_orchestrator.workflow import Advance, Outcome
 
@@ -32,6 +32,24 @@ STATES = {
     Outcome.SPEND_CAP: OrchestrationState.SPEND_CAP,
     Outcome.RETIRED: OrchestrationState.RETIRED,
 }
+#: what people see per video (videos/{id}), from where its current run stands
+VIDEO_STATUS = {
+    OrchestrationState.RUNNING: VideoStatus.RUNNING,
+    OrchestrationState.WAITING: VideoStatus.WAITING,
+    OrchestrationState.AWAITING_APPROVAL: VideoStatus.AWAITING_APPROVAL,
+    OrchestrationState.FAILED: VideoStatus.FAILED,
+    OrchestrationState.SPEND_CAP: VideoStatus.FAILED,
+    OrchestrationState.RETIRED: VideoStatus.RETIRED,
+}
+
+
+def video_update(doc: OrchestrationDoc) -> dict[str, Any]:
+    """The videos/{id} fields a run state sets (status, step, why), so the review app shows a failure even
+    when the job's event was delayed or lost: the next sweep reads the run and lands here."""
+    return {"status": VIDEO_STATUS[doc.state].value, "step": doc.step, "status_detail": doc.detail,
+            "updated_at": doc.updated_at}  # fmt: skip
+
+
 #: the sweep keeps looking at runs that wait on decisions (committed from the laptop or, later, the LLM
 #: nodes), but not at runs that wait on laptop checks: those continue when the laptop resumes them
 ACTIVE_WAITS = ("decisions",)
@@ -82,10 +100,14 @@ def event_key(message_id: str | None, data: bytes) -> str:
 class MemoryMirror:
     def __init__(self) -> None:
         self.docs: dict[str, OrchestrationDoc] = {}
+        self.videos: dict[str, dict[str, Any]] = {}  # videos/{id}: only those created (by intake-api)
 
     def put(self, doc: OrchestrationDoc) -> None:
         old = self.docs.get(doc.run_id)
         self.docs[doc.run_id] = doc.model_copy(update={"cloud": bool(old and old.cloud)})
+        video = self.videos.get(doc.video_id)
+        if video is not None and video.get("current_run") == doc.run_id:
+            video.update(video_update(doc))
 
     def activate(self, video: str, run: str) -> None:
         old = self.docs.get(run) or OrchestrationDoc(run_id=run, video_id=video, state=OrchestrationState.RUNNING,
@@ -121,9 +143,14 @@ class FirestoreMirror:
 
             client = firestore.Client(project=project)
         self.col = client.collection("orchestrations")
+        self.videos = client.collection("videos")
 
     def put(self, doc: OrchestrationDoc) -> None:  # merge: an existing "cloud" flag is kept
         self.col.document(doc.run_id).set(doc.model_dump(mode="python", exclude={"cloud"}), merge=True)
+        ref = self.videos.document(doc.video_id)
+        snap = ref.get()  # only the video's current run speaks for it; laptop runs without a video doc: none
+        if snap.exists and (snap.to_dict() or {}).get("current_run") == doc.run_id:
+            ref.update(video_update(doc))
 
     def activate(self, video: str, run: str) -> None:
         ref = self.col.document(run)
