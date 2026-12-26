@@ -140,3 +140,25 @@ def test_looks_apply_the_plans_full_frame_grade_only() -> None:
 
     cfg = {k: {"enabled": False, "strength": 0} for k in EFFECTS} | params
     assert np.array_equal(graded, BeautyEngine(cfg).frame_looks(o.astype(np.uint8)).astype(np.float32))
+
+
+def test_shimmer_reference_applies_the_face_effects_on_top_of_the_looks() -> None:
+    o = np.round(scene())
+    assert qm.shimmer({"beauty": {"enabled": False}}) is None
+    params = {"color_grade": {"enabled": True, "strength": 15, "warmth": 50, "pink": 50},
+              "face_brightness": {"enabled": True, "strength": 35},
+              "skin_smoothing": {"enabled": True, "strength": 40}}  # fmt: skip
+    eff = {"beauty": {"enabled": True, "parameters": params}}
+    rng = np.random.default_rng(0)
+    pts = np.stack([W / 2 + rng.uniform(-55, 55, 478), H / 2 + rng.uniform(-75, 75, 478)], 1).astype(
+        np.float32
+    )
+    look = qm.shimmer(eff)
+    assert look is not None
+    shimmered = look(o, pts)
+    graded = qm.looks(eff)(o)
+    assert shimmered.shape == o.shape
+    # outside the face only the full-frame looks apply; inside it the face effects change the picture
+    assert np.array_equal(shimmered[:20, :20], graded[:20, :20])
+    assert not np.array_equal(shimmered[H // 2 - 30 : H // 2 + 30, W // 2 - 30 : W // 2 + 30],
+                              graded[H // 2 - 30 : H // 2 + 30, W // 2 - 30 : W // 2 + 30])  # fmt: skip

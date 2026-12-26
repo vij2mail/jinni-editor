@@ -135,7 +135,8 @@ def check_final(
     rows, sheet = [], []
     col = qm.Collector(enforce=enforce_metrics)
     find_face = qm.face_points(face_model)
-    ref = qm.looks(eff, _pro_lut(original, eff, oi.width, oi.height))
+    lut = _pro_lut(original, eff, oi.width, oi.height)
+    ref, look = qm.looks(eff, lut), qm.shimmer(eff, lut)
     layers = _static_layers(eff, asset, W, H)
     for e, kind in samples:
         f, o = _frame(final, e, W, H), _frame(original, to_source(e), oi.width, oi.height)
@@ -152,9 +153,9 @@ def check_final(
             col.add("effect_free_psnr_db", qm.psnr(f, o))
             col.add("effect_free_shift", max(abs(v) for v in qm.channel_shift(f, o)))
         else:
-            rows[-1]["metrics"] = _reading_metrics(
-                col, f, o, ref(o), find_face(o), layers, to_source(e) / fps
-            )
+            pts = find_face(o)
+            sref = look(o, pts) if look is not None and pts is not None else None
+            rows[-1]["metrics"] = _reading_metrics(col, f, o, ref(o), pts, layers, to_source(e) / fps, sref)
         cx0, cy0 = max(0, W // 2 - 320), H // 6
         cx1, cy1 = min(W, cx0 + 640), min(H, cy0 + 360)
         sheet.append(
@@ -269,7 +270,9 @@ def _flat_opaque(img: np.ndarray) -> np.ndarray:
 
 
 def _reading_metrics(col: Any, f: np.ndarray, o: np.ndarray, og: np.ndarray, pts: np.ndarray | None,
-                     layers: list[dict[str, Any]], t: float) -> dict[str, Any]:  # fmt: skip
+                     layers: list[dict[str, Any]], t: float, sref: np.ndarray | None = None) -> dict[str, Any]:  # fmt: skip
+    """``og``: the original with the plan's full-frame looks; ``sref``: with its full Shimmer look (face
+    judged against it), or None when the plan has no Shimmer (the face is then judged against ``og``)."""
     from shree_jobs import qcmetrics as qm
 
     active = [layer for layer in layers if any(a <= t <= b for a, b in layer["ranges"])]
@@ -280,20 +283,25 @@ def _reading_metrics(col: Any, f: np.ndarray, o: np.ndarray, og: np.ndarray, pts
     m: dict[str, Any] = {"face": pts is not None}
     m["channel_shift"] = qm.channel_shift(f, og, R.background)
     col.add("reading_channel_shift", max(abs(v) for v in m["channel_shift"]))
+    face_ref = sref if sref is not None else og  # what the face should look like
     if R.skin is not None and R.skin.sum() > 500:
-        m["skin_dL"], m["skin_hue_deg"] = qm.skin_change(f, o, R.skin)
+        m["skin_dL"], m["skin_hue_deg"] = qm.skin_change(f, face_ref, R.skin)  # added by the pipeline
         col.add("skin_dL", m["skin_dL"])
         col.add("skin_hue_deg", m["skin_hue_deg"])
+        # informational: the whole change against the untouched original (Shimmer's own lift included)
+        m["skin_dL_vs_original"], m["skin_hue_vs_original"] = qm.skin_change(f, o, R.skin)
+        col.add("skin_dL_vs_original", m["skin_dL_vs_original"])
+        col.add("skin_hue_vs_original", m["skin_hue_vs_original"])
     for name, mask in (("hair", R.hair), ("hands", R.hands), ("eyes", R.eyes)):
         if mask is not None and mask.sum() > 500:
-            r = qm.detail_ratio(f, og, mask)
+            r = qm.detail_ratio(f, face_ref if name == "eyes" else og, mask)
             m[f"detail_{name}"] = round(r, 4)
             col.add("detail_min", r)
             col.add("detail_max", r)
             col.add(f"detail_{name}", r)
     for name, mask in (("face", R.face), ("hair", R.hair), ("hands", R.hands)):
         if mask is not None and mask.sum() > 500:
-            r = qm.hf_ratio(f, og, mask)
+            r = qm.hf_ratio(f, face_ref if name == "face" else og, mask)
             m[f"hf_{name}"] = round(r, 4)
             col.add("hf_ratio", r)
             col.add(f"hf_{name}", r)

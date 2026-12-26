@@ -28,7 +28,11 @@ THRESHOLDS: dict[str, tuple[float, str, bool]] = {
     "effect_free_psnr_db": (45.0, ">=", True),
     "effect_free_shift": (0.5, "<=", True),
     "reading_channel_shift": (1.5, "<=", True),
-    "skin_dL": (3.0, "<=", False),  # #25: "not paler than Shimmer allows" (no number): proposed
+    "skin_dL": (
+        3.0,
+        "<=",
+        False,
+    ),  # vs the Shimmer look: #25 "not paler than Shimmer allows" (no number): proposed
     "skin_hue_deg": (3.0, "<=", True),
     "overlay_dE": (3.0, "<=", True),
     "detail_min": (0.90, ">=", True),
@@ -146,6 +150,32 @@ def looks(eff: dict[str, Any], pro_lut: np.ndarray | None = None) -> Callable[[n
         out = np.clip(np.round(img), 0, 255).astype(np.uint8)
         if engine is not None:
             out = engine.frame_looks(out)
+        if pro_lut is not None:
+            out = cv2.LUT(out, pro_lut)
+        return out.astype(np.float32)
+
+    return apply
+
+
+def shimmer(
+    eff: dict[str, Any], pro_lut: np.ndarray | None = None
+) -> Callable[[np.ndarray, np.ndarray], np.ndarray] | None:
+    """The plan's full Shimmer look on one frame (``BeautyEngine.apply`` with this frame's landmarks, full
+    confidence), then the pro LUT: what the face should look like. Skin, face detail and eyes are judged
+    against it, so Shimmer's intended lift and smoothing are not counted as a defect, and only what the
+    pipeline adds on top is. None when the plan has no Shimmer."""
+    import cv2
+
+    beauty = eff.get("beauty") or {}
+    if not beauty.get("enabled"):
+        return None
+    from shree_media.beauty.engine import BeautyEngine
+    from shree_media.beauty.presets import EFFECTS
+
+    cfg = {k: {"enabled": False, "strength": 0} for k in EFFECTS} | dict(beauty.get("parameters") or {})
+
+    def apply(img: np.ndarray, pts: np.ndarray) -> np.ndarray:
+        out = BeautyEngine(cfg).apply(np.clip(np.round(img), 0, 255).astype(np.uint8), pts, 1.0)
         if pro_lut is not None:
             out = cv2.LUT(out, pro_lut)
         return out.astype(np.float32)

@@ -169,8 +169,17 @@ def report(storage: Storage, video: str, run: str) -> dict[str, Any]:
 # ---------------------------------------------------------------- qc
 
 
-def qc(storage: Storage, video: str, run: str, original: Path, final: Path, out_dir: Path = Path()) -> int:
-    """Delivered file vs the ORIGINAL at the same source frame (shree_jobs.finalqc, as qc-job runs it)."""
+FACE_MODEL = Path(
+    r"C:\SRC\SEEMA VIJAY\claude_Edited_videos\Workshop\Oprations\Golden\package_v1\beauty\models\face_landmarker.task"
+)
+
+
+def qc(storage: Storage, video: str, run: str, original: Path, final: Path, out_dir: Path = Path(),
+       face_model: Path | None = FACE_MODEL) -> int:  # fmt: skip
+    """Delivered file vs the ORIGINAL at the same source frame (shree_jobs.finalqc, as qc-job runs it).
+    The run's overlay assets are read from its 5-assets package (read-only) for the overlay colours."""
+    import tempfile
+
     import cv2
     from dev_run import job_args
     from shree_jobs.compare import verdict
@@ -188,7 +197,19 @@ def qc(storage: Storage, video: str, run: str, original: Path, final: Path, out_
     if dec_files:
         d = json.loads(storage.read_bytes(next(iter(dec_files.values()))))
         retakes = [(r["start"], r["end"]) for r in d.get("retakes", [])]
-    out = check_final(original, final, eff, plan, retakes, validation)
+    tmp = Path(tempfile.mkdtemp(prefix="qc-assets-"))
+
+    def asset(name: str) -> Path | None:  # plan file name -> a local copy of the package's file
+        uri = files.get(name.rsplit("/", 1)[-1])
+        if uri is None:
+            return None
+        dest = tmp / name.rsplit("/", 1)[-1]
+        if not dest.exists():
+            storage.download_file(uri, dest)
+        return dest
+
+    model = face_model if face_model is not None and Path(face_model).exists() else None
+    out = check_final(original, final, eff, plan, retakes, validation, face_model=model, asset=asset)
     checks, rows = out.checks, out.stills
     result = verdict(checks)
     width = max(len(c.name) for c in checks)
@@ -199,6 +220,7 @@ def qc(storage: Storage, video: str, run: str, original: Path, final: Path, out_
     if out.sheet is not None:
         cv2.imwrite(str(stem) + "_stills.jpg", out.sheet, [cv2.IMWRITE_JPEG_QUALITY, 92])
     Path(str(stem) + ".json").write_text(json.dumps({"result": result, "checks": [c.__dict__ for c in checks],
-                                                     "stills": rows}, indent=2), encoding="utf-8")  # fmt: skip
+                                                     "stills": rows, "metrics": out.metrics, "joins": out.joins},
+                                                    indent=2, default=str), encoding="utf-8")  # fmt: skip
     print(f"report: {Path(str(stem) + '.json').resolve()} (stills: original left, delivered right)")
     return 1 if result == "FAIL" else 0
