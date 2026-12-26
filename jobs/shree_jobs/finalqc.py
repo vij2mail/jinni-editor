@@ -192,7 +192,7 @@ def check_final(
         _card_delta_e(col, g, final, original, to_source, nb, fps, W, H, oi, ref, asset)
     _flicker(col, final, original, keeps, fps, nb, W, H, oi, ref, eff, broll + graphics)
     checks += [
-        col.check("effect-free sections: PSNR", "effect_free_psnr_db", "min", " dB"),
+        _psnr_check(col),
         col.check("effect-free sections: mean channel shift", "effect_free_shift", "max", " levels"),
         col.check(
             "reading colour vs graded original (per channel)", "reading_channel_shift", "max", " levels"
@@ -242,6 +242,17 @@ def check_final(
 
 
 # ---- #25 part 2 helpers ----------------------------------------------------------------------------
+
+
+def _psnr_check(col: Any) -> Check:
+    """Effect-free PSNR against what the agreed encodes alone cost on the same frames (encode baseline);
+    the absolute 45 dB only when the baseline could not be measured."""
+    v = col.values
+    if not v.get("effect_free_psnr_vs_baseline_db"):
+        return col.check("effect-free sections: PSNR", "effect_free_psnr_db", "min", " dB")
+    return col.check("effect-free sections: PSNR vs the agreed encode", "effect_free_psnr_vs_baseline_db", "min", " dB",
+                     extra=f"; delivered {min(v['effect_free_psnr_db']):.2f} dB, the agreed encodes alone "
+                           f"{min(v['effect_free_encode_baseline_psnr_db']):.2f} dB on the same frames")  # fmt: skip
 
 
 def _pro_lut(
