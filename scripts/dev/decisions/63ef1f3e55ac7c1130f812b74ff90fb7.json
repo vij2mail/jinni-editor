@@ -1,0 +1,430 @@
+{
+ "schemaVersion": 1,
+ "videoId": "63ef1f3e55ac7c1130f812b74ff90fb7",
+ "sourceSha256": "63ef1f3e55ac7c1130f812b74ff90fb747935a5407167b6720baa28de7db18b3",
+ "retakes": [],
+ "card_drawing": [
+  {
+   "start": 104.0,
+   "end": 139.6,
+   "reason": "invocation ('divine please guide', 'one more time please'), shuffle, cards pulled ('kya baat hai'), the spread laid out (pauses up to 5.7 s)"
+  },
+  {
+   "start": 158.9,
+   "end": 160.4,
+   "reason": "next card (1.5 s pause)"
+  },
+  {
+   "start": 188.8,
+   "end": 190.9,
+   "reason": "career cards turned"
+  },
+  {
+   "start": 254.4,
+   "end": 257.2,
+   "reason": "business card (1.8 s + 1 s pauses)"
+  },
+  {
+   "start": 272.4,
+   "end": 273.9,
+   "reason": "next card (1.5 s pause)"
+  },
+  {
+   "start": 317.3,
+   "end": 319.8,
+   "reason": "health card (2.4 s pause)"
+  },
+  {
+   "start": 336.5,
+   "end": 338.1,
+   "reason": "obstacle card (1.6 s pause)"
+  },
+  {
+   "start": 373.2,
+   "end": 375.8,
+   "reason": "singles card shown (1.5 s pause)"
+  },
+  {
+   "start": 400.26,
+   "end": 401.8,
+   "reason": "contact card (1.6 s pause)"
+  },
+  {
+   "start": 419.9,
+   "end": 423.3,
+   "reason": "married card ('two ...', 3 s pause)"
+  },
+  {
+   "start": 445.9,
+   "end": 479.4,
+   "reason": "invocation for the no-contact partners ('let's see', 'one more time please'), shuffle, cards pulled ('o', 'o')"
+  },
+  {
+   "start": 486.3,
+   "end": 488.0,
+   "reason": "next card (1.7 s pause)"
+  },
+  {
+   "start": 512.6,
+   "end": 519.2,
+   "reason": "Two of Cups and Wheel of Fortune named and shown"
+  },
+  {
+   "start": 542.1,
+   "end": 544.0,
+   "reason": "intentions card (1.4 s pause)"
+  },
+  {
+   "start": 591.1,
+   "end": 596.6,
+   "reason": "obstacle cards (1.3 s + 1.6 s pauses)"
+  },
+  {
+   "start": 603.9,
+   "end": 608.6,
+   "reason": "outcome card (1.3 s pause)"
+  },
+  {
+   "start": 635.3,
+   "end": 676.0,
+   "reason": "guidance invocation ('divine please guide, one more time please'); cards pulled and held up throughout the guidance"
+  }
+ ],
+ "cards": [
+  {
+   "start": 139.66,
+   "title": "OVERALL ENERGY 2027",
+   "lines": [
+    "You give back what you receive",
+    "Love for love, anger for anger",
+    "Missing companionship"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 170.12,
+   "title": "OVERALL • COMPANIONSHIP",
+   "lines": [
+    "Someone may fulfil you emotionally",
+    "Temporary, or on and off",
+    "Healing an old wound"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 190.93,
+   "title": "CAREER • JOB SEEKERS",
+   "lines": [
+    "A good job may take time",
+    "July looks promising",
+    "Wait for the right job"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 213.24,
+   "title": "CAREER • IN A JOB",
+   "lines": [
+    "Feeling stuck in your job",
+    "Urge to quit",
+    "But you are the family's provider"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 257.22,
+   "title": "BUSINESS",
+   "lines": [
+    "Feeling detached from business",
+    "Waiting for investment returns",
+    "No new investments this year"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 288.2,
+   "title": "STUDENTS",
+   "lines": [
+    "Wanting stability",
+    "Distracted, but you refocus",
+    "Hard work pays off: great results"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 319.8,
+   "title": "HEALTH",
+   "lines": [
+    "Kidney-related issues",
+    "Acidity",
+    "Lung infection, coughing"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 338.14,
+   "title": "OBSTACLE",
+   "lines": [
+    "Strong attraction to someone",
+    "Wanting clarity, not getting it",
+    "Not making the effort to clarify"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 375.8,
+   "title": "LOVE • SINGLES",
+   "lines": [
+    "Single this year too",
+    "You prefer it that way",
+    "Past hurts shaped this"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 395.05,
+   "title": "LOVE • CRUSH",
+   "lines": [
+    "Your crush may propose",
+    "Friendship can turn into more"
+   ],
+   "duration": 6.0
+  },
+  {
+   "start": 401.82,
+   "title": "LOVE • IN CONTACT",
+   "lines": [
+    "The relationship can heal",
+    "Stability, a strong foundation",
+    "Some move towards marriage"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 414.31,
+   "title": "LOVE • MARRIED",
+   "lines": [
+    "A very fulfilling energy",
+    "Travelling together, even abroad",
+    "Quality time together"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 437.67,
+   "title": "LOVE • NO CONTACT",
+   "lines": [
+    "A new beginning is coming",
+    "But it feels exhausting"
+   ],
+   "duration": 9.0
+  },
+  {
+   "start": 479.44,
+   "title": "THEIR ENERGY",
+   "lines": [
+    "Detached from many people",
+    "Afraid of being cheated",
+    "Guarding their heart"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 506.99,
+   "title": "THEIR FEELINGS",
+   "lines": [
+    "Two of Cups with Wheel of Fortune",
+    "They feel you are a karmic soulmate",
+    "A past-life connection"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 536.5,
+   "title": "THEIR INTENTIONS",
+   "lines": [
+    "In their comfort zone",
+    "Want things to move forward",
+    "But won't take the first step"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 552.84,
+   "title": "HOW THEY SEE YOU",
+   "lines": [
+    "They think it's over for you",
+    "They see negativity in you",
+    "Not the right time to come back"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 574.64,
+   "title": "YOUR ENERGY",
+   "lines": [
+    "They want to talk",
+    "They feel they have done enough",
+    "Now they are waiting for you"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 590.48,
+   "title": "OBSTACLE",
+   "lines": [
+    "Communication",
+    "Too much talk, or none at all",
+    "Possibly long distance"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 605.3,
+   "title": "OUTCOME",
+   "lines": [
+    "Nine of Swords: sleepless nights",
+    "They show emotional maturity",
+    "They want to stabilise things"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 646.9,
+   "title": "GUIDANCE 2027",
+   "lines": [
+    "Release fear, anxiety and illusion",
+    "Balance Shiv and Shakti; be patient",
+    "Your actions come back to you"
+   ],
+   "duration": 12.0
+  }
+ ],
+ "broll": [
+  {
+   "phrase_start": 170.12,
+   "sentence_end": 174.01,
+   "phrase": "सो यहाँ कोई आता दिख रहा है मुझे जो कि आपको इमोशनली फुलफिल करेगा",
+   "emotion": "Love",
+   "moment": "overall: someone fulfils you emotionally",
+   "clip": "broll/Love/claude-couple-in-harmony-at-sunset.mp4",
+   "clip_duration": 6.042
+  },
+  {
+   "phrase_start": 193.75,
+   "sentence_end": 200.8,
+   "phrase": "थोड़ा टाइम लग सकता है आपको जॉब मिलने में … वेट करना पड़ सकता है",
+   "emotion": "Determination",
+   "moment": "job seekers: it takes time, keep going",
+   "clip": "broll/Determination/claude-working-hard-never-giving-up.mp4",
+   "clip_duration": 6.0
+  },
+  {
+   "phrase_start": 213.24,
+   "sentence_end": 220.15,
+   "phrase": "अगर जॉब करते हैं आप तो इस टाइम थोड़ा सा स्टक फील करेंगे",
+   "emotion": "Neutral",
+   "moment": "in a job: feeling stuck",
+   "clip": "broll/Neutral/claude-detached-and-unmotivated-at-work.mp4",
+   "clip_duration": 6.042
+  },
+  {
+   "phrase_start": 262.09,
+   "sentence_end": 265.08,
+   "phrase": "किसी इन्वेस्टमेंट के रिटर्न्स का आप वेट कर रहे हो",
+   "emotion": "Neutral-calm",
+   "moment": "business: waiting for investment returns",
+   "clip": "broll/Neutral-calm/claude-relaxed-about-money-investments.mp4",
+   "clip_duration": 5.0
+  },
+  {
+   "phrase_start": 306.12,
+   "sentence_end": 314.39,
+   "phrase": "हार्डवर्क और जो भी आप चाहते हैं सपने वो आपके जरूर पूरे होंगे … हंड्रेड परसेंट स्कोर",
+   "emotion": "Happiness",
+   "moment": "students: dreams fulfilled, top results",
+   "clip": "broll/Happiness/claude-team-celebrating-success.mp4",
+   "clip_duration": 6.042
+  },
+  {
+   "phrase_start": 395.05,
+   "sentence_end": 400.25,
+   "phrase": "क्रश प्रपोज कर सकते हैं इस टाइम पे फ्रेंडशिप से बात आगे बढ़ सकती है",
+   "emotion": "Love",
+   "moment": "crush: a proposal, friendship turns into more",
+   "clip": "broll/Love/claude-crush-proposing-with-a-rose.mp4",
+   "clip_duration": 6.042
+  },
+  {
+   "phrase_start": 402.83,
+   "sentence_end": 407.63,
+   "phrase": "तो रिश्ता हील हो सकता है एक स्टेबिलिटी मिल सकती है फाउंडेशन स्ट्रांग",
+   "emotion": "Love",
+   "moment": "in contact: the relationship heals",
+   "clip": "broll/Love/claude-reconciliation-with-partner.mp4",
+   "clip_duration": 6.042
+  },
+  {
+   "phrase_start": 425.13,
+   "sentence_end": 428.3,
+   "phrase": "तो एक दूसरे के साथ ट्रैवल कर रहे हो या फिर कहीं आउट ऑफ कंट्री",
+   "emotion": "Happiness",
+   "moment": "married: travelling together",
+   "clip": "broll/Happiness/claude-travel-abroad-airplane-window.mp4",
+   "clip_duration": 6.042
+  },
+  {
+   "phrase_start": 497.58,
+   "sentence_end": 502.74,
+   "phrase": "इनको चीटिंग से डर लगेगा … कि इनका दिल नहीं तोड़े",
+   "emotion": "Fear",
+   "moment": "their energy: afraid of being cheated",
+   "clip": "broll/Fear/claude-sensing-betrayal-from-people-around.mp4",
+   "clip_duration": 6.042
+  },
+  {
+   "phrase_start": 537.57,
+   "sentence_end": 540.29,
+   "phrase": "ये इंसान अपने comfort zone में हैं और अपने comfort zone में रहना चाहते हैं",
+   "emotion": "Neutral",
+   "moment": "their intentions: staying in the comfort zone",
+   "clip": "broll/Neutral/claude-choosing-between-two-paths.mp4",
+   "clip_duration": 6.042
+  },
+  {
+   "phrase_start": 556.64,
+   "sentence_end": 560.2,
+   "phrase": "आपके अंदर बहुत negativity देख रहे हैं … आपने बहुत कुछ इनको बोला होगा",
+   "emotion": "Anger",
+   "moment": "how they see you: negativity, harsh words",
+   "clip": "broll/Anger/claude-married-couple-arguing-at-home.mp4",
+   "clip_duration": 6.042
+  },
+  {
+   "phrase_start": 610.32,
+   "sentence_end": 617.52,
+   "phrase": "nine of swords की energy बहुत overthinking … रात को नहीं सोना",
+   "emotion": "Neutral",
+   "moment": "outcome: overthinking, sleepless nights",
+   "clip": "broll/Neutral/claude-awake-at-night-with-a-big-dream.mp4",
+   "clip_duration": 6.042
+  },
+  {
+   "phrase_start": 692.2,
+   "sentence_end": 696.65,
+   "phrase": "हार्मोनीज से एनर्जी हो सकती है … ओवरऑल एनर्जी फुलफिलमेंट वाली होगी",
+   "emotion": "Happiness",
+   "moment": "guidance: a fulfilling, harmonious 2027",
+   "clip": "broll/Happiness/claude-manifesting-dreams-in-a-journal.mp4",
+   "clip_duration": 6.042
+  }
+ ],
+ "sign_panel": {
+  "start": 82.13,
+  "title": "KUMBH • AQUARIUS",
+  "subtitle": "2027",
+  "sign": "aquarius"
+ },
+ "subscribe_at": 698.0,
+ "reading": "Kumbh (Aquarius) 2027"
+}
