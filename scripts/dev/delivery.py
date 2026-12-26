@@ -180,7 +180,6 @@ def qc(storage: Storage, video: str, run: str, original: Path, final: Path, out_
     The run's overlay assets are read from its 5-assets package (read-only) for the overlay colours."""
     import tempfile
 
-    import cv2
     from dev_run import job_args
     from shree_jobs.compare import verdict
     from shree_jobs.finalqc import check_final
@@ -193,10 +192,11 @@ def qc(storage: Storage, video: str, run: str, original: Path, final: Path, out_
     )
     has_dec = storage.stat(manifest_uri(job_args(JobName.ASSETS, video, run), 0, Phase.DECISIONS)) is not None
     dec_files = _outputs(storage, video, run, Phase.DECISIONS) if has_dec else {}
-    retakes = []
+    retakes, card_drawing = [], []
     if dec_files:
         d = json.loads(storage.read_bytes(next(iter(dec_files.values()))))
         retakes = [(r["start"], r["end"]) for r in d.get("retakes", [])]
+        card_drawing = [(c["start"], c["end"]) for c in d.get("card_drawing", [])]
     tmp = Path(tempfile.mkdtemp(prefix="qc-assets-"))
 
     def asset(name: str) -> Path | None:  # plan file name -> a local copy of the package's file
@@ -215,20 +215,19 @@ def qc(storage: Storage, video: str, run: str, original: Path, final: Path, out_
         None,
     )
     grade = json.loads(storage.read_bytes(side)).get("grade") if side else None
-    out = check_final(
-        original, final, eff, plan, retakes, validation, face_model=model, asset=asset, grade=grade
-    )
-    checks, rows = out.checks, out.stills
+    out = check_final(original, final, eff, plan, retakes, validation, face_model=model, asset=asset, grade=grade,
+                      card_drawing=card_drawing)  # fmt: skip
+    checks = out.checks
     result = verdict(checks)
     width = max(len(c.name) for c in checks)
     for c in checks:
         print(f"{c.status:5} {c.name:{width}}  {c.detail}")
     print(f"QC {video} / {run}: {result}")
-    stem = out_dir / f"qc-{video}-{run}"
-    if out.sheet is not None:
-        cv2.imwrite(str(stem) + "_stills.jpg", out.sheet, [cv2.IMWRITE_JPEG_QUALITY, 92])
-    Path(str(stem) + ".json").write_text(json.dumps({"result": result, "checks": [c.__dict__ for c in checks],
-                                                     "stills": rows, "metrics": out.metrics, "joins": out.joins},
-                                                    indent=2, default=str), encoding="utf-8")  # fmt: skip
-    print(f"report: {Path(str(stem) + '.json').resolve()} (stills: original left, delivered right)")
+    from shree_jobs.qc import write_review
+
+    folder = out_dir / f"qc-{video}-{run}"
+    report = write_review(out, folder, video=video, run=run, render=str(final), result=result)
+    (folder / "qc_report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+    print(f"report: {(folder / 'qc_report.json').resolve()} (+ qc_stills.jpg, qc_contact_sheet.jpg, "
+          f"{len(report['crops'])} 1:1 crops in crops/)")  # fmt: skip
     return 1 if result == "FAIL" else 0

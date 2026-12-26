@@ -154,7 +154,6 @@ def _recorded_grade(ctx: JobContext) -> dict[str, Any] | None:
 
 
 def final(ctx: JobContext) -> dict[str, Any]:
-    import cv2
 
     from shree_jobs.compare import verdict
     from shree_jobs.finalqc import check_final
@@ -179,12 +178,36 @@ def final(ctx: JobContext) -> dict[str, Any]:
     out = check_final(mounted(ctx, _original(ctx)), mounted(ctx, edited[0]), eff, plan,
                       [(r.start, r.end) for r in decisions.retakes], validation,
                       face_model=_face_model(), asset=asset, grade=_recorded_grade(ctx),
+                      card_drawing=[(c.start, c.end) for c in decisions.card_drawing],
                       enforce_metrics=os.environ.get("SHREE_QC_ENFORCE_METRICS") == "on")  # fmt: skip
+    return write_review(out, ctx.out_dir, video=ctx.args.video_id, run=ctx.args.run_id, render=edited[0].uri,
+                        result=verdict(out.checks))  # fmt: skip
+
+
+def write_review(out: Any, folder: Path, *, video: str, run: str, render: str, result: str) -> dict[str, Any]:
+    """The reviewer's files (#25 part 3): ``qc_stills.jpg``, ``qc_contact_sheet.jpg``, ``crops/*.jpg`` (1:1,
+    original | delivered) and the report, validated as ``QcReport``. Returns the report as a dict."""
+    import cv2
+    from shree_contracts import QcReport
+
+    folder.mkdir(parents=True, exist_ok=True)
+    stills = contact = None
     if out.sheet is not None:
-        cv2.imwrite(str(ctx.out_dir / "qc_stills.jpg"), out.sheet, [cv2.IMWRITE_JPEG_QUALITY, 92])
-    return {"video": ctx.args.video_id, "run": ctx.args.run_id, "render": edited[0].uri, "result": verdict(out.checks),
-            "checks": [c.__dict__ for c in out.checks], "stills": out.stills, "joins": out.joins,
-            "metrics": out.metrics}  # fmt: skip
+        cv2.imwrite(str(folder / "qc_stills.jpg"), out.sheet, [cv2.IMWRITE_JPEG_QUALITY, 92])
+        stills = "qc_stills.jpg"
+    if out.contact is not None:
+        cv2.imwrite(str(folder / "qc_contact_sheet.jpg"), out.contact, [cv2.IMWRITE_JPEG_QUALITY, 88])
+        contact = "qc_contact_sheet.jpg"
+    crops = []
+    for c in out.crops:
+        (folder / c["file"]).parent.mkdir(parents=True, exist_ok=True)
+        cv2.imwrite(str(folder / c["file"]), c["image"], [cv2.IMWRITE_JPEG_QUALITY, 95])
+        crops.append({k: v for k, v in c.items() if k != "image"})
+    report = QcReport(video=video, run=run, render=render, result=result, checks=[c.__dict__ for c in out.checks],
+                      metrics=out.metrics, stills=out.stills, joins=out.joins, stills_sheet=stills,
+                      contact_sheet=contact, crops=crops)  # fmt: skip
+    data: dict[str, Any] = json.loads(report.model_dump_json())
+    return data
 
 
 def work(ctx: JobContext) -> None:
