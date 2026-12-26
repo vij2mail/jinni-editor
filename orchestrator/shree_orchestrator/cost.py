@@ -20,14 +20,27 @@ from typing import Any
 
 from shree_contracts import JobName
 
-#: vCPU and GiB per job: infra/modules/jobs/main.tf (test_cost keeps them equal)
-JOB_RESOURCES: dict[JobName, tuple[int, int]] = {
-    JobName.INTAKE: (4, 8),
-    JobName.ANALYZE: (4, 8),
-    JobName.ASSETS: (2, 4),
-    JobName.RENDER: (8, 16),
-    JobName.QC: (2, 4),
+#: vCPU and GiB per job and environment: infra/modules/jobs/main.tf, with each env's module inputs
+#: (infra/envs/<env>/main.tf, e.g. render_memory) over the module defaults. test_cost keeps them equal.
+JOB_RESOURCES_BY_ENV: dict[str, dict[JobName, tuple[int, int]]] = {
+    "prd": {
+        JobName.INTAKE: (4, 8),
+        JobName.ANALYZE: (4, 8),
+        JobName.ASSETS: (2, 4),
+        JobName.RENDER: (8, 16),
+        JobName.QC: (2, 4),
+    },
+    "dev": {
+        JobName.INTAKE: (4, 8),
+        JobName.ANALYZE: (4, 8),
+        JobName.ASSETS: (2, 4),
+        JobName.RENDER: (8, 24),  # render_memory = "24Gi" (urgent batch, Dec 2026)
+        JobName.QC: (2, 4),
+    },
 }
+#: the orchestrator and the delivery report work on jinni-editor-dev
+DEFAULT_ENV = "dev"
+JOB_RESOURCES = JOB_RESOURCES_BY_ENV[DEFAULT_ENV]
 #: Cloud Run (instance-based, us-central1, tier 1) list prices per second
 VCPU_S, GIB_S = 0.000018, 0.000002
 
@@ -48,17 +61,17 @@ class Cost:
                     self.api_usd + other.api_usd, self.reused and other.reused)  # fmt: skip
 
 
-def manifest_cost(m: Any) -> Cost:
-    """Cost of one phase/task manifest (``PhaseManifest``)."""
+def manifest_cost(m: Any, env: str = DEFAULT_ENV) -> Cost:
+    """Cost of one phase/task manifest (``PhaseManifest``) at ``env``'s job limits."""
     if str(m.attempt).startswith("fork:"):
         return Cost(reused=True)
-    cpu, gib = JOB_RESOURCES[JobName(m.job)]
+    cpu, gib = JOB_RESOURCES_BY_ENV[env][JobName(m.job)]
     seconds = float(m.seconds)
     return Cost(seconds, seconds * (cpu * VCPU_S + gib * GIB_S), float(m.cost_usd))
 
 
-def total(manifests: list[Any]) -> Cost:
+def total(manifests: list[Any], env: str = DEFAULT_ENV) -> Cost:
     out = Cost(reused=bool(manifests))
     for m in manifests:
-        out = out + manifest_cost(m)
+        out = out + manifest_cost(m, env)
     return out
