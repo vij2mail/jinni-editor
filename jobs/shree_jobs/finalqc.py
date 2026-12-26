@@ -137,7 +137,7 @@ def check_final(
     find_face = qm.face_points(face_model)
     lut = _pro_lut(original, eff, oi.width, oi.height)
     ref, look = qm.looks(eff, lut), qm.shimmer(eff, lut)
-    layers = _static_layers(eff, asset, W, H)
+    layers = _static_layers(eff, asset, W, H, col.notes)
     for e, kind in samples:
         f, o = _frame(final, e, W, H), _frame(original, to_source(e), oi.width, oi.height)
         if o.shape != f.shape:
@@ -191,7 +191,12 @@ def check_final(
         ),
         col.check("skin not paler (L* rise)", "skin_dL", "max", " L*"),
         col.check("skin hue shift", "skin_hue_deg", "max", "°"),
-        col.check("overlay colours (ΔE)", "overlay_dE", "max"),
+        col.check(
+            "overlay colours (ΔE)",
+            "overlay_dE",
+            "max",
+            extra=f" ({'; '.join(dict.fromkeys(col.notes))[:400]})" if col.notes else "",
+        ),
         col.check("detail kept: lowest region (hair, hands/cards, eyes)", "detail_min", "min"),
         col.check("detail kept: highest region (over-sharpening)", "detail_max", "max"),
         col.check("high-frequency energy (face, hair, hands)", "hf_ratio", "min"),
@@ -221,6 +226,7 @@ def check_final(
         metrics={
             "values": col.summary(),
             "enforced": enforce_metrics,
+            "notes": list(dict.fromkeys(col.notes)),
             "thresholds": {k: {"limit": v[0], "op": v[1], "agreed": v[2]} for k, v in qm.THRESHOLDS.items()},
         },
     )
@@ -241,7 +247,11 @@ def _pro_lut(original: Path, eff: dict[str, Any], w: int, h: int) -> np.ndarray 
 
 
 def _static_layers(
-    eff: dict[str, Any], asset: Callable[[str], Path | None] | None, w: int, h: int
+    eff: dict[str, Any],
+    asset: Callable[[str], Path | None] | None,
+    w: int,
+    h: int,
+    notes: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Full-frame static overlays (branding, logo): BGRA image, opacity, active source ranges."""
     import cv2
@@ -251,22 +261,29 @@ def _static_layers(
         path = asset(layer["file"]) if asset else None
         img = cv2.imread(str(path), cv2.IMREAD_UNCHANGED) if path else None
         if img is None or img.ndim != 3 or img.shape[2] != 4:
+            if notes is not None:
+                why = "not found" if path is None else "no alpha channel" if img is not None else "unreadable"
+                notes.append(f"static layer {layer.get('file')}: {why}")
             continue
         if img.shape[:2] != (h, w):
             img = cv2.resize(img, (w, h), interpolation=cv2.INTER_AREA)
         m = re.search(r"(\d+)\s*%\s*opacity", layer.get("content", ""))
+        if img[:, :, 3].max() < 250:  # the opacity is baked into the PNG's alpha already
+            m = None
         out.append({"img": img.astype(np.float32), "opacity": int(m.group(1)) / 100 if m else 1.0,
                     "ranges": layer.get("ranges", [])})  # fmt: skip
     return out
 
 
-def _flat_opaque(img: np.ndarray) -> np.ndarray:
+def _flat_opaque(img: np.ndarray, min_alpha: int = 128) -> np.ndarray:
+    """Overlay pixels whose colour can be checked: well inside the overlay (alpha >= ``min_alpha``, eroded)
+    and away from text and edges (luma gradient < 6 levels/pixel; soft gradients and plates qualify)."""
     import cv2
 
     g = cv2.cvtColor(img[:, :, :3].astype(np.uint8), cv2.COLOR_BGR2GRAY).astype(np.float32)
-    var = cv2.blur(g * g, (9, 9)) - cv2.blur(g, (9, 9)) ** 2
-    core = cv2.erode((img[:, :, 3] >= 250).astype(np.uint8), np.ones((5, 5), np.uint8)).astype(bool)
-    return core & (var < 2.0)
+    grad = np.hypot(cv2.Sobel(g, cv2.CV_32F, 1, 0, ksize=3), cv2.Sobel(g, cv2.CV_32F, 0, 1, ksize=3)) / 4
+    core = cv2.erode((img[:, :, 3] >= min_alpha).astype(np.uint8), np.ones((7, 7), np.uint8)).astype(bool)
+    return core & (cv2.dilate(grad, np.ones((5, 5), np.uint8)) < 6.0)
 
 
 def _reading_metrics(col: Any, f: np.ndarray, o: np.ndarray, og: np.ndarray, pts: np.ndarray | None,
@@ -317,8 +334,10 @@ def _reading_metrics(col: Any, f: np.ndarray, o: np.ndarray, og: np.ndarray, pts
     col.add("ssim", m["ssim"])
     for layer in active:
         mask = _flat_opaque(layer["img"])
+        if mask.sum() <= 200:
+            col.notes.append(f"static layer: only {int(mask.sum())} flat opaque pixels")
         if mask.sum() > 200:
-            a = layer["opacity"]
+            a = layer["img"][:, :, 3:] / 255.0 * layer["opacity"]
             expected = a * layer["img"][:, :, :3] + (1 - a) * og
             col.add("overlay_dE", qm.delta_e(f, expected, mask))
     return {k: (round(v, 4) if isinstance(v, float) else v) for k, v in m.items()}
@@ -350,6 +369,7 @@ def _card_delta_e(col: Any, g: dict[str, Any], final: Path, original: Path, to_s
 
     path = asset(g["file"]) if asset else None
     if path is None:
+        col.notes.append(f"card {g['file']}: not found")
         return
     mid = (g["source_start"] + g["source_end"]) / 2
     e = next((i for i in range(nb) if to_source(i) / fps >= mid), None)
@@ -357,6 +377,7 @@ def _card_delta_e(col: Any, g: dict[str, Any], final: Path, original: Path, to_s
         return
     card = _card_frame(path, max(0, round((to_source(e) / fps - g["source_start"]) * fps)))
     if card is None:
+        col.notes.append(f"card {g['file']}: could not be decoded with its alpha (libvpx-vp9)")
         return
     sx, sy = W / 1920, H / 1080  # overlay x/y are authored on 1920x1080
     x, y = round(g["x"] * sx), round(g["y"] * sy)
@@ -371,6 +392,8 @@ def _card_delta_e(col: Any, g: dict[str, Any], final: Path, original: Path, to_s
         o = cv2.resize(o, (W, H), interpolation=cv2.INTER_AREA)
     og = ref(o)[y : y + h, x : x + w]
     mask = _flat_opaque(card)
+    if mask.sum() <= 200:
+        col.notes.append(f"card {g['file']}: only {int(mask.sum())} flat opaque pixels")
     if mask.sum() > 200:
         from shree_jobs import qcmetrics as qm
 
