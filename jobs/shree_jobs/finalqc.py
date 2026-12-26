@@ -6,6 +6,9 @@ same code: format and BT.709 tags, frame count = cut, only confirmed retakes rem
 off), no upscaling zoom, effect-free sections unchanged, no colour drift on the reading, detail kept,
 no blockiness. Frames are compared at the same source frame (keep ranges map edit -> source), decoded by
 frame index with exact BT.709 colour, never by ``-ss`` seeking.
+
+#25 integrity (``framecheck``): H.264 High profile, a bitrate floor, and no duplicated or dropped frame
+around any cut or render chunk join.
 """
 
 from __future__ import annotations
@@ -23,6 +26,7 @@ from shree_jobs.compare import Check
 class FinalQc:
     checks: list[Check]
     stills: list[dict[str, Any]] = field(default_factory=list)
+    joins: list[dict[str, Any]] = field(default_factory=list)  # joins with a duplicated or dropped frame
     sheet: np.ndarray | None = None  # original left, delivered right
 
 
@@ -152,4 +156,16 @@ def check_final(
     checks.append(
         Check("no blockiness", "PASS" if bl <= 0.05 else "WARN", f"8x8 edge ratio +{bl:.3f} vs original")
     )
-    return FinalQc(checks, rows, np.vstack(sheet) if sheet else None)
+    from shree_media.beauty.runner import CHUNK_S
+
+    from shree_jobs.framecheck import continuity, encode_checks, encode_info
+
+    checks += encode_checks(encode_info(final), W, H, fps)
+    zoomed_spans = [(s["start"], s["end"]) for s in zoomed]
+    join_check, bad_joins = continuity(
+        final, original, keeps, fps, edit_frames=nb, source_frames=src_frames, size=(W, H),
+        source_size=(oi.width, oi.height), chunk_frames=max(1, round(CHUNK_S * fps)),
+        skip=broll + graphics + zoomed_spans,
+    )  # fmt: skip
+    checks.append(join_check)
+    return FinalQc(checks, rows, joins=bad_joins, sheet=np.vstack(sheet) if sheet else None)

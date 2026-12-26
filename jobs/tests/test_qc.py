@@ -119,6 +119,9 @@ def test_final_qc_reads_through_the_mount_and_a_fail_is_a_result(
     assert report["result"] == result and "qc_stills.jpg" in files
     checks = {c["name"]: c["status"] for c in report["checks"]}
     assert checks["frame count = cut"] == "PASS" and checks["only confirmed retakes removed"] == "PASS"
+    # #25 integrity: the retake cut is checked frame by frame; the test render is an H.264 High encode
+    assert checks["no duplicated or dropped frames at joins"] == "PASS" and report["joins"] == []
+    assert checks["H.264 High profile"] == "PASS" and checks["bitrate above the floor"] in ("PASS", "WARN")
     m = PhaseManifest.model_validate_json(s.read_bytes(files["manifest.json"]))
     assert any(i.uri.startswith("gs://t-shree-raw/") for i in m.inputs)  # the original, by its SHA-256
 
