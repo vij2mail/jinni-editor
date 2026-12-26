@@ -357,3 +357,42 @@ def test_transient_rule_caps_the_reduction(tmp_path: Path) -> None:
     left = [e for w in rep.reading_windows for e in w["transients"] if e["left_out"]]  # type: ignore[union-attr]
     assert left, rep.reading_windows
     assert not rep.passed and any("transient at" in p for p in rep.problems), rep.problems
+
+
+def test_approved_ride_is_part_of_the_intended_gain() -> None:
+    pts = ar.with_rides(ar.gain_points(2.0, 20.0, 0.25, 6.0), [(10.0, 11.0, -7.0)])
+    g = 10 ** (6 / 20)
+    assert ar.curve_at(pts, 9.0, 1, 1)[0] == pytest.approx(g)
+    assert ar.curve_at(pts, 10.5, 1, 1)[0] == pytest.approx(g * 10 ** (-7 / 20))
+    assert ar.curve_at(pts, 12.0, 1, 1)[0] == pytest.approx(g)
+    with pytest.raises(ar.RepairError, match="overlaps a gain change"):  # across the reading's ramp
+        ar.with_rides(ar.gain_points(2.0, 20.0, 0.25, 6.0), [(2.1, 3.0, -3.0)])
+
+
+def test_approved_ride_lowers_its_span_and_is_recorded(tmp_path: Path) -> None:
+    """The approved ride lowers exactly its span by its amount (the checks still pass: the ride is part of
+    the intended gain), the QC report records it, and rides outside the rules are refused. The real case
+    (Scorpio's emphasised 'obstacle', -7 dB) was tested on the recording itself."""
+    orig = tmp_path / "orig.mp4"
+    _clip(orig, SPEECH_HISS)
+    edit = tmp_path / "edit.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", str(orig), "-map", "0:v", "-map", "0:a", "-c:v", "copy",
+                    "-af", "aresample=48000,volume='if(lt(t,3),1,0.05)':eval=frame", "-c:a", "aac", "-b:a", "192k",
+                    str(edit)], check=True)  # fmt: skip
+    plain = ar.repair(edit, tmp_path / "plain.mp4", 3.0, 11.5, original=orig, mode="source")
+    rep = ar.repair(
+        edit, tmp_path / "ride.mp4", 3.0, 11.5, original=orig, mode="source", rides=[(7.0, 8.0, -6.0)]
+    )
+    assert plain.passed and rep.passed, rep.problems
+    assert rep.rebuild["approved_rides"] == [
+        {"start_s": 7.0, "end_s": 8.0, "gain_db": -6.0, "fade_s": ar.RIDE_FADE_S}
+    ]
+    a = ar.pcm_exact(tmp_path / "plain.mp4", 7.1, 0.8, 48000)
+    b = ar.pcm_exact(tmp_path / "ride.mp4", 7.1, 0.8, 48000)
+    rms = lambda x: 20 * np.log10(np.sqrt(np.mean(np.square(x.astype(np.float64)))))  # noqa: E731
+    assert rms(b) - rms(a) == pytest.approx(
+        -6.0, abs=0.7
+    )  # the closed loop may move the reading gain slightly
+    for bad in ([(5.0, 6.0, -20.0)], [(5.0, 6.0, 3.0)], [(1.0, 2.0, -3.0)], [(4.0, 10.5, -3.0)]):
+        with pytest.raises(ar.RepairError, match="approved ride"):
+            ar.repair(edit, tmp_path / "bad.mp4", 3.0, 11.5, original=orig, mode="source", rides=bad)
