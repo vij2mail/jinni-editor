@@ -1,0 +1,451 @@
+{
+ "schemaVersion": 1,
+ "videoId": "d3e0e15e208f155c0eadd6e1cb28426c",
+ "sourceSha256": "d3e0e15e208f155c0eadd6e1cb28426c5826e4c931ed8e43ca43c4083f863d4d",
+ "retakes": [],
+ "card_drawing": [
+  {
+   "start": 120.8,
+   "end": 158.9,
+   "reason": "aligning, invocation ('please guide my dear angels', 'one more time please'), shuffle (7 s pause), cards pulled and laid out"
+  },
+  {
+   "start": 164.2,
+   "end": 165.7,
+   "reason": "next card (1.5 s pause)"
+  },
+  {
+   "start": 171.7,
+   "end": 174.5,
+   "reason": "card shown (2.7 s pause)"
+  },
+  {
+   "start": 257.7,
+   "end": 259.1,
+   "reason": "next card (1.3 s pause)"
+  },
+  {
+   "start": 261.5,
+   "end": 263.9,
+   "reason": "in-a-job card (1.9 s pause)"
+  },
+  {
+   "start": 290.0,
+   "end": 296.3,
+   "reason": "business cards handled (pauses 291.7, 292.9-294.7)"
+  },
+  {
+   "start": 331.8,
+   "end": 333.8,
+   "reason": "students card (1.9 s pause)"
+  },
+  {
+   "start": 366.6,
+   "end": 372.2,
+   "reason": "health cards fanned and handled ('you know', 4.6 s gap)"
+  },
+  {
+   "start": 413.3,
+   "end": 414.8,
+   "reason": "obstacle card (1.5 s pause)"
+  },
+  {
+   "start": 454.1,
+   "end": 457.0,
+   "reason": "singles card (2.2 s pause)"
+  },
+  {
+   "start": 469.7,
+   "end": 483.3,
+   "reason": "crush card drawn and held up at her side"
+  },
+  {
+   "start": 491.3,
+   "end": 497.8,
+   "reason": "contact cards (pauses 491.3-494.6, 495.8-497.8)"
+  },
+  {
+   "start": 504.5,
+   "end": 507.1,
+   "reason": "next card (2.6 s pause)"
+  },
+  {
+   "start": 547.6,
+   "end": 551.2,
+   "reason": "married card shown (pauses 547.6-551.2)"
+  },
+  {
+   "start": 565.7,
+   "end": 567.1,
+   "reason": "'one minute' - cards handled"
+  },
+  {
+   "start": 570.4,
+   "end": 618.0,
+   "reason": "invocation for the no-contact partners ('please guide, one more time please', 'do cards hain, hum do cards lenge'), shuffle, cards dropped ('cards gir gaye, ek minute'), feelings card shown"
+  },
+  {
+   "start": 626.8,
+   "end": 628.7,
+   "reason": "next card (1.8 s pause)"
+  },
+  {
+   "start": 660.7,
+   "end": 662.9,
+   "reason": "intentions card (2.2 s pause)"
+  },
+  {
+   "start": 690.4,
+   "end": 692.5,
+   "reason": "next card (2.1 s pause)"
+  },
+  {
+   "start": 730.4,
+   "end": 731.8,
+   "reason": "outcome card (1.4 s pause)"
+  },
+  {
+   "start": 806.9,
+   "end": 856.6,
+   "reason": "guidance invocation ('please guide, one more time please'); cards pulled and shown throughout the guidance (incl. her 'oh sorry' at 846 s)"
+  }
+ ],
+ "cards": [
+  {
+   "start": 158.9,
+   "title": "OVERALL ENERGY 2027",
+   "lines": [
+    "Some emotional pain, loneliness",
+    "Trouble from a colleague or friend",
+    "You will heal and release it"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 209.89,
+   "title": "OVERALL • HEALING",
+   "lines": [
+    "Healing is the theme of the year",
+    "No more low vibrations",
+    "Releasing what doesn't serve you"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 227.04,
+   "title": "CAREER • JOB SEEKERS",
+   "lines": [
+    "A very good job is coming",
+    "It may drain you: overwork, travel",
+    "But brings financial stability"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 263.9,
+   "title": "CAREER • IN A JOB",
+   "lines": [
+    "Another offer is likely",
+    "From another company",
+    "Cut off and accept the new offer"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 296.3,
+   "title": "BUSINESS",
+   "lines": [
+    "Reflecting on past profits",
+    "Balancing past and present ideas",
+    "Good investments, business grows"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 333.83,
+   "title": "STUDENTS",
+   "lines": [
+    "Focus on your studies",
+    "Manifesting isn't enough",
+    "No substitute for hard work"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 372.16,
+   "title": "HEALTH",
+   "lines": [
+    "Loneliness, anxiety, panic",
+    "Spend time with friends, family",
+    "Meditation and devotion help"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 414.91,
+   "title": "OBSTACLE",
+   "lines": [
+    "Assuming things quietly",
+    "Building stories in your head",
+    "Speak up or check the truth"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 448.67,
+   "title": "LOVE • SINGLES",
+   "lines": [
+    "A soulmate may arrive",
+    "Playful, a little immature",
+    "Cancer or Pisces"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 471.3,
+   "title": "LOVE • CRUSH",
+   "lines": [
+    "Not proposing this year",
+    "Confused between two people",
+    "You may feel exhausted"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 497.8,
+   "title": "LOVE • IN CONTACT",
+   "lines": [
+    "Feelings you don't express",
+    "Your partner keeps watching you",
+    "Social media, photos, your home"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 526.23,
+   "title": "LOVE • MARRIED",
+   "lines": [
+    "Facing past karma",
+    "Partner may taunt or fight",
+    "Forgive, heal, stay calm"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 553.36,
+   "title": "LOVE • NO CONTACT",
+   "lines": [
+    "Partner wants a new beginning",
+    "But you feel detached",
+    "You want to move on"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 618.0,
+   "title": "THEIR FEELINGS",
+   "lines": [
+    "They have feelings for you",
+    "They want equal give and take",
+    "Talking to many people"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 645.87,
+   "title": "THEIR ENERGY",
+   "lines": [
+    "Moving towards you, but slowly",
+    "Haven't moved on",
+    "Feelings they won't express"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 662.9,
+   "title": "THEIR INTENTIONS",
+   "lines": [
+    "Want the relationship",
+    "Won't leave their comfort zone",
+    "No real effort yet"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 677.06,
+   "title": "HOW THEY SEE YOU",
+   "lines": [
+    "Creating illusions",
+    "Confused about this relationship"
+   ],
+   "duration": 9.0
+  },
+  {
+   "start": 686.52,
+   "title": "YOUR ENERGY",
+   "lines": [
+    "You want stability",
+    "A strong foundation",
+    "A spiritual, twin-flame bond"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 711.43,
+   "title": "OBSTACLE",
+   "lines": [
+    "Feeling it's all over",
+    "Restarting seems hard",
+    "Too much overthinking"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 731.8,
+   "title": "OUTCOME",
+   "lines": [
+    "Closure from one side",
+    "Sleepless nights, overthinking",
+    "Healing, completion, Two of Cups"
+   ],
+   "duration": 12.0
+  },
+  {
+   "start": 813.31,
+   "title": "GUIDANCE 2027",
+   "lines": [
+    "Keep showing your strength",
+    "Rebirth: change your patterns",
+    "Release negativity; travel, meetings"
+   ],
+   "duration": 12.0
+  }
+ ],
+ "broll": [
+  {
+   "phrase_start": 194.7,
+   "sentence_end": 199.06,
+   "phrase": "तकलीफ़ को हील करते दिख रहे हो आप ये जो पेन है ना इसको हील करते दिख रहे हो",
+   "emotion": "Neutral-calm",
+   "moment": "overall: healing the pain",
+   "clip": "broll/Neutral-calm/claude-spiritual-guide-teaching-meditation.mp4",
+   "clip_duration": 6.042
+  },
+  {
+   "phrase_start": 219.21,
+   "sentence_end": 226.11,
+   "phrase": "अपने आपको हाई वाइब्रेशन एनर्जी में आप रखोगे इस साल और हील करोगे",
+   "emotion": "Neutral-calm",
+   "moment": "overall: high vibration, healing",
+   "clip": "broll/Neutral-calm/claude-meditation-third-eye-glow.mp4",
+   "clip_duration": 6.0
+  },
+  {
+   "phrase_start": 226.96,
+   "sentence_end": 231.15,
+   "phrase": "सो जॉब सीकर्स अगर आप हैं तो जॉब मिलेगी और बहुत अच्छी जॉब मिलेगी",
+   "emotion": "Happiness",
+   "moment": "job seekers: a very good job",
+   "clip": "broll/Happiness/claude-new-job-good-package-increment.mp4",
+   "clip_duration": 5.0
+  },
+  {
+   "phrase_start": 235.27,
+   "sentence_end": 238.04,
+   "phrase": "ओवर काम हो सकता है ओवर वर्क हो सकता है",
+   "emotion": "Determination",
+   "moment": "job seekers: overwork",
+   "clip": "broll/Determination/claude-working-hard-never-giving-up.mp4",
+   "clip_duration": 6.0
+  },
+  {
+   "phrase_start": 250.9,
+   "sentence_end": 257.43,
+   "phrase": "फ़िनैंशली आप कुछ इन्वेस्टमेंट्स वगैरह भी करते हुए दिख रहे हो",
+   "emotion": "Neutral-calm",
+   "moment": "job seekers: financial stability, investments",
+   "clip": "broll/Neutral-calm/claude-relaxed-about-money-investments.mp4",
+   "clip_duration": 5.0
+  },
+  {
+   "phrase_start": 324.71,
+   "sentence_end": 331.59,
+   "phrase": "इन्वेस्टमेंट्स वगैरह कर सकते हैं … बिज़नेस ग्रो करता हुआ दिख रहा है",
+   "emotion": "Happiness",
+   "moment": "business: profit, growth",
+   "clip": "broll/Happiness/claude-team-celebrating-success.mp4",
+   "clip_duration": 6.042
+  },
+  {
+   "phrase_start": 334.89,
+   "sentence_end": 343.42,
+   "phrase": "आपको बहुत ध्यान देना चाहिए पढ़ाई में आप मैनिफेस्ट कर रहे हो … मार्क्स के लिए",
+   "emotion": "Neutral",
+   "moment": "students: focus on studies",
+   "clip": "broll/Neutral/claude-distracted-student-preparation-not-enough.mp4",
+   "clip_duration": 6.042
+  },
+  {
+   "phrase_start": 386.93,
+   "sentence_end": 394.17,
+   "phrase": "या तो फ्रेंड्स बनाइए या फ्रेंड्स के साथ टाइम स्पेंड कीजिए या फैमिली के साथ",
+   "emotion": "Happiness",
+   "moment": "health: time with friends and family",
+   "clip": "broll/Happiness/claude-friends-smiling-and-walking.mp4",
+   "clip_duration": 5.0
+  },
+  {
+   "phrase_start": 464.88,
+   "sentence_end": 468.43,
+   "phrase": "बट ये इंसान के साथ आप बहुत अच्छा एक समय बिताओगे",
+   "emotion": "Love",
+   "moment": "singles: a good time together",
+   "clip": "broll/Love/claude-couple-in-harmony-at-sunset.mp4",
+   "clip_duration": 6.042
+  },
+  {
+   "phrase_start": 541.2,
+   "sentence_end": 547.36,
+   "phrase": "परेशान कर सकते हैं … बहुत ताने मारना या बहुत झगड़े करना",
+   "emotion": "Anger",
+   "moment": "married: taunts and fights",
+   "clip": "broll/Anger/claude-married-couple-arguing-at-home.mp4",
+   "clip_duration": 6.042
+  },
+  {
+   "phrase_start": 692.86,
+   "sentence_end": 702.22,
+   "phrase": "स्ट्रांग फाउंडेशन चाहते हो … स्पिरिचुअल कनेक्शन … ट्विन फ्लेम",
+   "emotion": "Love",
+   "moment": "your energy: a deep spiritual bond",
+   "clip": "broll/Love/claude-two-hearts-joining.mp4",
+   "clip_duration": 6.0
+  },
+  {
+   "phrase_start": 748.67,
+   "sentence_end": 756.25,
+   "phrase": "इनका रात में नींद नहीं आ रही है … रात की नींद की प्रॉब्लम है",
+   "emotion": "Neutral",
+   "moment": "outcome: sleepless nights, overthinking",
+   "clip": "broll/Neutral/claude-awake-at-night-with-a-big-dream.mp4",
+   "clip_duration": 6.042
+  },
+  {
+   "phrase_start": 797.8,
+   "sentence_end": 802.44,
+   "phrase": "तो रिश्ता हील होता दिख रहा है … इक्वल गिवन टेक वाली एनर्जी",
+   "emotion": "Love",
+   "moment": "outcome: the relationship heals",
+   "clip": "broll/Love/claude-reconciliation-with-partner.mp4",
+   "clip_duration": 6.042
+  }
+ ],
+ "sign_panel": {
+  "start": 82.43,
+  "title": "DHANU • SAGITTARIUS",
+  "subtitle": "2027",
+  "sign": "sagittarius"
+ },
+ "subscribe_at": 866.7,
+ "reading": "Dhanu (Sagittarius) 2027"
+}
