@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Upload recordings · TAROT WITH SHREE 111 (DEV)</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <h1>Upload recordings</h1>
+  <p class="sub">TAROT WITH SHREE 111 · DEV · <span id="me">…</span></p>
+</header>
+<main>
+  <label class="pick">
+    <input id="files" type="file" accept="video/*" multiple>
+    <span>Choose videos</span>
+  </label>
+  <p class="hint">Keep this page open until every video says <b>Uploaded</b>. If the network drops or the
+  page closes, open it again and choose the same videos: each one continues where it stopped.
+  The same video is never uploaded or processed twice.</p>
+  <ul id="list"></ul>
+  <section id="earlier" hidden>
+    <h2>Earlier uploads on this phone</h2>
+    <ul id="history"></ul>
+  </section>
+</main>
+<script src="/static/sha256.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

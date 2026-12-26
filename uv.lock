@@ -20,6 +20,7 @@ members = [
     "shree-jobs",
     "shree-media",
     "shree-orchestrator",
+    "upload-api",
 ]
 overrides = [{ name = "opencv-contrib-python", marker = "sys_platform == 'never'" }]
 
@@ -1426,11 +1427,19 @@ name = "jinni-uploader"
 version = "0.1.0"
 source = { editable = "tools/jinni_uploader" }
 dependencies = [
+    { name = "google-cloud-storage" },
+    { name = "requests" },
     { name = "shree-contracts" },
+    { name = "shree-media" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "shree-contracts", editable = "contracts" }]
+requires-dist = [
+    { name = "google-cloud-storage", specifier = ">=3.0" },
+    { name = "requests", specifier = ">=2.32" },
+    { name = "shree-contracts", editable = "contracts" },
+    { name = "shree-media", editable = "media" },
+]
 
 [[package]]
 name = "joserfc"
@@ -2879,6 +2888,35 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/7a/29/6a1391d31cd00ff9e927215a224a880e1e84e826b64ba80a499e51c074d8/tzdata-2026.6.tar.gz", hash = "sha256:85d2cd9c09f81f0bb29db27759fc83af4f1e620efb814f8c5bf8b4cc4feece6d", size = 201017, upload-time = "2026-10-28T09:57:09.137Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/0a/66/9a06c2227fedfd4919f0eaaa8b94377d9730882a7e4f95823c9a331ab5e1/tzdata-2026.6-py2.py3-none-any.whl", hash = "sha256:0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec", size = 348210, upload-time = "2026-10-28T09:57:07.276Z" },
+]
+
+[[package]]
+name = "upload-api"
+version = "0.1.0"
+source = { editable = "services/upload_api" }
+dependencies = [
+    { name = "fastapi" },
+    { name = "google-auth" },
+    { name = "google-cloud-firestore" },
+    { name = "google-cloud-storage" },
+    { name = "jinni-uploader" },
+    { name = "requests" },
+    { name = "shree-contracts" },
+    { name = "shree-media" },
+    { name = "uvicorn" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "fastapi", specifier = ">=0.115" },
+    { name = "google-auth", specifier = ">=2.35" },
+    { name = "google-cloud-firestore", specifier = ">=2.19" },
+    { name = "google-cloud-storage", specifier = ">=3.0" },
+    { name = "jinni-uploader", editable = "tools/jinni_uploader" },
+    { name = "requests", specifier = ">=2.32" },
+    { name = "shree-contracts", editable = "contracts" },
+    { name = "shree-media", editable = "media" },
+    { name = "uvicorn", specifier = ">=0.30" },
 ]
 
 [[package]]

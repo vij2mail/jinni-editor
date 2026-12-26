@@ -37,3 +37,13 @@ output "intake_url" {
   description = "intake-api URL (null until intake_image is set)"
   value       = module.ingest.intake_url
 }
+
+output "upload_url" {
+  description = "Phone upload page (null until upload_image is set)"
+  value       = module.upload.upload_url
+}
+
+output "upload_service_account" {
+  description = "upload-api service account"
+  value       = module.upload.service_account
+}
