@@ -150,9 +150,12 @@ def test_intake_uses_jinnis_proxy(raw, tmp_path: Path) -> None:  # type: ignore[
 def test_intake_refuses_a_mismatched_upload(raw, override, message) -> None:  # type: ignore[no-untyped-def]
     storage, src = raw
     upload_raw(storage, src, **override)
-    with pytest.raises(Exception, match=message):
-        run(storage, JobName.INTAKE, Phase.INTAKE, intake.work)
+    # a wrong upload is deterministic: recorded as a permanent failure, the task ends without an error
+    # exit (Cloud Run does not retry it) and the orchestrator stops the run (#121)
+    assert run(storage, JobName.INTAKE, Phase.INTAKE, intake.work) is JobStatus.FAILED
     assert storage.stat(f"{WORK}/1-intake/manifest.json") is None
+    record = json.loads(storage.read_bytes(f"{WORK}/1-intake/attempt-1.failed-task-000.json"))
+    assert record["permanent"] is True and message in record["error"]
 
 
 # ---- analyze -----------------------------------------------------------------------------------

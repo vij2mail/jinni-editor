@@ -1,25 +1,26 @@
 # ruff: noqa: E501
 """DEV only: validates the upload trigger (raw-uploads -> intake-api) with NEW video ids only.
 
-    uv run python scripts/dev/ingest_smoke.py [--source "C:\\SRC\\SEEMA VIJAY\\videos\\Virgo.mov"] [--seconds 60]
+    uv run python scripts/dev/ingest_smoke.py [--source "C:\\SRC\\SEEMA VIJAY\\videos\\Virgo.mov"] [--reading-s 20 --tail-s 20]
     uv run python scripts/dev/ingest_smoke.py --status [--retire-stale]   read-only listing of smoke uploads and runs
 
-Nothing existing is touched: it uploads a short excerpt of a recording (stream copy with a unique tag in
-its metadata: a new file and a new SHA-256 every run) under new random video ids, create-only. Approved videos, their runs and outputs are compared
+Nothing existing is touched: it builds a short but COMPLETE recording from the source (its opening: intro,
+welcome card, DISCLAIMER; 20 s of reading; the last 20 s of reading, the dissolve and the THANK YOU card),
+re-encoded once with a unique tag in its metadata (a new SHA-256 every run), checks it with the real
+section detection BEFORE uploading, then uploads it under new random video ids, create-only. Approved videos, their runs and outputs are compared
 before and after.
 
-  A  valid upload: excerpt + manifest (written last)     -> accepted; exactly one run, handed to the cloud flow
+  A  valid upload: complete fixture + manifest (last)    -> accepted; exactly one run, handed to the cloud flow
   B  duplicate event: the manifest's notification re-published to raw-uploads -> no second run, no second job
   C  the same file under another new video id            -> duplicate; no run
   D  other bytes whose manifest claims A's SHA-256       -> rejected (verified first); no run
   E  a non-manifest object                                -> ignored; nothing recorded
   F  other recordings: runs/ and orchestrations/ of every other video unchanged
-  G  run A: intake-job and analyze-job each start once; the run then WAITS for reviewed decisions (the
-     cloud flow has no decision source until the AI decisions are approved). An excerpt may lack the end
-     card, so a failure in analysis is reported as WARN, not as a trigger failure.
+  G  run A: intake-job and analyze-job each succeed once (their manifests exist); the run then WAITS for
+     reviewed decisions (the cloud flow has no decision source until the AI decisions are approved).
   Afterwards run A is retired (create-only marker), so the sweep stops looking at it.
 
-Cost: intake + analysis of a ~60 s excerpt (transcribe.so cents, a few minutes of compute).
+Cost: intake + analysis of a ~1 min fixture (transcribe.so cents, a few minutes of compute).
 Writes ingest-smoke-<time>.json. Needs `gcloud auth application-default login`.
 """
 
@@ -49,15 +50,63 @@ TOPIC = f"projects/{PROJECT}/topics/raw-uploads"
 RAW_BUCKET = RAW[len("gs://") :]
 
 
-def excerpt(source: Path, seconds: float, out: Path, tag: str) -> Path:
-    """A short stream copy of the recording, made UNIQUE by a tag in its container metadata: a stream copy
-    alone is byte-identical every time (same SHA-256), which made a second smoke run a duplicate of the
-    first. The original stays untouched."""
-    from shree_media.ffmpeg import run_tool
+def source_boundaries(path: Path) -> dict[str, Any]:
+    """The recording's own sections, found by the real detection (shree_media.sections, unchanged)."""
+    from shree_media import sections as sec
+    from shree_media.probe import count_frames, probe
 
-    run_tool(["ffmpeg", "-v", "error", "-nostdin", "-n", "-i", str(source), "-t", str(seconds), "-map", "0", "-c", "copy",
-              "-metadata", f"comment=jinni ingest smoke {tag}", str(out)])  # fmt: skip
-    return out
+    total = count_frames(path)
+    welcome, disclaimer, reading = sec.find_opening(sec.thumbnails(path, first_s=sec.OPENING_S))
+    tail = sec.thumbnails(path, last_s=sec.TAIL_S)
+    end_card = sec.find_end_card(tail, total - len(tail))
+    return {"fps": probe(path).fps, "total": total, "welcome": welcome, "disclaimer": disclaimer,
+            "reading": reading, "end_card": end_card}  # fmt: skip
+
+
+def make_fixture(
+    source: Path, out: Path, tag: str, *, reading_s: float = 20, tail_s: float = 20
+) -> dict[str, Any]:
+    """A short but COMPLETE recording from ``source``: its opening (intro, welcome card, DISCLAIMER) and the
+    first ``reading_s`` of the reading, then its last ``tail_s`` of reading, the dissolve and the THANK YOU
+    card to the last frame. Cut by frame index (video) and by time on 48 kHz audio, re-encoded once
+    (H.264 CRF 14, yuv420p, BT.709 TV tags), with a unique ``tag`` in the metadata: a new SHA-256 every run.
+    The source stays untouched."""
+    from shree_media.ffmpeg import run_tool
+    from shree_media.render.profile import BT709_TAGS
+
+    b = source_boundaries(source)
+    fps = b["fps"]
+    head_end = b["reading"] + round(reading_s * fps)
+    tail_start = b["end_card"] - round(tail_s * fps)
+    if not b["reading"] < head_end <= tail_start < b["end_card"]:
+        raise SystemExit(f"{source.name} is too short for a {reading_s}+{tail_s} s reading fixture")
+    t = lambda frame: f"{frame / fps:.6f}"  # noqa: E731
+    graph = (
+        f"[0:v:0]trim=start_frame=0:end_frame={head_end},setpts=N/({fps.numerator}/{fps.denominator}*TB)[v0];"
+        f"[0:v:0]trim=start_frame={tail_start}:end_frame={b['total']},setpts=N/({fps.numerator}/{fps.denominator}*TB)[v1];"
+        f"[0:a:0]aresample=48000,atrim=start=0:end={t(head_end)},asetpts=N/SR/TB[a0];"
+        f"[0:a:0]aresample=48000,atrim=start={t(tail_start)}:end={t(b['total'])},asetpts=N/SR/TB[a1];"
+        "[v0][a0][v1][a1]concat=n=2:v=1:a=1[v][a]"
+    )
+    run_tool(["ffmpeg", "-v", "error", "-nostdin", "-n", "-i", str(source), "-filter_complex", graph, "-map", "[v]", "-map", "[a]",
+              "-c:v", "libx264", "-preset", "veryfast", "-crf", "14", "-pix_fmt", "yuv420p", *BT709_TAGS,
+              "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-metadata", f"comment=jinni ingest smoke {tag}", str(out)])  # fmt: skip
+    return {"source": b, "head_frames": head_end, "tail_frames": b["total"] - tail_start,
+            "expected_reading": b["reading"], "expected_end_card": head_end + (b["end_card"] - tail_start)}  # fmt: skip
+
+
+def check_fixture(path: Path, expected: dict[str, Any]) -> Any:
+    """The fixture through the REAL section detection, as intake-job runs it; refuses it otherwise."""
+    from shree_media.probe import probe
+    from shree_media.sections import detect
+
+    found = detect(path, video_id="0" * 32, source_sha256="0" * 64, fps=probe(path).fps)
+    starts = {s.kind.value: s.start_frame for s in found.sections}
+    if abs(starts.get("reading", -99) - expected["expected_reading"]) > 2:
+        raise SystemExit(
+            f"fixture reading starts at {starts.get('reading')}, expected {expected['expected_reading']}"
+        )
+    return found
 
 
 def notification(obj: dict[str, Any]) -> dict[str, Any]:
@@ -129,7 +178,8 @@ def main(argv: list[str] | None = None) -> int:
     dev_run._utf8_output()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--source", type=Path, default=Path(r"C:\SRC\SEEMA VIJAY\videos\Virgo.mov"))
-    ap.add_argument("--seconds", type=float, default=60)
+    ap.add_argument("--reading-s", type=float, default=20, help="seconds of reading after the opening")
+    ap.add_argument("--tail-s", type=float, default=20, help="seconds of reading before the end card")
     ap.add_argument("--workshop", type=Path, default=INTAKE_DIR)
     ap.add_argument("--timeout-min", type=float, default=30)
     ap.add_argument(
@@ -160,14 +210,13 @@ def main(argv: list[str] | None = None) -> int:
     results: list[tuple[str, bool | None, str]] = []
     tmp = Path(tempfile.mkdtemp(prefix="ingest-smoke-"))
 
-    print("A. valid upload (a unique fixture)")
+    print("A. valid upload (a unique, complete fixture)")
     tag = uuid.uuid4().hex
-    clip = excerpt(
-        a.source,
-        a.seconds,
-        tmp / f"ingest-smoke-{datetime.now():%Y%m%d-%H%M}-{tag[:8]}{a.source.suffix}",
-        tag,
-    )
+    clip = tmp / f"ingest-smoke-{datetime.now():%Y%m%d-%H%M}-{tag[:8]}.mp4"
+    plan = make_fixture(a.source, clip, tag, reading_s=a.reading_s, tail_s=a.tail_s)
+    found = check_fixture(clip, plan)  # the real section detection, before anything is uploaded
+    print(f"   fixture {clip.name}: {found.total_frames} frames; "
+          + ", ".join(f"{x.kind.value} {x.start_frame}-{x.end_frame}" for x in found.sections))  # fmt: skip
     clip_sha = delivery.sha256_file(clip)
     if db.collection("uploads").document(clip_sha).get().exists:
         raise SystemExit(f"fixture {clip.name} (SHA-256 {clip_sha}) was accepted before; nothing uploaded")
@@ -252,19 +301,15 @@ def main(argv: list[str] | None = None) -> int:
         else None
     )
     once = all(len(claims(storage, prefix, ph, None)) == 1 for ph in (Phase.INTAKE, Phase.ANALYSIS))
-    waiting = (state or {}).get("state") == "waiting" and (state or {}).get("step") == "decisions"
-    analysis_failed = (state or {}).get("state") == "failed" and (state or {}).get("step") == "analysis"
-    results.append(
-        (
-            "G intake + analysis started once each",
-            once,
-            f"claims intake {claims(storage, prefix, Phase.INTAKE, None)}, analysis {claims(storage, prefix, Phase.ANALYSIS, None)}",
-        )
+    done = all(
+        storage.stat(f"{prefix}/{ph.value}/manifest.json") is not None
+        for ph in (Phase.INTAKE, Phase.ANALYSIS)
     )
-    results.append(("G waits for reviewed decisions (nothing edited or rendered)",
-                    True if waiting else (None if analysis_failed else False),
-                    f"{(state or {}).get('state')} at {(state or {}).get('step')}: {(state or {}).get('detail') or ''}"
-                    + (" (WARN: an excerpt can lack the end card)" if analysis_failed else "")))  # fmt: skip
+    waiting = (state or {}).get("state") == "waiting" and (state or {}).get("step") == "decisions"
+    results.append(("G intake + analysis succeeded, each started once", once and done,
+                    f"claims intake {claims(storage, prefix, Phase.INTAKE, None)}, analysis {claims(storage, prefix, Phase.ANALYSIS, None)}, manifests {done}"))  # fmt: skip
+    results.append(("G waits for reviewed decisions (nothing edited or rendered)", waiting,
+                    f"{(state or {}).get('state')} at {(state or {}).get('step')}: {(state or {}).get('detail') or ''}"))  # fmt: skip
 
     print("F. other recordings untouched")
     after = snapshot(db, {v1, v2, v3, v4})

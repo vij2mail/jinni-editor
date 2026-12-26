@@ -30,7 +30,9 @@ class AlreadyExistsError(FileExistsError):
 
 
 class IntegrityError(RuntimeError):
-    """An object's bytes do not match the SHA-256 we expected."""
+    """An object's bytes do not match the SHA-256 we expected (a retry would read the same bytes)."""
+
+    permanent = True
 
 
 @dataclass(frozen=True)

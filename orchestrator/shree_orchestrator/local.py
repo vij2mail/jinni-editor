@@ -23,6 +23,12 @@ from shree_orchestrator.jobs import ExecState
 DEMO_VIDEO = "0123456789abcdef0123456789abcdef"
 
 
+class StubPermanentError(ValueError):
+    """Like shree_media.sections.SectionError: the same input always fails the same way."""
+
+    permanent = True
+
+
 @dataclass
 class LocalJobs:
     storage: Any  # shree_jobs.runtime.LocalStorage
@@ -30,6 +36,8 @@ class LocalJobs:
     asr_cost_usd: float = 0.15
     #: (job, stage) -> how many times its first task fails (after writing a partial output)
     fail: dict[tuple[JobName, str | None], int] = field(default_factory=dict)
+    #: (job, stage) whose first task fails deterministically (like a recording without its THANK YOU card)
+    permanent: set[tuple[JobName, str | None]] = field(default_factory=set)
     calls: list[JobArgs] = field(default_factory=list)
     #: execution name -> its state; ``hold`` keeps new executions running until ``finish_all``
     executions: dict[str, ExecState] = field(default_factory=dict)
@@ -78,6 +86,10 @@ class LocalJobs:
 
         def work(ctx: Any) -> None:
             out: Path = ctx.out_dir
+            if key in self.permanent and ctx.task.index == 0:
+                raise StubPermanentError(
+                    f"stub {args.job.value}: the last frame does not look like the THANK YOU card"
+                )
             if self.fail.get(key, 0) > 0 and ctx.task.index == 0:
                 self.fail[key] -= 1
                 (out / "partial.bin").write_bytes(b"partial")

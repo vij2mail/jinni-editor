@@ -97,6 +97,12 @@
       "title": "Outputs",
       "type": "array"
     },
+    "permanent": {
+      "default": false,
+      "description": "the failure is deterministic (invalid media, wrong upload, integrity): not retried",
+      "title": "Permanent",
+      "type": "boolean"
+    },
     "phase": {
       "$ref": "#/$defs/Phase"
     },
