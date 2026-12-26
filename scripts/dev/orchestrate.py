@@ -61,6 +61,7 @@ def build(
     tasks: int,
     max_cost: float | None,
     jobs: object | None = None,
+    analyze_tasks: int = 1,
 ) -> Workflow:
 
     def rules(video: str, run: str) -> GateResult:
@@ -90,6 +91,7 @@ def build(
         preflight=[("rules", rules), ("cut", cut)],
         qc=[("qc", qc)],
         render_tasks=tasks,
+        analyze_tasks=analyze_tasks,
         max_cost_usd=max_cost,
     )
 
@@ -135,6 +137,8 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--original", type=Path)
             p.add_argument("--name", required=True)
         p.add_argument("--tasks", type=int, default=dev_run.RENDER_TASKS, help="parallel render tasks")
+        p.add_argument("--analyze-tasks", type=int, default=1,
+                       help="Whisper across this many tasks before the analyze run (#90); 1 = one analyze task")  # fmt: skip
         p.add_argument("--max-cost", type=float, help="stop before a step once recorded spend reaches it")
         p.add_argument("--through", choices=STEPS, help="stop after this step")
         p.add_argument("--workshop", type=Path, default=INTAKE_DIR)
@@ -177,7 +181,8 @@ def main(argv: list[str] | None = None) -> int:
         original, name = recording, a.name
     else:
         video, run, original, name = a.video, a.run, a.original, a.name
-    flow = build(storage, original=original, name=name, out_dir=a.out, tasks=a.tasks, max_cost=a.max_cost)
+    flow = build(storage, original=original, name=name, out_dir=a.out, tasks=a.tasks, max_cost=a.max_cost,
+                 analyze_tasks=a.analyze_tasks)  # fmt: skip
     report = flow.run(video, run, through=a.through)
     _mirror(video, run, report)
     return finish(storage, report, a.workshop)

@@ -54,6 +54,7 @@ def build_host() -> Host:
         work_bucket=f"gs://{project}-shree-work",
         raw_bucket=f"gs://{project}-shree-raw",
         render_tasks=int(os.environ.get("SHREE_RENDER_TASKS", "8")),
+        analyze_tasks=int(os.environ.get("SHREE_ANALYZE_TASKS", "1")),  # > 1: Whisper across tasks (#90)
         max_cost_usd=float(os.environ["SHREE_MAX_COST_USD"])
         if os.environ.get("SHREE_MAX_COST_USD")
         else None,
