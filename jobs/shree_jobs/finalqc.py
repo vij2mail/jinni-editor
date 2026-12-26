@@ -92,13 +92,9 @@ def check_final(
     checks.append(Check("no upscaling zoom", "FAIL" if up else "PASS",
                         f"{len(zoomed)} zoomed shots on a {oi.height}p source" if up else "original framing"))  # fmt: skip
 
-    def to_source(e: int) -> int:
-        t = e / fps
-        for a, b in keeps:
-            if t < b - a:
-                return round((a + t) * fps)
-            t -= b - a
-        return round(keeps[-1][1] * fps) - 1
+    from shree_jobs.framecheck import edit_to_source
+
+    to_source = edit_to_source(keeps, fps)  # frame-exact, as the renderer snaps the keep ranges
 
     free = [(s["start"], s["end"], s["label"]) for s in eff["effects_free_sections"]]
     reading0 = eff["beauty"]["ranges"][0][0]

@@ -53,14 +53,30 @@ class Window:
     bad: list[dict[str, Any]] = field(default_factory=list)
 
 
+def edit_ranges(keeps: Sequence[tuple[float, float]], fps: float) -> list[tuple[int, int, int]]:
+    """(first edit frame, source start frame, source end frame) per keep range, snapped to the frame grid
+    exactly as the renderer does (``timebase.frame_ranges``). Keep times are stored to 4 decimals
+    (139.2667 s x 30 = 4178.001): mapping by seconds lands one range early at every cut."""
+    from shree_media.timebase import as_fraction, frame_ranges
+
+    out, acc = [], 0
+    for r in frame_ranges(keeps, as_fraction(fps)):
+        out.append((acc, r.start, r.end))
+        acc += r.end - r.start
+    return out
+
+
 def edit_to_source(keeps: Sequence[tuple[float, float]], fps: float) -> Callable[[int], int]:
+    """Edit frame -> source frame, frame-exact (``edit_ranges``)."""
+    import bisect
+
+    ranges = edit_ranges(keeps, fps)
+    starts = [e0 for e0, _, _ in ranges]
+
     def to_source(e: int) -> int:
-        t = e / fps
-        for a, b in keeps:
-            if t < b - a:
-                return round((a + t) * fps)
-            t -= b - a
-        return round(keeps[-1][1] * fps) - 1
+        i = max(0, bisect.bisect_right(starts, e) - 1)
+        e0, s0, s1 = ranges[i]
+        return min(s0 + (e - e0), s1 - 1)
 
     return to_source
 
@@ -70,11 +86,7 @@ def joins(
 ) -> list[tuple[int, str]]:
     """Edit frames where the cut joins two keep ranges, and where a source render chunk ends."""
     to_source = edit_to_source(keeps, fps)
-    out: list[tuple[int, str]] = []
-    acc = 0.0
-    for a, b in keeps[:-1]:
-        acc += b - a
-        out.append((round(acc * fps), "cut"))
+    out: list[tuple[int, str]] = [(e0, "cut") for e0, _, _ in edit_ranges(keeps, fps)[1:]]
     prev = to_source(0)
     for e in range(1, total_edit):
         s = to_source(e)
