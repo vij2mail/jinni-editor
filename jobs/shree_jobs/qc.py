@@ -129,6 +129,17 @@ def _original(ctx: JobContext) -> OutputFile:
     return raws[0]
 
 
+def _face_model() -> Path | None:
+    """render-job's face landmarker (baked into the shree-media image); None where it is absent (tests)."""
+    try:
+        from shree_jobs.render import _face_model as face_model
+
+        path = face_model()
+    except Exception:
+        return None
+    return path if path.exists() else None
+
+
 def final(ctx: JobContext) -> dict[str, Any]:
     import cv2
 
@@ -144,12 +155,23 @@ def final(ctx: JobContext) -> dict[str, Any]:
     edited = [o for o in render.outputs if o.uri.endswith("_edited.mp4")]
     if len(edited) != 1:
         raise RuntimeError(f"6-render lists {len(edited)} final renders")
+    package = {
+        o.uri.rsplit("/", 1)[-1]: o for o in ctx.phase_manifest(Phase.ASSETS).outputs if "/assets/" in o.uri
+    }
+
+    def asset(name: str) -> Path | None:  # a plan file name (assets_v3/x.webm) -> the package's copy
+        f = package.get(name.rsplit("/", 1)[-1])
+        return ctx.fetch(f, f"assets/{name.rsplit('/', 1)[-1]}") if f else None
+
     out = check_final(mounted(ctx, _original(ctx)), mounted(ctx, edited[0]), eff, plan,
-                      [(r.start, r.end) for r in decisions.retakes], validation)  # fmt: skip
+                      [(r.start, r.end) for r in decisions.retakes], validation,
+                      face_model=_face_model(), asset=asset,
+                      enforce_metrics=os.environ.get("SHREE_QC_ENFORCE_METRICS") == "on")  # fmt: skip
     if out.sheet is not None:
         cv2.imwrite(str(ctx.out_dir / "qc_stills.jpg"), out.sheet, [cv2.IMWRITE_JPEG_QUALITY, 92])
     return {"video": ctx.args.video_id, "run": ctx.args.run_id, "render": edited[0].uri, "result": verdict(out.checks),
-            "checks": [c.__dict__ for c in out.checks], "stills": out.stills, "joins": out.joins}  # fmt: skip
+            "checks": [c.__dict__ for c in out.checks], "stills": out.stills, "joins": out.joins,
+            "metrics": out.metrics}  # fmt: skip
 
 
 def work(ctx: JobContext) -> None:

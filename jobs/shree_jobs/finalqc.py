@@ -1,4 +1,4 @@
-# ruff: noqa: E501
+# ruff: noqa: E501, N803, N806
 """Final QC (M2-06): the delivered render against the ORIGINAL recording, frame by frame.
 
 The checks the laptop QC (``dev_run qc``) made, moved here unchanged so qc-job and the laptop run the
@@ -9,10 +9,17 @@ frame index with exact BT.709 colour, never by ``-ss`` seeking.
 
 #25 integrity (``framecheck``): H.264 High profile, a bitrate floor, and no duplicated or dropped frame
 around any cut or render chunk join.
+
+#25 picture metrics (``qcmetrics``) on the same samples, per region, against the original passed through
+the plan's own full-frame looks: effect-free PSNR and shift, reading colour per channel, skin L*/hue,
+overlay ΔE, detail (hair, hands/cards, eyes), high-frequency energy (face, hair, hands), halo, banding,
+SSIM, and flicker at render chunk joins. Reported in ``metrics``; FAIL only with ``enforce_metrics``.
 """
 
 from __future__ import annotations
 
+import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -27,6 +34,7 @@ class FinalQc:
     checks: list[Check]
     stills: list[dict[str, Any]] = field(default_factory=list)
     joins: list[dict[str, Any]] = field(default_factory=list)  # joins with a duplicated or dropped frame
+    metrics: dict[str, Any] = field(default_factory=dict)  # #25 part 2: per metric min/median/max
     sheet: np.ndarray | None = None  # original left, delivered right
 
 
@@ -53,11 +61,17 @@ def _block(x: np.ndarray) -> float:
 
 def check_final(
     original: Path, final: Path, eff: dict[str, Any], plan: dict[str, Any],
-    retakes: list[tuple[float, float]], validation: dict[str, Any],
+    retakes: list[tuple[float, float]], validation: dict[str, Any], *,
+    face_model: Path | None = None, asset: Callable[[str], Path | None] | None = None,
+    enforce_metrics: bool = False,
 ) -> FinalQc:  # fmt: skip
-    """``retakes``: the run's decisions; ``validation``: assets' validation.json ({} if none)."""
+    """``retakes``: the run's decisions; ``validation``: assets' validation.json ({} if none);
+    ``face_model``: MediaPipe face landmarker (regions); ``asset``: plan file name -> local file (overlay
+    colours); ``enforce_metrics``: picture metrics past their limits FAIL (else WARN "would FAIL")."""
     import cv2
     from shree_media.probe import probe
+
+    from shree_jobs import qcmetrics as qm
 
     fps = float(eff["fps"])
     keeps = [(k["start"], k["end"]) for k in plan["keepRanges"]]
@@ -117,12 +131,16 @@ def check_final(
     for k in range(8):
         if clear:
             samples.append((clear[round(k * (len(clear) - 1) / 7)], "reading"))
-    W, H = fi.width, fi.height  # noqa: N806
+    W, H = fi.width, fi.height
     regions = {
         "top (hair/face)": (W // 4, 0, 3 * W // 4, H // 2),
         "bottom (hands/cards)": (W // 5, H // 2, 4 * W // 5, H),
     }
     rows, sheet = [], []
+    col = qm.Collector(enforce=enforce_metrics)
+    find_face = qm.face_points(face_model)
+    ref = qm.looks(eff, _pro_lut(original, eff, oi.width, oi.height))
+    layers = _static_layers(eff, asset, W, H)
     for e, kind in samples:
         f, o = _frame(final, e, W, H), _frame(original, to_source(e), oi.width, oi.height)
         if o.shape != f.shape:
@@ -134,6 +152,13 @@ def check_final(
         }
         rows.append({"edit_frame": e, "source_frame": to_source(e), "kind": kind, "bgr_shift": shift, "detail": det,
                      "blockiness": round(_block(f) - _block(o), 3)})  # fmt: skip
+        if kind.startswith("effect-free"):
+            col.add("effect_free_psnr_db", qm.psnr(f, o))
+            col.add("effect_free_shift", max(abs(v) for v in qm.channel_shift(f, o)))
+        else:
+            rows[-1]["metrics"] = _reading_metrics(
+                col, f, o, ref(o), find_face(o), layers, to_source(e) / fps
+            )
         cx0, cy0 = max(0, W // 2 - 320), H // 6
         cx1, cy1 = min(W, cx0 + 640), min(H, cy0 + 360)
         sheet.append(
@@ -156,6 +181,29 @@ def check_final(
     checks.append(
         Check("no blockiness", "PASS" if bl <= 0.05 else "WARN", f"8x8 edge ratio +{bl:.3f} vs original")
     )
+    for g in [g for g in eff.get("graphics", []) if g.get("type") == "info_card"][
+        :3
+    ]:  # overlay colours: cards
+        _card_delta_e(col, g, final, original, to_source, nb, fps, W, H, oi, ref, asset)
+    _flicker(col, final, original, keeps, fps, nb, W, H, oi, ref, eff, broll + graphics)
+    checks += [
+        col.check("effect-free sections: PSNR", "effect_free_psnr_db", "min", " dB"),
+        col.check("effect-free sections: mean channel shift", "effect_free_shift", "max", " levels"),
+        col.check(
+            "reading colour vs graded original (per channel)", "reading_channel_shift", "max", " levels"
+        ),
+        col.check("skin not paler (L* rise)", "skin_dL", "max", " L*"),
+        col.check("skin hue shift", "skin_hue_deg", "max", "°"),
+        col.check("overlay colours (ΔE)", "overlay_dE", "max"),
+        col.check("detail kept: lowest region (hair, hands/cards, eyes)", "detail_min", "min"),
+        col.check("detail kept: highest region (over-sharpening)", "detail_max", "max"),
+        col.check("high-frequency energy (face, hair, hands)", "hf_ratio", "min"),
+        col.check("halo/ringing vs original", "halo_excess", "max"),
+        col.check("banding on flat areas vs original", "banding_excess", "max"),
+        col.check("SSIM vs graded original (background, hands/cards)", "ssim", "min"),
+        col.check("flicker at render chunk joins", "flicker", "max", " levels"),
+    ]
+
     from shree_media.beauty.runner import CHUNK_S
 
     from shree_jobs.framecheck import continuity, encode_checks, encode_info
@@ -168,4 +216,192 @@ def check_final(
         skip=broll + graphics + zoomed_spans,
     )  # fmt: skip
     checks.append(join_check)
-    return FinalQc(checks, rows, joins=bad_joins, sheet=np.vstack(sheet) if sheet else None)
+    return FinalQc(
+        checks,
+        rows,
+        joins=bad_joins,
+        sheet=np.vstack(sheet) if sheet else None,
+        metrics={
+            "values": col.summary(),
+            "enforced": enforce_metrics,
+            "thresholds": {k: {"limit": v[0], "op": v[1], "agreed": v[2]} for k, v in qm.THRESHOLDS.items()},
+        },
+    )
+
+
+# ---- #25 part 2 helpers ----------------------------------------------------------------------------
+
+
+def _pro_lut(original: Path, eff: dict[str, Any], w: int, h: int) -> np.ndarray | None:
+    """The pro grade LUT the render measured, measured the same way on the original (None: no grade)."""
+    grd = (eff.get("pro") or {}).get("grade") or {}
+    if not grd.get("enabled"):
+        return None
+    from shree_media.render.pro_pass import build_luts, measure
+
+    lut, _ = build_luts(grd, measure(original, grd["range"][0], grd["range"][1], w, h))
+    return lut
+
+
+def _static_layers(
+    eff: dict[str, Any], asset: Callable[[str], Path | None] | None, w: int, h: int
+) -> list[dict[str, Any]]:
+    """Full-frame static overlays (branding, logo): BGRA image, opacity, active source ranges."""
+    import cv2
+
+    out = []
+    for layer in eff.get("static_layers", []):
+        path = asset(layer["file"]) if asset else None
+        img = cv2.imread(str(path), cv2.IMREAD_UNCHANGED) if path else None
+        if img is None or img.ndim != 3 or img.shape[2] != 4:
+            continue
+        if img.shape[:2] != (h, w):
+            img = cv2.resize(img, (w, h), interpolation=cv2.INTER_AREA)
+        m = re.search(r"(\d+)\s*%\s*opacity", layer.get("content", ""))
+        out.append({"img": img.astype(np.float32), "opacity": int(m.group(1)) / 100 if m else 1.0,
+                    "ranges": layer.get("ranges", [])})  # fmt: skip
+    return out
+
+
+def _flat_opaque(img: np.ndarray) -> np.ndarray:
+    import cv2
+
+    g = cv2.cvtColor(img[:, :, :3].astype(np.uint8), cv2.COLOR_BGR2GRAY).astype(np.float32)
+    var = cv2.blur(g * g, (9, 9)) - cv2.blur(g, (9, 9)) ** 2
+    core = cv2.erode((img[:, :, 3] >= 250).astype(np.uint8), np.ones((5, 5), np.uint8)).astype(bool)
+    return core & (var < 2.0)
+
+
+def _reading_metrics(col: Any, f: np.ndarray, o: np.ndarray, og: np.ndarray, pts: np.ndarray | None,
+                     layers: list[dict[str, Any]], t: float) -> dict[str, Any]:  # fmt: skip
+    from shree_jobs import qcmetrics as qm
+
+    active = [layer for layer in layers if any(a <= t <= b for a, b in layer["ranges"])]
+    over = np.zeros(f.shape[:2], bool)
+    for layer in active:
+        over |= layer["img"][:, :, 3] > 0
+    R = qm.regions(f.shape, pts, over)
+    m: dict[str, Any] = {"face": pts is not None}
+    m["channel_shift"] = qm.channel_shift(f, og, R.background)
+    col.add("reading_channel_shift", max(abs(v) for v in m["channel_shift"]))
+    if R.skin is not None and R.skin.sum() > 500:
+        m["skin_dL"], m["skin_hue_deg"] = qm.skin_change(f, o, R.skin)
+        col.add("skin_dL", m["skin_dL"])
+        col.add("skin_hue_deg", m["skin_hue_deg"])
+    for name, mask in (("hair", R.hair), ("hands", R.hands), ("eyes", R.eyes)):
+        if mask is not None and mask.sum() > 500:
+            r = qm.detail_ratio(f, og, mask)
+            m[f"detail_{name}"] = round(r, 4)
+            col.add("detail_min", r)
+            col.add("detail_max", r)
+            col.add(f"detail_{name}", r)
+    for name, mask in (("face", R.face), ("hair", R.hair), ("hands", R.hands)):
+        if mask is not None and mask.sum() > 500:
+            r = qm.hf_ratio(f, og, mask)
+            m[f"hf_{name}"] = round(r, 4)
+            col.add("hf_ratio", r)
+            col.add(f"hf_{name}", r)
+    edges = qm.strong_edges(og, R.hair | R.hands | R.background)
+    if edges.sum() > 200:
+        m["halo_excess"] = qm.halo(f, edges) / max(qm.halo(og, edges), 1e-6) - 1
+        col.add("halo_excess", m["halo_excess"])
+    flat = qm.flat_areas(og, R.background)
+    if flat.sum() > 2000:
+        m["banding_excess"] = qm.banding(f, flat) - qm.banding(og, flat)
+        col.add("banding_excess", m["banding_excess"])
+    m["ssim"] = qm.ssim(f, og, R.background | R.hands)
+    col.add("ssim", m["ssim"])
+    for layer in active:
+        mask = _flat_opaque(layer["img"])
+        if mask.sum() > 200:
+            a = layer["opacity"]
+            expected = a * layer["img"][:, :, :3] + (1 - a) * og
+            col.add("overlay_dE", qm.delta_e(f, expected, mask))
+    return {k: (round(v, 4) if isinstance(v, float) else v) for k, v in m.items()}
+
+
+def _card_frame(path: Path, n: int) -> np.ndarray | None:
+    """Frame ``n`` of a VP9 card with its alpha, BGRA (None if it cannot be decoded)."""
+    import json as _json
+
+    from shree_media.ffmpeg import FFmpegError, run_bytes, run_tool
+
+    try:
+        st = _json.loads(run_tool(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                                   "stream=width,height", "-of", "json", str(path)]))["streams"][0]  # fmt: skip
+        w, h = int(st["width"]), int(st["height"])
+        raw = run_bytes(["ffmpeg", "-v", "error", "-nostdin", "-c:v", "libvpx-vp9", "-i", str(path), "-vf",
+                         f"select=eq(n\\,{n})", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "bgra", "-"])  # fmt: skip
+    except (FFmpegError, KeyError, IndexError, ValueError):
+        return None
+    if len(raw) != w * h * 4:
+        return None
+    return np.frombuffer(raw, np.uint8).reshape(h, w, 4).astype(np.float32)
+
+
+def _card_delta_e(col: Any, g: dict[str, Any], final: Path, original: Path, to_source: Callable[[int], int], nb: int,
+                  fps: float, W: int, H: int, oi: Any, ref: Callable[[np.ndarray], np.ndarray],
+                  asset: Callable[[str], Path | None] | None) -> None:  # fmt: skip
+    import cv2
+
+    path = asset(g["file"]) if asset else None
+    if path is None:
+        return
+    mid = (g["source_start"] + g["source_end"]) / 2
+    e = next((i for i in range(nb) if to_source(i) / fps >= mid), None)
+    if e is None:
+        return
+    card = _card_frame(path, max(0, round((to_source(e) / fps - g["source_start"]) * fps)))
+    if card is None:
+        return
+    sx, sy = W / 1920, H / 1080  # overlay x/y are authored on 1920x1080
+    x, y = round(g["x"] * sx), round(g["y"] * sy)
+    w, h = round(g["width"] * sx), round(g["height"] * sy)
+    if card.shape[:2] != (h, w):
+        card = cv2.resize(card, (w, h), interpolation=cv2.INTER_AREA)
+    if x < 0 or y < 0 or x + w > W or y + h > H:
+        return
+    f = _frame(final, e, W, H)[y : y + h, x : x + w]
+    o = _frame(original, to_source(e), oi.width, oi.height)
+    if o.shape[:2] != (H, W):
+        o = cv2.resize(o, (W, H), interpolation=cv2.INTER_AREA)
+    og = ref(o)[y : y + h, x : x + w]
+    mask = _flat_opaque(card)
+    if mask.sum() > 200:
+        from shree_jobs import qcmetrics as qm
+
+        alpha = card[:, :, 3:] / 255.0
+        col.add("overlay_dE", qm.delta_e(f, alpha * card[:, :, :3] + (1 - alpha) * og, mask))
+
+
+def _flicker(col: Any, final: Path, original: Path, keeps: list[tuple[float, float]], fps: float, nb: int, W: int,
+             H: int, oi: Any, ref: Callable[[np.ndarray], np.ndarray], eff: dict[str, Any],
+             skip: list[tuple[float, float]], limit: int = 12) -> None:  # fmt: skip
+    """Mean colour step across each render chunk join, render vs the graded original (chunks graded
+    alike: the steps agree)."""
+    import cv2
+    from shree_media.beauty.runner import CHUNK_S
+
+    from shree_jobs.framecheck import edit_to_source, joins, read_frames
+
+    to_source = edit_to_source(keeps, fps)
+    beauty = [tuple(r) for r in (eff.get("beauty") or {}).get("ranges", [])]
+    done = 0
+    for e, kind in joins(keeps, fps, nb, max(1, round(CHUNK_S * fps))):
+        if kind != "chunk join" or e < 1 or done >= limit:
+            continue
+        t = to_source(e) / fps
+        if not any(a + 1 <= t <= b - 1 for a, b in beauty) or any(a - 0.6 <= t <= b + 0.6 for a, b in skip):
+            continue
+        fr = read_frames(final, e - 1, e + 1, W, H)
+        s = to_source(e - 1)
+        orr = read_frames(original, s, s + 2, oi.width, oi.height)
+        if len(fr) != 2 or len(orr) != 2:
+            continue
+        if orr[0].shape[:2] != (H, W):
+            orr = [cv2.resize(x, (W, H), interpolation=cv2.INTER_AREA) for x in orr]
+        df = fr[1].reshape(-1, 3).astype(np.float32).mean(0) - fr[0].reshape(-1, 3).astype(np.float32).mean(0)
+        g0, g1 = ref(orr[0]), ref(orr[1])
+        do = g1.reshape(-1, 3).mean(0) - g0.reshape(-1, 3).mean(0)
+        col.add("flicker", float(np.abs(df - do).max()))
+        done += 1
