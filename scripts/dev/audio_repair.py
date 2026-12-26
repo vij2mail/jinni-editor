@@ -57,6 +57,11 @@ Owner-approved transient rule (Dec 2026): isolated events under 100 ms (no other
 ORIGINAL itself exceeds full scale (table knocks, card taps) are left out of the distortion residual
 (+-5 ms), listed one by one in the QC report, and may be reduced by at most 12 dB.
 
+Owner-approved gain rides (``--approved-ride VIDEO START END DB``): a span of the reading lowered by a fixed
+amount with 40 ms fades (Scorpio: the emphasised "obstacle" at 420.30-421.25 s, -7 dB, approved Dec 2026).
+The ride is part of the intended gain, so the distortion check still measures only the limiter; each ride is
+recorded in the QC report (``rebuild.approved_rides``).
+
 Each check window's QC entry (``reading_windows``) says where a residual comes from: before the encode
 (gain + limiter) or the AAC encode itself, how far the reference goes above full scale, the worst second.
 
@@ -256,6 +261,36 @@ def gain_points(r0: float, r1: float, ramp: float, g_reading: float, opening_end
     go = 10 ** (g_opening / 20)
     b = opening_end
     return [(r0, 1.0), (r0 + ramp, go), (b - ramp / 2, go), (b + ramp / 2, gr), (r1 - ramp, gr), (r1, 1.0)]
+
+
+#: owner-approved gain rides (Dec 2026): a span of the reading lowered by a fixed amount with short fades, for
+#: one emphasised word far louder than the rest of the narration (Scorpio, "obstacle" at 420.3 s). Part of the
+#: intended gain: the distortion check compares with the original at this gain, so it still measures only
+#: what the limiter does; each ride is recorded in the QC report
+RIDE_FADE_S = 0.040
+RIDE_MAX_DB = 12.0
+
+
+def with_rides(
+    points: list[tuple[float, float]], rides: list[tuple[float, float, float]]
+) -> list[tuple[float, float]]:
+    """``points`` (``gain_points``) with each approved ride (start s, end s, dB <= 0) applied: the gain there
+    times the ride, ``RIDE_FADE_S`` fades outside the span. A ride must sit where the gain is constant."""
+    if not rides:
+        return points
+    ts, vs = zip(*points, strict=True)
+    base = lambda t: float(np.interp(t, ts, vs, left=1.0, right=1.0))  # noqa: E731
+    out = list(points)
+    for a, b, db in rides:
+        lo, hi = a - RIDE_FADE_S, b + RIDE_FADE_S
+        if abs(base(lo) - base(hi)) > 1e-9 or any(lo <= t <= hi for t in ts):
+            raise RepairError(
+                f"approved ride {a}-{b} s overlaps a gain change: rides must sit inside one segment"
+            )
+        r = 10 ** (db / 20)
+        g = base(a)
+        out += [(lo, g), (a, g * r), (b, g * r), (hi, g)]
+    return sorted(out)
 
 
 def piecewise_expr(points: list[tuple[float, float]], outside: float = 1.0) -> str:
@@ -492,7 +527,7 @@ def _check_points(r0: float, r1: float, ramp: float) -> tuple[list[float], float
 
 def _attempt(edit: Path, out: Path, mode: str, r0: float, r1: float, *, target: float, tp: float, ramp: float,
              original: Path | None, bitrate: str, max_tries: int, extra_filter: str,
-             opening_end: float | None = None) -> Report:  # fmt: skip
+             opening_end: float | None = None, rides: list[tuple[float, float, float]] | None = None) -> Report:  # fmt: skip
     rep = Report(str(edit), str(out), (r0, r1), target, tp, mode)
     sr, dur = audio_info(edit)
     rep.sample_rate = sr
@@ -552,8 +587,20 @@ def _attempt(edit: Path, out: Path, mode: str, r0: float, r1: float, *, target: 
                        "original_segments": {k: loudness(original, *v) for k, v in segs.items()},
                        "gain_passes": []}  # fmt: skip
 
+        rides = list(rides or [])
+        for a_, b_, db_ in rides:
+            if not (r0 + ramp < a_ < b_ < r1 - ramp) or not (-RIDE_MAX_DB <= db_ < 0) or b_ - a_ > 5.0:
+                raise RepairError(
+                    f"approved ride {a_}-{b_} s {db_} dB: must lie in the reading, last <= 5 s, -{RIDE_MAX_DB}..0 dB"
+                )
+        rep.rebuild["approved_rides"] = [
+            {"start_s": a_, "end_s": b_, "gain_db": db_, "fade_s": RIDE_FADE_S} for a_, b_, db_ in rides
+        ]
+
         def gpoints() -> list[tuple[float, float]]:
-            return gain_points(r0, r1, ramp, seg_gain["reading"], opening_end, seg_gain.get("opening"))
+            return with_rides(
+                gain_points(r0, r1, ramp, seg_gain["reading"], opening_end, seg_gain.get("opening")), rides
+            )
 
     limit = tp - LIMITER_HEADROOM_DB  # lowered by 0.5 dB per try while the AAC encode still peaks too high
     # the timing reference: the original itself in source mode (the edit's reading went through the voice chain)
@@ -764,7 +811,8 @@ def _attempt(edit: Path, out: Path, mode: str, r0: float, r1: float, *, target: 
 
 def repair(edit: Path, out: Path, r0: float, r1: float, *, target: float = -16.0, tp: float = -1.5,
            ramp: float = 0.25, original: Path | None = None, mode: str = "source", bitrate: str = "320k",
-           max_tries: int = 4, extra_filter: str = "", opening_end: float | None = None) -> Report:  # fmt: skip
+           max_tries: int = 4, extra_filter: str = "", opening_end: float | None = None,
+           rides: list[tuple[float, float, float]] | None = None) -> Report:  # fmt: skip
     """``extra_filter`` is only for tests (it simulates an ffmpeg build whose processing adds a delay).
     ``auto``: ``edit`` first; ``rebuild`` (with ``original``) when that fails a check."""
     edit, out = edit.resolve(), out.resolve()
@@ -777,7 +825,7 @@ def repair(edit: Path, out: Path, r0: float, r1: float, *, target: float = -16.0
     if mode not in MODES:
         raise RepairError(f"unknown mode {mode}")
     kw = {"target": target, "tp": tp, "ramp": ramp, "original": original, "bitrate": bitrate,
-          "max_tries": max_tries, "extra_filter": extra_filter, "opening_end": opening_end}  # fmt: skip
+          "max_tries": max_tries, "extra_filter": extra_filter, "opening_end": opening_end, "rides": rides}  # fmt: skip
     order = ["source", "edit", "rebuild"] if mode == "auto" else [mode]
     if original is None:
         order = [m for m in order if m == "edit"] or order
@@ -862,7 +910,8 @@ def _reading_of(edit: Path, review: Path) -> tuple[float, float, Path, str]:
 
 def batch(hq: Path, orig: Path, review: Path, *, target: float, tp: float, names: tuple[str, ...] = BATCH,
           mode: str = "source", tolerance_lu: float = 1.0, wait_s: float = 0, poll_s: float = 600,
-          sleep: Callable[[float], None] = time.sleep, suffix: str = SUFFIX) -> dict[str, dict[str, object]]:  # fmt: skip
+          sleep: Callable[[float], None] = time.sleep, suffix: str = SUFFIX,
+          rides: dict[str, list[tuple[float, float, float]]] | None = None) -> dict[str, dict[str, object]]:  # fmt: skip
     """Measure every finished render; repair the ones whose reading is off target or peaks too high, into
     ``<stem><suffix>.mp4`` (never overwriting; a new ``suffix`` such as ``-audiofix2`` makes new versions
     next to earlier repairs). The shared pre-produced opening at the start of the reading is found by
@@ -909,7 +958,7 @@ def batch(hq: Path, orig: Path, review: Path, *, target: float, tp: float, names
                         base["shared_opening_end_s"] = opening
                         print(f"{name}: shared opening ends at {opening} s", flush=True)
                         rep = repair(edit, out, r0, r1, target=target, tp=tp, original=original, mode=mode,
-                                     opening_end=opening)  # fmt: skip
+                                     opening_end=opening, rides=(rides or {}).get(name))  # fmt: skip
                         results[name] = {"status": "repaired" if rep.passed else "repair FAILED (nothing written)", **base,
                                          "out": str(out) if rep.passed else None, "mode": rep.mode, "original": str(original),
                                          "after_reading": rep.after_reading, "after_whole": rep.after_whole,
@@ -956,15 +1005,20 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--opening-end", type=float, help="single edit: end (s) of a shared opening that gets its own gain"
     )
+    ap.add_argument("--approved-ride", nargs=4, action="append", default=[], metavar=("VIDEO", "START", "END", "DB"),
+                    help="owner-approved: lower START-END s of VIDEO's reading by DB (< 0) with 40 ms fades; repeatable")  # fmt: skip
     ap.add_argument("--videos", nargs="+", metavar="NAME", default=list(BATCH), choices=list(BATCH),
                     help="with --batch: only these videos (default: all six)")  # fmt: skip
     ap.add_argument(
         "--wait-hours", type=float, default=0, help="with --batch: keep waiting for renders still missing"
     )
     a = ap.parse_args(argv)
+    if unknown := {r[0] for r in a.approved_ride} - set(BATCH):
+        ap.error(f"--approved-ride for unknown video(s): {sorted(unknown)}")
     if a.batch:
         res = batch(
             a.hq_dir, a.originals, a.review, target=a.target, tp=a.tp, mode=a.mode, names=tuple(a.videos), suffix=a.suffix,
+            rides={v: [(float(x), float(y), float(d)) for n_, x, y, d in a.approved_ride if n_ == v] for v in {r[0] for r in a.approved_ride}},
             wait_s=a.wait_hours * 3600,
         )  # fmt: skip
         for n, r in res.items():
