@@ -335,3 +335,40 @@ def test_rel_paths() -> None:
     assert render._rel("gs://b/v/6-render/shimmer/attempt-1.0/task-003/beauty_0001_000060_000120.mp4") == (
         "beauty_0001_000060_000120.mp4"
     )
+
+
+def test_an_audio_hold_is_permanent_and_keeps_its_report(
+    setup: tuple[LocalStorage, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only the audio QC failed: the render is not published, not retried, and the moments to decide on
+    are kept next to the failure record (M2-13)."""
+    import importlib
+
+    from shree_media.mastering import source as srcaudio
+
+    rr = importlib.import_module("shree_media.render.render")
+
+    real = srcaudio.check
+
+    def held(*a: Any, **k: Any) -> srcaudio.Check:
+        rep = real(*a, **k)
+        rep.suggested_rides = [
+            {"start": 18.0, "end": 18.2, "gain_db": -4.0, "over_ceiling_db": 4.0, "why": "test"}
+        ]
+        rep.problems.append("held for a decision: 1 moment(s) listed in suggested_rides")
+        rep.passed = False
+        return rep
+
+    monkeypatch.setattr(rr.srcaudio, "check", held)
+    s, d = setup
+    package(s, d, pro=False)
+    run_stage(s, "shimmer", 5)
+    ev = MemoryEvents()
+    assert run_stage(s, None, 1, ev) == [JobStatus.FAILED]  # returned, not raised: Cloud Run does not retry
+    (e,) = [x for x in ev.events if x.status is JobStatus.FAILED]
+    assert e.permanent and "audio QC held the render" in (e.error or "")
+    held_files = [u for u in s.list(f"{WORK}/6-render/") if ".audio-held-task-" in u]
+    assert len(held_files) == 1
+    rep = json.loads(s.read_bytes(held_files[0]))
+    assert rep["qc"]["suggested_rides"][0]["start"] == 18.0 and rep["mode"] == "source"
+    assert not [u for u in s.list(f"{WORK}/6-render/") if u.endswith("_edited.mp4")]

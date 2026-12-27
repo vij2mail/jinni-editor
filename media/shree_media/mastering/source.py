@@ -124,6 +124,7 @@ class Spec:
     rides: list[tuple[float, float, float]] = field(default_factory=list)
     target: float = -16.0
     tp: float = -1.5
+    accepts: list[tuple[float, float]] = field(default_factory=list)  # owner-accepted peak moments (source s)
 
     @classmethod
     def from_plan(cls, plan: dict[str, Any]) -> Spec:
@@ -132,8 +133,9 @@ class Spec:
             raise MasteringError("the plan has no pro.audio.source block (audio_segments.json missing?)")
         segs = [Segment(s["kind"], float(s["start"]), float(s["end"])) for s in src["segments"]]
         rides = [(float(r["start"]), float(r["end"]), float(r["gain_db"])) for r in src.get("rides", [])]
+        accepts = [(float(r["start"]), float(r["end"])) for r in src.get("accepts", [])]
         return cls((segs[0].start, segs[-1].end), segs, rides, float(src.get("target_lufs", -16.0)),
-                   float(src.get("max_true_peak_dbtp", -1.5)))  # fmt: skip
+                   float(src.get("max_true_peak_dbtp", -1.5)), accepts)  # fmt: skip
 
     def points(self) -> list[tuple[float, float]]:
         r0, r1 = self.reading
@@ -336,6 +338,7 @@ class Check:
     noise: list[dict[str, Any]] = field(default_factory=list)
     rides: list[dict[str, Any]] = field(default_factory=list)
     suggested_rides: list[dict[str, Any]] = field(default_factory=list)
+    accepted: list[dict[str, Any]] = field(default_factory=list)
     duration_s: tuple[float, float] = (0.0, 0.0)
 
     def to_json(self) -> dict[str, Any]:
@@ -437,15 +440,25 @@ def check(out: Path, reference: Path, spec: Spec, cuts: Cuts, limiter_dbfs: floa
                 )
         for x0, x1 in spans:
             keep[x0 : min(x1, m)] = False
+        accepted = []
+        if spec.accepts:  # owner-accepted moments leave the residual, nothing else does
+            src_t = cuts.source_time(at + np.arange(m) / SR)
+            for s0, s1 in spec.accepts:
+                hit = (src_t >= s0) & (src_t <= s1)
+                if hit.any():
+                    keep &= ~hit
+                    accepted.append({"start": s0, "end": s1})
         res = residual_db(a_s[:m][keep], b[:m][keep], 0.0) if keep.any() else residual_db(a_s[:m], b[:m], 0.0)
         rep.windows.append({"edit_s": at, "seconds": round(n, 3), "lag_samples": lag, "residual_db": round(res, 1),
                             "residual_all_samples_db": round(residual_db(a_s[:m], b[:m], 0.0), 1),
-                            "transients": events[:50], "transients_left_out": sum(1 for e in events if e["left_out"])})  # fmt: skip
+                            "transients": events[:50], "transients_left_out": sum(1 for e in events if e["left_out"]),
+                            "accepted_moments": accepted})  # fmt: skip
         if lag != 0:
             rep.problems.append(f"audio shifted by {lag} samples at {at} s")
         if res > RESIDUAL_MAX_DB:
             rep.problems.append(f"distortion at {at} s: residual {res:.1f} dB (max {RESIDUAL_MAX_DB})")
-            rep.suggested_rides += _suggest(a_s[:m], limiter_dbfs, at, cuts)
+            rep.suggested_rides += [x for x in _suggest(a_s[:m], limiter_dbfs, at, cuts)
+                                    if not any(s0 <= x["start"] and x["end"] <= s1 for s0, s1 in spec.accepts)]  # fmt: skip
     r0, r1 = spec.reading
     for s, e in ((0.0, r0 - RAMP_S - 0.1), (r1 + RAMP_S + 0.1, cuts.franges[-1][1] / cuts.fps - 0.05)):
         span = cuts.edit_span(s, e) if e - s >= 0.5 else None
@@ -465,6 +478,7 @@ def check(out: Path, reference: Path, spec: Spec, cuts: Cuts, limiter_dbfs: floa
             rep.problems.append(f"protected section {a:.2f}-{b:.2f} s changed: {c['rms_change_db']:+.2f} dB RMS "
                                 f"(allowed -{allowed:.2f}..+{PROTECTED_MAX_RISE_DB}), correlation {c['correlation']}")  # fmt: skip
     rep.rides = [{"start": a, "end": b, "gain_db": db, "fade_s": RIDE_FADE_S} for a, b, db in spec.rides]
+    rep.accepted = [{"start": a, "end": b} for a, b in spec.accepts]
     if rep.suggested_rides:
         rep.problems.append(
             f"held for a decision: {len(rep.suggested_rides)} suggested gain ride(s), none applied"

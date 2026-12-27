@@ -1,5 +1,44 @@
 {
   "$defs": {
+    "AudioAccept": {
+      "additionalProperties": false,
+      "description": "An owner-approved peak moment (M2-13): QC held the render because the limiter reshaped this short span\nbeyond the distortion limit; a person listened and accepted it as delivered. Only this span leaves the\ndistortion residual (the rest of its window must still pass); it is listed in the QC report.",
+      "properties": {
+        "approved_by": {
+          "description": "who listened and accepted it",
+          "minLength": 1,
+          "title": "Approved By",
+          "type": "string"
+        },
+        "end": {
+          "minimum": 0,
+          "title": "End",
+          "type": "number"
+        },
+        "note": {
+          "default": "",
+          "title": "Note",
+          "type": "string"
+        },
+        "reason": {
+          "default": "",
+          "title": "Reason",
+          "type": "string"
+        },
+        "start": {
+          "minimum": 0,
+          "title": "Start",
+          "type": "number"
+        }
+      },
+      "required": [
+        "start",
+        "end",
+        "approved_by"
+      ],
+      "title": "AudioAccept",
+      "type": "object"
+    },
     "AudioRide": {
       "additionalProperties": false,
       "description": "An owner-approved gain ride (Dec 2026, Scorpio's emphasised 'obstacle'): this span of the narration\nlowered by ``gain_db`` with 40 ms fades. Never set by a node or by QC: QC only suggests one and holds the\nrender until a person adds it here.",
@@ -1459,6 +1498,14 @@
       "additionalProperties": false,
       "description": "Source-faithful audio for ``HQ_1080`` (M2-13, Dec 2026): the reading's segments (the shared opening,\nher narration) each get one static gain to ``target_lufs``; no EQ, noise reduction or compressor; peaks\nto ``max_true_peak_dbtp``; owner-approved gain rides from the decisions. Original-clock seconds.",
       "properties": {
+        "accepts": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/AudioAccept"
+          },
+          "title": "Accepts",
+          "type": "array"
+        },
         "max_true_peak_dbtp": {
           "default": -1.5,
           "maximum": 0,

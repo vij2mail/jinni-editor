@@ -168,6 +168,7 @@ def build(
             "segments": [x.model_dump(mode="json") for x in seg.segments],
             "opening": seg.opening.model_dump(mode="json") if seg.opening else None,
             "rides": [r.model_dump(mode="json") for r in inp.decisions.audio_rides],
+            "accepts": [r.model_dump(mode="json") for r in inp.decisions.audio_accepts],
         }
     base["pro"] = pro
     effects = EffectsPlan.model_validate(base)

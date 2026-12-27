@@ -12,7 +12,7 @@ from typing import Annotated, Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from shree_contracts.analysis import AudioSegment, OpeningMatch
-from shree_contracts.decisions import AudioRide
+from shree_contracts.decisions import AudioAccept, AudioRide
 from shree_contracts.plan import KeepRange, Sha256, VideoId
 
 Seconds = Annotated[float, Field(ge=0)]
@@ -397,6 +397,7 @@ class SourceAudio(_Model):
     segments: list[AudioSegment] = Field(min_length=1)
     opening: OpeningMatch | None = None
     rides: list[AudioRide] = []
+    accepts: list[AudioAccept] = []
     target_lufs: float = Field(default=-16.0, le=-10, ge=-30)
     max_true_peak_dbtp: float = Field(default=-1.5, le=0)
 
