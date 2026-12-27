@@ -180,6 +180,47 @@ class Sections(_Header):
         return s.start_frame / self.fps, s.end_frame / self.fps
 
 
+class AudioSegmentKind(StrEnum):
+    OPENING = "opening"  # the pre-produced opening the recordings share (found by a pinned reference)
+    NARRATION = "narration"  # her reading
+
+
+class AudioSegment(_Span):
+    kind: AudioSegmentKind
+
+
+class OpeningMatch(_Model):
+    reference: str = Field(min_length=1, description="id in shree_media/data/openings.json")
+    correlation: float = Field(ge=0, le=1)
+
+
+class AudioSegments(_Header):
+    """``2-analysis/audio_segments.json``: the reading split into the segments that each get their own static
+    gain (Dec 2026: the shared pre-produced opening is ~7 dB louder than her narration). Seconds on the
+    original's clock; together the segments cover the reading of ``sections.json`` exactly."""
+
+    reading: tuple[Seconds, Seconds]
+    segments: list[AudioSegment] = Field(min_length=1)
+    opening: OpeningMatch | None = Field(default=None, description="null: no pinned reference matched")
+    note: str = ""
+
+    @model_validator(mode="after")
+    def _cover_reading(self) -> Self:
+        r0, r1 = self.reading
+        if r1 <= r0:
+            raise ValueError(f"reading end ({r1}) must be after its start ({r0})")
+        pos = r0
+        for seg in self.segments:
+            if abs(seg.start - pos) > 1e-6:
+                raise ValueError(f"segments leave a gap: {seg.kind} starts at {seg.start}, expected {pos}")
+            pos = seg.end
+        if abs(pos - r1) > 1e-6:
+            raise ValueError(f"segments end at {pos}, the reading at {r1}")
+        if (self.opening is None) != all(s.kind == AudioSegmentKind.NARRATION for s in self.segments):
+            raise ValueError("an opening segment needs its reference match, and a match its segment")
+        return self
+
+
 class MediaProbe(_Header):
     """``1-intake/probe.json``: the ORIGINAL recording as ffprobe sees it (frames counted exactly)."""
 

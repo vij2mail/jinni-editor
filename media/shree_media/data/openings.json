@@ -1,0 +1,13 @@
+{
+  "_doc": "Reference recordings of the pre-produced opening that the channel's recordings carry after the disclaimer (Dec 2026: about 66 s, -10.8 LUFS, much louder than her narration). analyze-job matches them to find the opening in a new recording (shree_media.mastering.segments.find_opening) so it gets its own gain. Files live in the library bucket's models/ folder (mounted read-only at $SHREE_MODELS_DIR) and are checked against these SHA-256 pins. A new opening version = one more entry, no code change.",
+  "references": [
+    {
+      "id": "tarot-opening-2027-v1",
+      "path": "openings/tarot-opening-2027-v1.flac",
+      "sha256": "4b7402441b0915642ef5c10d20113ce9b3b58d361daa2045c286068ae8779bd3",
+      "seconds": 66.0,
+      "format": "FLAC, 16 kHz mono",
+      "source": "Capricorn 2027 original (sourceSha256 51c48aa8...), 15.833-81.833 s: the stretch all six Dec 2026 batch recordings share sample for sample after the disclaimer"
+    }
+  ]
+}

@@ -1,5 +1,46 @@
 {
   "$defs": {
+    "AudioRide": {
+      "additionalProperties": false,
+      "description": "An owner-approved gain ride (Dec 2026, Scorpio's emphasised 'obstacle'): this span of the narration\nlowered by ``gain_db`` with 40 ms fades. Never set by a node or by QC: QC only suggests one and holds the\nrender until a person adds it here.",
+      "properties": {
+        "approved_by": {
+          "description": "who listened and approved it",
+          "minLength": 1,
+          "title": "Approved By",
+          "type": "string"
+        },
+        "end": {
+          "minimum": 0,
+          "title": "End",
+          "type": "number"
+        },
+        "gain_db": {
+          "exclusiveMaximum": 0,
+          "minimum": -12,
+          "title": "Gain Db",
+          "type": "number"
+        },
+        "reason": {
+          "default": "",
+          "title": "Reason",
+          "type": "string"
+        },
+        "start": {
+          "minimum": 0,
+          "title": "Start",
+          "type": "number"
+        }
+      },
+      "required": [
+        "start",
+        "end",
+        "gain_db",
+        "approved_by"
+      ],
+      "title": "AudioRide",
+      "type": "object"
+    },
     "BrollDecision": {
       "additionalProperties": false,
       "description": "A B-roll moment: starts with the phrase; the builder ends it where the sentence ends.\n\n``sentence_end`` is the model's reading of where the narration it illustrates stops (end of\nthe sentence's last word); the builder moves it to the pause that follows, or skips the clip\nwhen there is no clear boundary there.",
@@ -155,6 +196,14 @@
   },
   "additionalProperties": false,
   "properties": {
+    "audio_rides": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/AudioRide"
+      },
+      "title": "Audio Rides",
+      "type": "array"
+    },
     "broll": {
       "default": [],
       "items": {

@@ -5,6 +5,7 @@ them to times). The builder does every timing rule itself (snapping, sentence-sy
 pause trimming), so a node never sets a cut or a fade directly.
 """
 
+import itertools
 from typing import Annotated, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -74,6 +75,21 @@ class PanelDecision(_Model):
     sign: str
 
 
+class AudioRide(TimeSpan):
+    """An owner-approved gain ride (Dec 2026, Scorpio's emphasised 'obstacle'): this span of the narration
+    lowered by ``gain_db`` with 40 ms fades. Never set by a node or by QC: QC only suggests one and holds the
+    render until a person adds it here."""
+
+    gain_db: float = Field(ge=-12, lt=0)
+    approved_by: str = Field(min_length=1, description="who listened and approved it")
+
+    @model_validator(mode="after")
+    def _short(self) -> Self:
+        if self.end - self.start > 5.0:
+            raise ValueError(f"a gain ride lasts at most 5 s, got {self.end - self.start:.2f} s")
+        return self
+
+
 class EditDecisions(_Model):
     schemaVersion: int = Field(default=1, ge=1, le=1)  # noqa: N815
     videoId: VideoId  # noqa: N815
@@ -85,3 +101,12 @@ class EditDecisions(_Model):
     sign_panel: PanelDecision | None = None
     subscribe_at: Seconds | None = None
     reading: str = Field(default="", description="e.g. 'Mithun (Gemini) 2027', for the notes")
+    audio_rides: list[AudioRide] = []  # owner-approved only (see AudioRide)
+
+    @model_validator(mode="after")
+    def _rides_apart(self) -> Self:
+        rides = sorted(self.audio_rides, key=lambda r: r.start)
+        for a, b in itertools.pairwise(rides):
+            if b.start < a.end + 0.08:  # two 40 ms fades
+                raise ValueError(f"gain rides {a.start}-{a.end} and {b.start}-{b.end} overlap")
+        return self
