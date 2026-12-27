@@ -1,0 +1,130 @@
+{
+  "$defs": {
+    "AudioSegment": {
+      "additionalProperties": false,
+      "properties": {
+        "end": {
+          "minimum": 0,
+          "title": "End",
+          "type": "number"
+        },
+        "kind": {
+          "$ref": "#/$defs/AudioSegmentKind"
+        },
+        "start": {
+          "minimum": 0,
+          "title": "Start",
+          "type": "number"
+        }
+      },
+      "required": [
+        "start",
+        "end",
+        "kind"
+      ],
+      "title": "AudioSegment",
+      "type": "object"
+    },
+    "AudioSegmentKind": {
+      "enum": [
+        "opening",
+        "narration"
+      ],
+      "title": "AudioSegmentKind",
+      "type": "string"
+    },
+    "OpeningMatch": {
+      "additionalProperties": false,
+      "properties": {
+        "correlation": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Correlation",
+          "type": "number"
+        },
+        "reference": {
+          "description": "id in shree_media/data/openings.json",
+          "minLength": 1,
+          "title": "Reference",
+          "type": "string"
+        }
+      },
+      "required": [
+        "reference",
+        "correlation"
+      ],
+      "title": "OpeningMatch",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "``2-analysis/audio_segments.json``: the reading split into the segments that each get their own static\ngain (Dec 2026: the shared pre-produced opening is ~7 dB louder than her narration). Seconds on the\noriginal's clock; together the segments cover the reading of ``sections.json`` exactly.",
+  "properties": {
+    "note": {
+      "default": "",
+      "title": "Note",
+      "type": "string"
+    },
+    "opening": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/OpeningMatch"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "null: no pinned reference matched"
+    },
+    "reading": {
+      "maxItems": 2,
+      "minItems": 2,
+      "prefixItems": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "minimum": 0,
+          "type": "number"
+        }
+      ],
+      "title": "Reading",
+      "type": "array"
+    },
+    "schemaVersion": {
+      "default": 1,
+      "maximum": 1,
+      "minimum": 1,
+      "title": "Schemaversion",
+      "type": "integer"
+    },
+    "segments": {
+      "items": {
+        "$ref": "#/$defs/AudioSegment"
+      },
+      "minItems": 1,
+      "title": "Segments",
+      "type": "array"
+    },
+    "sourceSha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Sourcesha256",
+      "type": "string"
+    },
+    "videoId": {
+      "pattern": "^[0-9a-f]{32}$",
+      "title": "Videoid",
+      "type": "string"
+    }
+  },
+  "required": [
+    "videoId",
+    "sourceSha256",
+    "reading",
+    "segments"
+  ],
+  "title": "AudioSegments",
+  "type": "object"
+}

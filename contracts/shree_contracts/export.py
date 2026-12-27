@@ -9,6 +9,7 @@ from pydantic import BaseModel
 
 from shree_contracts import (
     AsrTranscript,
+    AudioSegments,
     EditDecisions,
     Edl,
     EffectsPlan,
@@ -40,6 +41,7 @@ MODELS: dict[str, type[BaseModel]] = {
     "analysis-words": Words,
     "analysis-sentences": Sentences,
     "analysis-sections": Sections,
+    "analysis-audio-segments": AudioSegments,
     "analysis-probe": MediaProbe,
     "job-args": JobArgs,
     "job-event": JobEvent,
