@@ -26,6 +26,7 @@ PRESETS = "presets/"
 CHANNEL_REFERENCE = "channel/reference.md"
 LOGO = "branding/logo.png"
 EMBLEMS = "horoscope/"
+MODELS = "models/"  # pinned model files (Whisper, the opening references): SHA-256 in shree_media/data
 EMBLEM_EXTS = (".gif", ".png", ".webp")
 PREFIX_ENV = "SHREE_LIBRARY_PREFIX"
 

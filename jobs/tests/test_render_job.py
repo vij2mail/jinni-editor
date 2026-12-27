@@ -127,6 +127,8 @@ def effects_plan(sha: str, pro: bool) -> dict[str, Any]:
                 "params": json.loads(
                     (ROOT / "media/shree_media/data/preset_pro.json").read_text(encoding="utf-8")
                 )["audio"],
+                # HQ_1080: source-faithful audio (assets-job's audio_segments.json)
+                "source": {"segments": [{"kind": "narration", "start": 2.0, "end": 28.0}], "rides": []},
             },
         },
     }
@@ -152,7 +154,8 @@ def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[LocalStorage
         "-f",
         "lavfi",
         "-i",
-        f"anoisesrc=d={DUR}:c=pink:r=48000:a=0.2:seed=3",
+        # speech-like crest factor (a pink-noise test signal would sit in the limiter at -16 LUFS)
+        f"aevalsrc=0.1*sin(2*PI*220*t)*(0.6+0.4*sin(2*PI*0.7*t))+0.01*(random(0)-0.5):s=48000:d={DUR}",
         "-c:v",
         "libx264",
         "-preset",

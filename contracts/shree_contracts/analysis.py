@@ -195,9 +195,9 @@ class OpeningMatch(_Model):
 
 
 class AudioSegments(_Header):
-    """``2-analysis/audio_segments.json``: the reading split into the segments that each get their own static
-    gain (Dec 2026: the shared pre-produced opening is ~7 dB louder than her narration). Seconds on the
-    original's clock; together the segments cover the reading of ``sections.json`` exactly."""
+    """``5-assets/audio_segments.json`` (assets-job): the reading split into the segments that each get
+    their own static gain (Dec 2026: the shared pre-produced opening is ~7 dB louder than her narration).
+    Seconds on the original's clock; together the segments cover the reading of ``sections.json`` exactly."""
 
     reading: tuple[Seconds, Seconds]
     segments: list[AudioSegment] = Field(min_length=1)

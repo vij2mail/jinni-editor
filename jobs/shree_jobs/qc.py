@@ -175,11 +175,14 @@ def final(ctx: JobContext) -> dict[str, Any]:
         f = package.get(name.rsplit("/", 1)[-1])
         return ctx.fetch(f, f"assets/{name.rsplit('/', 1)[-1]}") if f else None
 
+    reports = [o for o in render.outputs if o.uri.endswith("render_report.json")]
+    render_audio = (_json(ctx, reports[0]).get("audio") or {}) if reports else {}
     out = check_final(mounted(ctx, _original(ctx)), mounted(ctx, edited[0]), eff, plan,
                       [(r.start, r.end) for r in decisions.retakes], validation,
                       face_model=_face_model(), asset=asset, grade=_recorded_grade(ctx),
                       card_drawing=[(c.start, c.end) for c in decisions.card_drawing],
-                      enforce_metrics=os.environ.get("SHREE_QC_ENFORCE_METRICS") == "on")  # fmt: skip
+                      enforce_metrics=os.environ.get("SHREE_QC_ENFORCE_METRICS") == "on",
+                      render_audio=render_audio, work=ctx.in_dir)  # fmt: skip
     return write_review(out, ctx.out_dir, video=ctx.args.video_id, run=ctx.args.run_id, render=edited[0].uri,
                         result=verdict(out.checks))  # fmt: skip
 

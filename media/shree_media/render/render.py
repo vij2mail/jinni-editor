@@ -24,13 +24,14 @@ import os
 import posixpath
 import shutil
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
 from shree_media.beauty import runner as beauty
 from shree_media.ffmpeg import filter_complex_file_args, require_tools, run_tool
 from shree_media.hashing import sha256_file
+from shree_media.mastering import source as srcaudio
 from shree_media.probe import count_frames
 from shree_media.render import audio, graph, pro_pass, profile, verify
 from shree_media.timebase import FrameRange
@@ -58,6 +59,8 @@ class Options:
     exact_color: bool = False
     # profile.HQ_1080: whole-mix true-peak ceiling (dBTP), enforced by a limiter and the audio gate
     max_true_peak_dbtp: float | None = None
+    # profile.HQ_1080 (M2-13): the plan's pro.audio.source mastered from the original (no voice chain)
+    source_audio: bool = False
 
 
 def asset_resolver(asset_root: str | Path) -> Callable[[str], str]:
@@ -109,6 +112,26 @@ def audio_gate(out: Path, plan: dict[str, Any], franges: Any, fps: float, voice:
     if bad:
         out_rep["error_audio"] = "; ".join(bad)
     return out_rep
+
+
+def _count_inputs(args: list[str]) -> int:
+    return sum(1 for a in args if a == "-i")
+
+
+def _master_audio(src: Path, plan: dict[str, Any], franges: Any, fps: float, a_offset: float,
+                  work: Path) -> tuple[Path, Any, Any, Any]:  # fmt: skip
+    """The delivered audio track for ``franges`` (``shree_media.mastering.srcaudio.master``)."""
+    try:
+        spec = srcaudio.Spec.from_plan(plan)
+    except srcaudio.MasteringError as e:
+        raise RenderError(f"{e}: re-run assets-job for this plan (HQ_1080 needs pro.audio.source)") from e
+    cuts = srcaudio.Cuts(list(franges), fps)
+    tr = (plan.get("pro") or {}).get("transitions", {})
+    declick = (tr.get("audio_micro_crossfade_ms", 0) or 0) / 1000.0 if tr.get("enabled") else 0.0
+    m = srcaudio.master(src, spec, cuts, a_offset, work, declick_s=declick)
+    log.info("source audio: gains %s, limiter %.2f dBFS, delay %d samples undone, tries %s", m.gains_db,
+             m.limiter_dbfs, m.processing_delay_samples, [t["whole"]["TP"] for t in m.tries])  # fmt: skip
+    return Path(m.track), spec, cuts, m
 
 
 def render(
@@ -200,14 +223,18 @@ def render(
         inter = inter2
     vg, vl = None, 0
     audio_rep: dict[str, Any] = {"ffmpeg": audio.ffmpeg_version()}
-    if pro.get("audio", {}).get("enabled"):
+    track = None
+    if opts.source_audio:  # M2-13: the delivered track first (seconds of audio work, before the long encode)
+        track, spec, cuts, mastered = _master_audio(src, plan, franges, fps, a_offset, work / "audio")
+        audio_rep.update({"mode": "source", **asdict(mastered)})
+    elif pro.get("audio", {}).get("enabled"):
         vl = audio.chain_latency_samples(plan)
         # closed loop on the graph's own voice branch (not a prediction on another path: Dec 2026 fix)
         vg, passes = audio.calibrate_voice_gain(str(src), plan, fps, a_offset, vl)
         audio_rep.update({"voice_gain_db": vg, "voice_latency_samples": vl, "calibration": passes})
         log.info("voice gain %+.2f dB (calibrated: %s); latency %d samples undone", vg, passes, vl)
     final_peak = None
-    if opts.max_true_peak_dbtp is not None:
+    if opts.max_true_peak_dbtp is not None and track is None:
         limit = opts.max_true_peak_dbtp - 1.0  # headroom for the AAC encode
         final_peak = (audio.peak_limiter(limit), audio.peak_limiter_latency(limit))
         audio_rep.update({"peak_limiter_dbfs": limit, "peak_limiter_latency_samples": final_peak[1]})
@@ -215,22 +242,34 @@ def render(
     # 2) overlays + frame/sample-exact trim in one ffmpeg pass
     inputs, fc = graph.build_graph(plan, info["w"], info["h"], fps, info["dur"], franges, a_offset, vg, vl,
                                    P=asset_resolver(asset_root), exact_color=opts.exact_color,
-                                   final_peak=final_peak)  # fmt: skip
+                                   final_peak=final_peak, audio_track=track is not None)  # fmt: skip
     gpath = work / "graph.txt"
     gpath.write_text(";\n".join(fc), encoding="utf-8", newline="\n")
     tmp = work / "render.mp4"
     enc = (["-preset", "medium", "-crf", "20", "-maxrate", "3000k", "-bufsize", "6000k"] if ref_mode
            else ["-preset", "slow", "-crf", "16"])  # fmt: skip
-    run_tool(["ffmpeg", "-n", "-v", "error", "-nostdin", "-i", str(inter), "-i", str(src), *inputs,
-              *filter_complex_file_args(gpath), "-map", "[vout]", "-map", "[aout]",
+    if track is None:
+        amap = ["-map", "[aout]", "-c:a", "aac", "-b:a", "256k", "-ar", str(graph.SR)]
+        extra_in: list[str] = []
+    else:  # the mastered, peak-checked AAC exactly as encoded (its true peak was measured on these bytes)
+        amap = ["-map", f"{2 + _count_inputs(inputs)}:a:0", "-c:a", "copy"]
+        extra_in = ["-i", str(track)]
+    run_tool(["ffmpeg", "-n", "-v", "error", "-nostdin", "-i", str(inter), "-i", str(src), *inputs, *extra_in,
+              *filter_complex_file_args(gpath), "-map", "[vout]", *amap,
               "-c:v", "libx264", *enc, "-pix_fmt", "yuv420p", "-r", str(fps),
               *(profile.BT709_TAGS if opts.exact_color else []),
-              "-c:a", "aac", "-b:a", "256k", "-ar", str(graph.SR), "-movflags", "+faststart", str(tmp)])  # fmt: skip
+              "-movflags", "+faststart", str(tmp)])  # fmt: skip
 
     # 3) verify, then publish (never overwrite)
     src_off = info["v_start"] - min(info["v_start"], info["a_start"])
     report = verify.verify(str(tmp), str(src), str(inter), plan, franges, fps, a_offset, src_off)
-    report.update(audio_gate(tmp, plan, franges, fps, vg is not None, opts.max_true_peak_dbtp, audio_rep))
+    if track is None:
+        report.update(audio_gate(tmp, plan, franges, fps, vg is not None, opts.max_true_peak_dbtp, audio_rep))
+    else:  # the full audio QC on the delivered file (M2-13): nothing is published on a failure
+        qc = srcaudio.check(tmp, Path(mastered.reference), spec, cuts, mastered.limiter_dbfs)
+        report["audio"] = {**audio_rep, "qc": qc.to_json()}
+        if not qc.passed:
+            report["error_audio"] = "; ".join(qc.problems)
     if "error_audio" in report:
         report["passed"] = False
     report.update({"source": str(src), "sourceSha256": digest, "plan": str(Path(plan_path).resolve()),
