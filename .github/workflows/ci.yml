@@ -50,6 +50,7 @@ jobs:
             media:
               - *workflow
               - 'media/**'
+              - 'scripts/ffmpeg/**'
               - 'contracts/**'
               - 'evals/**'
             orchestrator:
@@ -60,6 +61,7 @@ jobs:
               - *workflow
               - 'jobs/**'
               - 'media/**'
+              - 'scripts/ffmpeg/**'
               - 'contracts/**'
               - 'uv.lock'
               - '.dockerignore'
@@ -152,16 +154,46 @@ jobs:
         with:
           version: ${{ env.UV_VERSION }}
           enable-cache: true
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg libfribidi0 libegl1 libgles2 libgl1
+      - run: >-
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends libfribidi0 libegl1 libgles2 libgl1
+          nasm pkg-config libx264-dev libvpx-dev libsoxr-dev zlib1g-dev
+      # The pinned ffmpeg (media/shree_media/data/ffmpeg.json), built by the script the image uses (M2-14).
+      # A public build of public source: safe to cache, keyed on the pin and the script.
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ffmpeg
+          key: ffmpeg-${{ runner.os }}-${{ hashFiles('media/shree_media/data/ffmpeg.json', 'scripts/ffmpeg/build.sh') }}
+      - name: pinned ffmpeg (built once per pin)
+        run: |
+          test -x "$RUNNER_TEMP/ffmpeg/bin/ffmpeg" || scripts/ffmpeg/build.sh "$RUNNER_TEMP/ffmpeg"
+          echo "$RUNNER_TEMP/ffmpeg/bin" >> "$GITHUB_PATH"
       - uses: google-github-actions/auth@v3
         with:
           workload_identity_provider: projects/440028121651/locations/global/workloadIdentityPools/github/providers/jinni-editor
           service_account: jinni-ci-plan@jinni-editor-dev.iam.gserviceaccount.com
       - run: uv python install ${{ env.PYTHON_VERSION }}
       - run: uv sync --all-packages --frozen --extra beauty
+      - name: the running ffmpeg is the pinned build
+        run: uv run python -c "from shree_media.ffmpeg_pin import problems; p = problems(); print(p or 'pinned build ok'); raise SystemExit(bool(p))"
       - name: fetch the golden package (60-s variant, SHA-256 checked)
         run: uv run python -m shree_evals.golden fetch --bucket jinni-editor-dev-shree-golden --variant 60s --dest .golden
       - run: uv run pytest -m golden -p no:cacheprovider
+      # Root cause of the Dec 2026 narration attenuation (M2-14): where the OLD predicted voice gain lands
+      # on the path the render applies, on a real recording (Gemini golden, reading from 15.833 s).
+      - name: gain probe, pinned ffmpeg (the calibrated gain must land on target)
+        run: |
+          uv run python -m shree_media.render.gain_probe .golden/fd8bc9bdad744be4b90b29f5220e784a/proxy_60s.mp4 \
+            --reading 15.833 59 --max-error-lu 0.5 | tee probe-pinned.json
+          { echo '### gain probe: pinned ffmpeg'; echo '```json'; cat probe-pinned.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: gain probe, Debian bookworm ffmpeg 5.1 (the batch's image), report only
+        continue-on-error: true
+        run: |
+          docker run --rm -v "$PWD:/w" -w /w python:3.12-slim-bookworm sh -c '
+            apt-get update -qq && apt-get install -y -qq --no-install-recommends ffmpeg >/dev/null &&
+            pip install -q numpy pydantic httpx pillow &&
+            PYTHONPATH=/w/media:/w/contracts python -m shree_media.render.gain_probe \
+              .golden/fd8bc9bdad744be4b90b29f5220e784a/proxy_60s.mp4 --reading 15.833 59' | tee probe-bookworm.json
+          { echo '### gain probe: Debian bookworm ffmpeg (Dec 2026 batch image)'; echo '```json'; cat probe-bookworm.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
   orchestrator-evals:
     name: orchestrator evals

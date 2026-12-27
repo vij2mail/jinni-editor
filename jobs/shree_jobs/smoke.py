@@ -62,6 +62,10 @@ def main() -> int:
 
     version = run_tool(["ffmpeg", "-hide_banner", "-version"]).splitlines()[0]
     print(f"opencv {cv2.__version__}; raqm ok; {version}")
+    from shree_media.ffmpeg_pin import problems
+
+    assert not (bad := problems()), f"ffmpeg is not the pinned build: {bad}"
+    print("ffmpeg: pinned build ok (encoders, decoders, filters, libraries)")
 
     # Job runtime clients import (no network: the smoke test runs with --network none).
     import google.cloud.firestore
