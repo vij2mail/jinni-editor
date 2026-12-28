@@ -36,14 +36,20 @@ def measure_voice_gain(src, plan):
             "-map",
             "0:a:0",
             "-af",
-            voice_chain(au) + ",ebur128=framelog=quiet",
+            voice_chain(au) + ",ebur128=framelog=verbose",
             "-f",
             "null",
             "-",
         ],
         capture_output=True,
         text=True,
-    ).stderr
+    )
+    # Dec 2026 root cause (M2-14): this used to read stderr without the exit code. ffmpeg 5.1 (Debian
+    # bookworm, the image's) rejects ``framelog=quiet``, fails, and still prints a Summary of zeros:
+    # "I: 0.0 LUFS" was read as the narration's loudness and the gain came out -15 dB (-35.4 LUFS delivered).
+    if o.returncode:
+        raise RuntimeError(f"loudness measurement failed (ffmpeg exit {o.returncode}): {o.stderr[-800:]}")
+    o = o.stderr
     m = re.findall(r"I:\s+(-?[\d.]+) LUFS", o)
     if not m:
         raise RuntimeError("could not measure loudness")
@@ -110,7 +116,7 @@ def _ebur128(args, af):
     import re
 
     o = subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-v", "info", *args, "-af",
-                        af + ",ebur128=peak=true:framelog=quiet", "-f", "null", "-"],
+                        af + ",ebur128=peak=true:framelog=verbose", "-f", "null", "-"],
                        capture_output=True, text=True)  # fmt: skip
     if o.returncode:
         raise RuntimeError(f"loudness measurement failed: {o.stderr[-800:]}")

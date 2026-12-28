@@ -32,7 +32,7 @@ def ffmpeg(*args: str) -> str:
 def loudness(path: Path, start: float | None = None, end: float | None = None) -> dict[str, float]:
     """EBU R128 of the first audio stream (optionally a span): integrated LUFS, LRA, true peak dBTP."""
     span = (["-ss", f"{start}"] if start is not None else []) + (["-to", f"{end}"] if end is not None else [])
-    err = ffmpeg(*span, "-i", str(path), "-map", "0:a:0", "-af", "ebur128=peak=true:framelog=quiet", "-f", "null", "-")  # fmt: skip
+    err = ffmpeg(*span, "-i", str(path), "-map", "0:a:0", "-af", "ebur128=peak=true:framelog=verbose", "-f", "null", "-")  # fmt: skip
     summary = err[err.rfind("Summary:") :]
     i = re.search(r"I:\s+(-?[\d.]+|-inf) LUFS", summary)
     lra = re.search(r"LRA:\s+([\d.]+) LU", summary)
