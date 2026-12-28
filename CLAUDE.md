@@ -57,6 +57,10 @@ callback-api uses them when `cloud_checks` is on, otherwise they wait for the la
 Smoke test: `scripts\dev\cloud_smoke.cmd` (`--run RUN --check-only` / `--resume`). Full validation (checks on,
 HQ_1080 render, final QC, ledger, cost/time, awaiting approval; budget-capped): `scripts\dev\cloud_validate.cmd`.
 Cost = compute estimate + paid APIs (`shree_orchestrator.cost`), the same in the orchestrator and the delivery report.
+Parallel Whisper (#90): `analyze_tasks` > 1 (callback-api `SHREE_ANALYZE_TASKS`, `orchestrate.py --analyze-tasks`; default 1)
+runs stage `2-analysis/whisper` first: task i decodes chunks i, i+N, ... into the shared `whisper-cache/`, task 0 also gets the
+transcript; the analyze run then decodes nothing and reuses it (byte-identical files). `timings.json` per run. Check:
+`scripts\dev\whisper_parity.cmd VIDEO`.
 Ingestion (M4): shree-raw OBJECT_FINALIZE -> Pub/Sub `raw-uploads` (bucket notification) -> authenticated push
 (retry, dead letter) -> intake-api (only `<id>/manifest.json` counts): size + SHA-256 checked,
 `uploads/{sha256}` create-only (one run per file; duplicates, conflicts and bad uploads start nothing) -> cloud run.

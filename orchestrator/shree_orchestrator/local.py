@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from shree_contracts import EditDecisions, JobArgs, JobName
+from shree_contracts import EditDecisions, JobArgs, JobName, Phase
 
 from shree_orchestrator.jobs import ExecState
 
@@ -96,9 +96,18 @@ class LocalJobs:
                 raise RuntimeError(f"stub {args.job.value} failure")
             if args.job is JobName.INTAKE:
                 (out / "probe.json").write_text('{"fps": 30}')
+            elif args.job is JobName.ANALYZE and args.stage == "whisper":
+                (out / "timings.json").write_text('{"steps": []}')
+                if ctx.task.index == 0:  # task 0 asks transcribe.so while the tasks decode
+                    (out / "asr.json").write_text("{}")
+                    ctx.cost_usd = self.asr_cost_usd
             elif args.job is JobName.ANALYZE:
-                (out / "words.json").write_text("[]")
-                ctx.cost_usd = self.asr_cost_usd
+                for name in ("whisper.json", "words.json", "sentences.json", "pauses.json", "asr.json"):
+                    (out / name).write_text("[]")  # the same bytes however Whisper was split
+                try:  # after a whisper stage its transcript is reused: nothing paid again
+                    ctx.stage_manifests(Phase.ANALYSIS, "whisper")
+                except FileNotFoundError:
+                    ctx.cost_usd = self.asr_cost_usd
             elif args.job is JobName.ASSETS:
                 plan = {"pro": {"grade": {"enabled": self.pro}, "camera": {"enabled": False}}}
                 (out / "effects-plan.json").write_text(json.dumps(plan))

@@ -20,11 +20,16 @@
 * One candidate per temperature retry, and retries only at 0.2 and 0.4: on a hard stretch of the
   Gemini reading the defaults (5 candidates, up to temperature 1.0) peaked at 4.1 GB and took
   409 s per minute of audio; these settings found as many words (149 vs 144) in 121 s at 3.0 GB.
+* Chunks are independent (unprompted, no conditioning on earlier text, the plan depends only on the
+  pauses), so several processes can decode disjoint shares (``shard_indices``) into a shared cache
+  and a final pass assembles the same words a single process would (#90). The same model, settings
+  and CPU count give the same floating-point results, hence the same words.
 """
 
 import json
 import os
-from collections.abc import Callable, Iterable, Sequence
+import time
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
 from pathlib import Path
@@ -181,10 +186,17 @@ def _speech_seconds(a: float, b: float, pauses: Sequence[tuple[float, float]]) -
 
 
 def _chunk_words(
-    model: WhisperLike, audio: np.ndarray, start: float, settings: WhisperSettings, speech_s: float
+    model: WhisperLike,
+    audio: np.ndarray,
+    start: float,
+    settings: WhisperSettings,
+    speech_s: float,
+    stats: dict[str, Any] | None = None,
 ) -> list[AsrWord]:
     got = _decode(model, audio, start, settings.kwargs())
     if speech_s >= 5.0 and len(got) < MIN_WPS * speech_s:
+        if stats is not None:
+            stats["retried"] = True
         retry = _decode(model, audio, start, {**settings.kwargs(), "temperature": [0.0]})
         if len(got) < len(retry) <= MAX_WPS * speech_s:
             got = retry
@@ -230,6 +242,80 @@ def _write_atomic(path: Path, data: dict[str, Any]) -> None:
     os.replace(tmp, path)  # a chunk file is either complete or absent
 
 
+def shard_indices(n_chunks: int, task_index: int, task_count: int) -> list[int]:
+    """The chunks one of ``task_count`` parallel tasks decodes: every ``task_count``-th, from its index.
+    Interleaved, so every task gets a similar mix of early and late (and hard and easy) audio."""
+    if not 0 <= task_index < task_count:
+        raise ValueError(f"task {task_index} of {task_count}")
+    return list(range(task_index, n_chunks, task_count))
+
+
+def _cache_file(cache: Path, i: int, a: float, b: float) -> Path:
+    return cache / f"whisper_{i:03d}_{a:.3f}_{b:.3f}.json"
+
+
+def _cached(f: Path, settings: WhisperSettings) -> list[AsrWord] | None:
+    if not f.exists():
+        return None
+    data = json.loads(f.read_text(encoding="utf-8"))
+    if data.get("v") != CACHE_VERSION or data.get("settings") != settings.label:
+        return None
+    return [AsrWord.model_validate(w) for w in data["words"]]
+
+
+def decode_chunks(
+    x: np.ndarray,
+    pauses: Sequence[tuple[float, float]],
+    *,
+    cache_dir: str | Path,
+    settings: WhisperSettings | None = None,
+    model_factory: Callable[[WhisperSettings], WhisperLike] = load_model,
+    only: Collection[int] | None = None,
+    log: Callable[[str], None] = lambda m: None,
+    timings: list[dict[str, Any]] | None = None,
+) -> dict[int, list[AsrWord]]:
+    """Decode the chunks of the 16 kHz samples ``x`` that are not cached yet (``only``: just these chunk
+    indices), caching each as it finishes. Returns the words of every chunk it has (cached or decoded).
+    ``timings`` collects one record per decoded chunk (seconds, words, retried) and the model load."""
+    settings = settings or WhisperSettings()
+    sr = ANALYSIS_RATE
+    cache = Path(cache_dir)
+    cache.mkdir(parents=True, exist_ok=True)
+    model: WhisperLike | None = None
+    chunks = plan_chunks(len(x) / sr, pauses)
+    got: dict[int, list[AsrWord]] = {}
+    for i, (a, b) in enumerate(chunks):
+        f = _cache_file(cache, i, a, b)
+        cached = _cached(f, settings)
+        if cached is not None:
+            got[i] = cached
+            log(f"chunk {i + 1}/{len(chunks)} {a:.0f}-{b:.0f} s: cached")
+            continue
+        if only is not None and i not in only:
+            continue
+        if model is None:  # loaded only if something is left to do
+            t0 = time.monotonic()
+            model = model_factory(settings)
+            if timings is not None:
+                timings.append({"step": "model_load", "seconds": round(time.monotonic() - t0, 3)})
+        t0 = time.monotonic()
+        stats: dict[str, Any] = {"retried": False}
+        words = _chunk_words(
+            model, x[int(a * sr) : int(b * sr)], a, settings, _speech_seconds(a, b, pauses), stats
+        )
+        seconds = time.monotonic() - t0
+        _write_atomic(
+            f, {"v": CACHE_VERSION, "settings": settings.label, "words": [w.model_dump() for w in words]}
+        )
+        got[i] = words
+        if timings is not None:
+            timings.append({"step": "chunk", "index": i, "start": a, "end": b, "seconds": round(seconds, 3),
+                            "words": len(words), "retried": stats["retried"]})  # fmt: skip
+        log(f"chunk {i + 1}/{len(chunks)} {a:.0f}-{b:.0f} s: {len(words)} words, {seconds:.1f} s"
+            + (" (sparse: retried at t=0)" if stats["retried"] else ""))  # fmt: skip
+    return got
+
+
 def transcribe_words(
     wav: str | Path,
     pauses: Sequence[tuple[float, float]],
@@ -240,34 +326,19 @@ def transcribe_words(
     settings: WhisperSettings | None = None,
     model_factory: Callable[[WhisperSettings], WhisperLike] = load_model,
     log: Callable[[str], None] = lambda m: None,
+    timings: list[dict[str, Any]] | None = None,
 ) -> AsrTranscript:
     """Transcribe the 16 kHz analysis WAV chunk by chunk, resuming from ``cache_dir``."""
     settings = settings or WhisperSettings()
     x, sr = load_wav(wav)
     if sr != ANALYSIS_RATE:
         raise ValueError(f"{wav}: expected {ANALYSIS_RATE} Hz, got {sr}")
-    duration = len(x) / sr
-    cache = Path(cache_dir)
-    cache.mkdir(parents=True, exist_ok=True)
-    model: WhisperLike | None = None
-    words: list[AsrWord] = []
-    chunks = plan_chunks(duration, pauses)
-    for i, (a, b) in enumerate(chunks):
-        f = cache / f"whisper_{i:03d}_{a:.3f}_{b:.3f}.json"
-        if f.exists():
-            data = json.loads(f.read_text(encoding="utf-8"))
-            if data.get("v") == CACHE_VERSION and data.get("settings") == settings.label:
-                words += [AsrWord.model_validate(w) for w in data["words"]]
-                log(f"chunk {i + 1}/{len(chunks)} {a:.0f}-{b:.0f} s: cached")
-                continue
-        if model is None:
-            model = model_factory(settings)  # loaded only if something is left to do
-        got = _chunk_words(model, x[int(a * sr) : int(b * sr)], a, settings, _speech_seconds(a, b, pauses))
-        _write_atomic(
-            f, {"v": CACHE_VERSION, "settings": settings.label, "words": [w.model_dump() for w in got]}
-        )
-        words += got
-        log(f"chunk {i + 1}/{len(chunks)} {a:.0f}-{b:.0f} s: {len(got)} words")
+    got = decode_chunks(x, pauses, cache_dir=cache_dir, settings=settings, model_factory=model_factory,
+                        log=log, timings=timings)  # fmt: skip
+    n = len(plan_chunks(len(x) / sr, pauses))
+    if len(got) != n:  # cannot happen without ``only``; a guard against a half-assembled timeline
+        raise RuntimeError(f"{n - len(got)} of {n} Whisper chunks missing")
+    words: list[AsrWord] = [w for i in range(n) for w in got[i]]
     kept, dropped = drop_words_in_pauses(words, pauses)
     if dropped:
         log(f"dropped {dropped} words placed inside long silences")

@@ -223,3 +223,106 @@ def test_load_model_uses_a_baked_in_directory(tmp_path: Path, monkeypatch: pytes
     load_model(WhisperSettings(), tmp_path / "hub-cache")
     assert calls[-1][0] == "medium" and calls[-1][1]["download_root"] == str(tmp_path / "hub-cache")
     assert calls[-1][1]["compute_type"] == "int8"
+
+
+# ---- parallel Whisper (#90) ------------------------------------------------------------------------
+
+
+class ContentModel:
+    """Words that depend on the samples it gets (so a chunk decoded in the wrong place would show)."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def transcribe(self, audio: np.ndarray, **kw: Any) -> tuple[list[Seg], None]:
+        self.calls += 1
+        n = max(1, len(audio) // 16_000)
+        tag = int(np.abs(audio[::997]).sum() * 1000) % 100_003
+        return [Seg([W(i + 0.21, i + 0.73, f" c{tag}_{i}", 0.8123) for i in range(n)])], None
+
+
+def noisy_wav(path: Path, seconds: int) -> Path:
+    rng = np.random.default_rng(7)
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(16_000)
+        w.writeframes((rng.standard_normal(seconds * 16_000) * 3000).astype(np.int16).tobytes())
+    return path
+
+
+def test_shards_cover_every_chunk_once() -> None:
+    from shree_media.whisper import shard_indices
+
+    for n in (0, 1, 5, 43):
+        for count in (1, 2, 4, 7):
+            parts = [shard_indices(n, i, count) for i in range(count)]
+            assert sorted(i for p in parts for i in p) == list(range(n))
+    assert shard_indices(10, 1, 4) == [1, 5, 9]
+    with pytest.raises(ValueError):
+        shard_indices(10, 4, 4)
+
+
+@pytest.mark.parametrize("tasks", [2, 3, 4])
+def test_sharded_decoding_gives_byte_identical_words(tmp_path: Path, tasks: int) -> None:
+    from shree_media.audio import load_wav
+    from shree_media.whisper import decode_chunks, shard_indices
+
+    audio = noisy_wav(tmp_path / "a16.wav", 200)
+    pauses = [(40.0, 40.4), (61.0, 64.5), (99.8, 100.3), (150.0, 150.25)]
+    single = transcribe_words(audio, pauses, video_id=VID, source_sha256=SHA, cache_dir=tmp_path / "single",
+                              model_factory=lambda s: ContentModel())  # fmt: skip
+
+    # N tasks, each with its own disk, decode their share; the shared cache is their union
+    x, _ = load_wav(audio)
+    n = len(plan_chunks(200.0, pauses))
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    for i in range(tasks):
+        own = tmp_path / f"task{i}"
+        timings: list[dict[str, Any]] = []
+        decode_chunks(x, pauses, cache_dir=own, model_factory=lambda s: ContentModel(),
+                      only=shard_indices(n, i, tasks), timings=timings)  # fmt: skip
+        assert [t["index"] for t in timings if t["step"] == "chunk"] == shard_indices(n, i, tasks)
+        for f in own.glob("whisper_*.json"):
+            (shared / f.name).write_bytes(f.read_bytes())
+
+    def no_model(s: WhisperSettings) -> ContentModel:
+        raise AssertionError("the final run decoded a chunk the tasks had already done")
+
+    merged = transcribe_words(
+        audio, pauses, video_id=VID, source_sha256=SHA, cache_dir=shared, model_factory=no_model
+    )
+    assert merged.model_dump_json(indent=2) == single.model_dump_json(indent=2)  # byte-identical whisper.json
+
+
+def test_the_final_run_decodes_what_a_failed_task_left(tmp_path: Path) -> None:
+    from shree_media.audio import load_wav
+    from shree_media.whisper import decode_chunks, shard_indices
+
+    audio = noisy_wav(tmp_path / "a16.wav", 120)
+    pauses = [(50.0, 50.5)]
+    x, _ = load_wav(audio)
+    n = len(plan_chunks(120.0, pauses))
+    cache = tmp_path / "c"
+    decode_chunks(
+        x, pauses, cache_dir=cache, model_factory=lambda s: ContentModel(), only=shard_indices(n, 0, 2)
+    )
+    timings: list[dict[str, Any]] = []  # task 1 never finished
+    r = transcribe_words(audio, pauses, video_id=VID, source_sha256=SHA, cache_dir=cache,
+                         model_factory=lambda s: ContentModel(), timings=timings)  # fmt: skip
+    assert [t["index"] for t in timings if t["step"] == "chunk"] == shard_indices(n, 1, 2)
+    ref = transcribe_words(audio, pauses, video_id=VID, source_sha256=SHA, cache_dir=tmp_path / "ref",
+                           model_factory=lambda s: ContentModel())  # fmt: skip
+    assert r.words == ref.words
+
+
+def test_chunk_timings_are_recorded(tmp_path: Path) -> None:
+    audio = wav(tmp_path / "a16.wav", 60)
+    timings: list[dict[str, Any]] = []
+    transcribe_words(audio, [], video_id=VID, source_sha256=SHA, cache_dir=tmp_path / "c",
+                     model_factory=lambda s: FakeModel(), timings=timings)  # fmt: skip
+    assert timings[0]["step"] == "model_load"
+    chunks = [t for t in timings if t["step"] == "chunk"]
+    assert len(chunks) == len(plan_chunks(60.0, [])) and all(t["seconds"] >= 0 for t in chunks)
+    assert {"index", "start", "end", "words", "retried"} <= set(chunks[0])
