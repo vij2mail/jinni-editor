@@ -262,8 +262,10 @@ def test_fetch_verifies_and_records_inputs(env) -> None:  # type: ignore[no-unty
 
 def test_missing_run_doc_fails(tmp_path: Path) -> None:
     events = MemoryEvents()
-    with pytest.raises(KeyError):
-        run_task(make_args(), write_two, storage=LocalStorage(tmp_path), status=MemoryStatus(), events=events)
+    status = run_task(
+        make_args(), write_two, storage=LocalStorage(tmp_path), status=MemoryStatus(), events=events
+    )
+    assert status is JobStatus.FAILED and events.events[-1].permanent  # not retried (see below)
 
 
 def test_load_args_from_flag_or_env() -> None:
@@ -372,3 +374,34 @@ def test_deterministic_errors_are_marked_permanent() -> None:
 
     assert SectionError.permanent and IntakeError.permanent and IntegrityError.permanent
     assert getattr(RuntimeError("x"), "permanent", False) is False
+
+
+def test_a_missing_run_document_is_permanent_and_not_retried(env) -> None:  # type: ignore[no-untyped-def]
+    """Dec 2026 (Whisper parity): runs/<run> was never created. Retrying cannot create it, so the task
+    ends at once as a permanent failure (no Cloud Run or orchestrator retry) and does no work."""
+    from shree_jobs.runtime.runner import failure_uri
+
+    storage, status, events = env
+    calls = []
+    args = make_args().model_copy(update={"run_id": "never-created"})
+    assert run_task(args, calls.append, storage=storage, status=status, events=events) is JobStatus.FAILED
+    assert calls == []  # no work done
+    record = json.loads(storage.read_bytes(failure_uri(args, 0)))
+    assert record["permanent"] and "runs/never-created does not exist" in record["error"]
+    assert events.events[-1].status is JobStatus.FAILED and events.events[-1].permanent
+
+
+def test_a_failed_attempt_records_its_seconds(env) -> None:  # type: ignore[no-untyped-def]
+    """No manifest for a failed attempt: the spent-task record is what the cost model counts."""
+    from shree_jobs.runtime.runner import spent_uri
+
+    storage, status, events = env
+
+    def flaky(ctx: JobContext) -> None:
+        raise ConnectionError("storage unavailable")
+
+    with pytest.raises(ConnectionError):
+        run_task(make_args(), flaky, storage=storage, status=status, events=events)
+    rec = json.loads(storage.read_bytes(spent_uri(make_args(), TaskEnv())))
+    assert rec["job"] == "analyze" and rec["seconds"] >= 0 and not rec["permanent"]
+    assert spent_uri(make_args(), TaskEnv()) == f"{PREFIX}/2-analysis/attempt-1.spent-task-000.0.json"

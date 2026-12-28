@@ -18,6 +18,14 @@ if TYPE_CHECKING:
 RUNS = "runs"
 
 
+class RunDocMissingError(RuntimeError):
+    """``runs/{run_id}`` does not exist: the run was never created (intake_api, ``dev_run.create_run``).
+    Deterministic, so permanent: retrying cannot create it (Dec 2026: the Whisper parity runs failed 2 x 2
+    attempts per step on this)."""
+
+    permanent = True
+
+
 class StatusStore(Protocol):
     def start(self, run_id: str, phase: Phase, at: datetime) -> None:
         """attempts += 1, started_at = at, status and finished_at cleared (= running)."""
@@ -43,16 +51,27 @@ class FirestoreStatus:
             client = firestore.Client()
         self._client = client
 
+    def _update(self, run_id: str, update: dict[str, Any]) -> None:
+        from google.api_core.exceptions import NotFound
+
+        try:
+            self._client.collection(RUNS).document(run_id).update(update)
+        except NotFound as e:
+            raise RunDocMissingError(
+                f"{RUNS}/{run_id} does not exist: create the run before starting jobs"
+            ) from e
+
     def start(self, run_id: str, phase: Phase, at: datetime) -> None:
         from google.cloud import firestore
 
-        self._client.collection(RUNS).document(run_id).update(
+        self._update(
+            run_id,
             {
                 _field(phase, "attempts"): firestore.Increment(1),
                 _field(phase, "started_at"): at,
                 _field(phase, "status"): None,
                 _field(phase, "finished_at"): None,
-            }
+            },
         )
 
     def finish(self, run_id: str, phase: Phase, status: JobStatus, at: datetime, cost_usd: float) -> None:
@@ -64,7 +83,7 @@ class FirestoreStatus:
         }
         if cost_usd > 0:
             update["cost_usd"] = firestore.Increment(cost_usd)
-        self._client.collection(RUNS).document(run_id).update(update)
+        self._update(run_id, update)
 
 
 class MemoryStatus:
@@ -75,7 +94,7 @@ class MemoryStatus:
 
     def _phase(self, run_id: str, phase: Phase) -> dict[str, Any]:
         if run_id not in self.runs:
-            raise KeyError(f"runs/{run_id} does not exist")
+            raise RunDocMissingError(f"{RUNS}/{run_id} does not exist: create the run before starting jobs")
         phases: dict[str, dict[str, Any]] = self.runs[run_id]["phases"]
         return phases.setdefault(phase.value, {"attempts": 0})
 

@@ -51,7 +51,7 @@ from typing import Any
 
 from shree_contracts import JobArgs, JobName, Phase
 
-from shree_orchestrator.cost import total
+from shree_orchestrator.cost import failed_cost, total
 from shree_orchestrator.decisions import DecisionContext, DecisionError, DecisionSource, commit
 from shree_orchestrator.jobs import ExecState, JobRunner, wait
 from shree_orchestrator.layout import (
@@ -66,6 +66,7 @@ from shree_orchestrator.layout import (
     permanent_failures,
     read_json,
     read_manifest,
+    spent_records,
     stage_manifests,
 )
 
@@ -278,9 +279,11 @@ class Workflow:
     def spent(self, video: str, run: str) -> float:
         """Estimated compute + paid APIs of everything this run has done so far (``cost.py``)."""
         prefix = self.work_prefix(video, run)
-        return round(
-            total([m for s in self.steps(video, run) for m in self._manifests(s, prefix)]).total_usd, 4
-        )
+        steps = self.steps(video, run)
+        done = total([m for s in steps for m in self._manifests(s, prefix)])
+        failed = failed_cost([r for s in steps if s.kind is Kind.JOB
+                              for r in spent_records(self.storage, prefix, s.phase, s.stage)])  # fmt: skip
+        return round(done.total_usd + failed.total_usd, 4)
 
     # ---- advancing ----------------------------------------------------------------------------
     def advance(self, video: str, run: str, *, manual: bool = False, through: str | None = None) -> Advance:

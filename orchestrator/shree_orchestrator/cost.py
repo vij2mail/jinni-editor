@@ -9,6 +9,8 @@ manifests' ``cost_usd`` only, i.e. transcribe.so). Both now come from here:
   start-up and image pull, so the bill can be a little higher; it ignores the free tier.
 - ``api_usd``: what the job recorded as charged by a paid API (transcribe.so, later Gemini).
 - Phases a run reuses from another run (``fork-run``) cost that run nothing.
+- Failed task attempts leave no manifest; their seconds come from the runner's ``spent-task`` records
+  (``failed_cost``). A task killed from outside (timeout, out of memory) leaves none: only the bill has it.
 
 The spend cap compares ``total_usd`` (both), so a render loop cannot run up compute unseen.
 """
@@ -74,4 +76,14 @@ def total(manifests: list[Any], env: str = DEFAULT_ENV) -> Cost:
     out = Cost(reused=bool(manifests))
     for m in manifests:
         out = out + manifest_cost(m, env)
+    return out
+
+
+def failed_cost(records: list[dict[str, Any]], env: str = DEFAULT_ENV) -> Cost:
+    """Compute of failed task attempts (``layout.spent_records``): seconds x the job's limits."""
+    out = Cost()
+    for r in records:
+        cpu, gib = JOB_RESOURCES_BY_ENV[env][JobName(r["job"])]
+        sec = float(r.get("seconds") or 0.0)
+        out = out + Cost(sec, sec * (cpu * VCPU_S + gib * GIB_S), 0.0)
     return out

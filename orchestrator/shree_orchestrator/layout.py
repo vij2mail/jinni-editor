@@ -112,6 +112,19 @@ def permanent_failures(
     return [json.loads(storage.read_bytes(u)) for u in sorted(storage.list(prefix))]
 
 
+def spent_records(
+    storage: Storage, work_prefix: str, phase: Phase, stage: str | None
+) -> list[dict[str, Any]]:
+    """Failed task attempts' seconds (``attempt-<n>.spent-task-<i>.<a>.json``, written by the job runner;
+    equal to ``shree_jobs.runtime.runner.spent_uri``): compute that left no manifest."""
+    prefix = phase_dir(work_prefix, phase, stage) + "/"
+    return [
+        json.loads(storage.read_bytes(u))
+        for u in sorted(storage.list(prefix))
+        if "/" not in u[len(prefix) :] and ".spent-task-" in u
+    ]
+
+
 def claims(storage: Storage, work_prefix: str, phase: Phase, stage: str | None) -> list[int]:
     """Attempt numbers the orchestrator claimed for this phase (or stage), in order."""
     prefix = phase_dir(work_prefix, phase, stage) + "/"
