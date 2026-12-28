@@ -326,3 +326,122 @@ def test_chunk_timings_are_recorded(tmp_path: Path) -> None:
     chunks = [t for t in timings if t["step"] == "chunk"]
     assert len(chunks) == len(plan_chunks(60.0, [])) and all(t["seconds"] >= 0 for t in chunks)
     assert {"index", "start", "end", "words", "retried"} <= set(chunks[0])
+
+
+# ---- per-chunk seed (Dec 28, 2026: the Gemini 1-vs-4-task parity differed) ------------------------
+
+
+class Generator:
+    """Stands in for CTranslate2's process-wide random generator."""
+
+    def __init__(self, state: int) -> None:
+        import random
+
+        self.rng = random.Random(state)
+
+    def seed(self, seed: int) -> None:
+        import random
+
+        self.rng = random.Random(seed)
+
+
+@dataclass
+class SSeg:
+    words: list[W]
+    temperature: float
+
+
+class SamplingModel:
+    """Like Whisper's temperature fallback: what it says depends on the generator's draws."""
+
+    def __init__(self, gen: Generator) -> None:
+        self.gen = gen
+
+    def transcribe(self, audio: np.ndarray, **kw: Any) -> tuple[list[SSeg], None]:
+        n = max(1, len(audio) // 16_000)
+        sampled = kw["temperature"] != [0.0]
+        words = [W(i + 0.2 + (self.gen.rng.random() / 10 if sampled else 0), i + 0.7,
+                   f" s{self.gen.rng.randrange(1000) if sampled else 0}_{i}") for i in range(n)]  # fmt: skip
+        return [SSeg(words, 0.2 if sampled else 0.0)], None
+
+
+def _parity(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, seeded: bool, tasks: int = 4) -> tuple[str, str]:
+    """whisper.json from one process vs from ``tasks`` processes (each with its own generator state)."""
+    import shree_media.whisper as wh
+    from shree_media.audio import load_wav
+
+    audio = noisy_wav(tmp_path / "a16.wav", 200)
+    pauses = [(40.0, 40.4), (61.0, 64.5), (99.8, 100.3), (150.0, 150.25)]
+    current: list[Generator] = []
+    monkeypatch.setattr(wh, "seed_rng", (lambda s: current[0].seed(s)) if seeded else (lambda s: None))
+
+    current[:] = [Generator(12345)]
+    single = transcribe_words(audio, pauses, video_id=VID, source_sha256=SHA, cache_dir=tmp_path / "single",
+                              model_factory=lambda s: SamplingModel(current[0]))  # fmt: skip
+    x, _ = load_wav(audio)
+    n = len(plan_chunks(200.0, pauses))
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    for i in range(tasks):
+        current[:] = [Generator(1000 + i)]  # a fresh process: another generator state
+        own = tmp_path / f"task{i}"
+        wh.decode_chunks(x, pauses, cache_dir=own, model_factory=lambda s: SamplingModel(current[0]),
+                         only=wh.shard_indices(n, i, tasks))  # fmt: skip
+        for f in own.glob("whisper_*.json"):
+            (shared / f.name).write_bytes(f.read_bytes())
+    merged = transcribe_words(audio, pauses, video_id=VID, source_sha256=SHA, cache_dir=shared,
+                              model_factory=lambda s: SamplingModel(current[0]))  # fmt: skip
+    return single.model_dump_json(indent=2), merged.model_dump_json(indent=2)
+
+
+def test_sampled_chunks_are_byte_identical_across_processes_with_the_per_chunk_seed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    single, merged = _parity(tmp_path, monkeypatch, seeded=True)
+    assert merged == single
+
+
+def test_without_the_seed_the_same_chunks_differ(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The failure the Gemini parity showed: the test above would catch it."""
+    single, merged = _parity(tmp_path, monkeypatch, seeded=False)
+    assert merged != single
+
+
+def test_chunk_seed_depends_only_on_the_chunk_and_is_set_before_every_decode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import shree_media.whisper as wh
+
+    assert wh.chunk_seed(12.5, 33.25) == wh.chunk_seed(12.5, 33.25) != wh.chunk_seed(12.5, 33.251)
+    assert 0 <= wh.chunk_seed(0, 1) < 2**31
+    seen: list[int] = []
+    monkeypatch.setattr(wh, "seed_rng", seen.append)
+    audio = wav(tmp_path / "a16.wav", 60)
+    timings: list[dict[str, Any]] = []
+    transcribe_words(audio, [], video_id=VID, source_sha256=SHA, cache_dir=tmp_path / "c",
+                     model_factory=lambda s: FakeModel(), timings=timings)  # fmt: skip
+    chunks = [t for t in timings if t["step"] == "chunk"]
+    assert seen == [wh.chunk_seed(t["start"], t["end"]) for t in chunks]  # one per decode, in order
+    assert all("fallback_segments" in t and t["seed"] == wh.chunk_seed(t["start"], t["end"]) for t in chunks)
+    f = next((tmp_path / "c").glob("whisper_000_*.json"))
+    assert json.loads(f.read_text())["v"] == 3
+
+
+def test_an_unseeded_cache_is_never_reused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Caches written before the seed (version 2) are decoded again, never mixed with seeded chunks."""
+    import shree_media.whisper as wh
+
+    monkeypatch.setattr(wh, "seed_rng", lambda s: None)
+    audio = wav(tmp_path / "a16.wav", 30)
+    cache = tmp_path / "c"
+    transcribe_words(
+        audio, [], video_id=VID, source_sha256=SHA, cache_dir=cache, model_factory=lambda s: FakeModel()
+    )
+    for f in cache.glob("whisper_*.json"):
+        d = json.loads(f.read_text())
+        f.write_text(json.dumps({**d, "v": 2, "words": []}))
+    model = FakeModel()
+    transcribe_words(
+        audio, [], video_id=VID, source_sha256=SHA, cache_dir=cache, model_factory=lambda s: model
+    )
+    assert len(model.calls) == len(list(cache.glob("whisper_*.json")))
