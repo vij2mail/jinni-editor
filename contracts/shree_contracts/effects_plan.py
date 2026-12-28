@@ -11,6 +11,8 @@ from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from shree_contracts.analysis import AudioSegment, OpeningMatch
+from shree_contracts.decisions import AudioAccept, AudioRide
 from shree_contracts.plan import KeepRange, Sha256, VideoId
 
 Seconds = Annotated[float, Field(ge=0)]
@@ -387,9 +389,23 @@ class VoiceParams(_Model):
     music: Music
 
 
+class SourceAudio(_Model):
+    """Source-faithful audio for ``HQ_1080`` (M2-13, Dec 2026): the reading's segments (the shared opening,
+    her narration) each get one static gain to ``target_lufs``; no EQ, noise reduction or compressor; peaks
+    to ``max_true_peak_dbtp``; owner-approved gain rides from the decisions. Original-clock seconds."""
+
+    segments: list[AudioSegment] = Field(min_length=1)
+    opening: OpeningMatch | None = None
+    rides: list[AudioRide] = []
+    accepts: list[AudioAccept] = []
+    target_lufs: float = Field(default=-16.0, le=-10, ge=-30)
+    max_true_peak_dbtp: float = Field(default=-1.5, le=0)
+
+
 class VoiceChain(_Model):
     enabled: bool
     params: VoiceParams
+    source: SourceAudio | None = None  # HQ_1080 renders use it; LAPTOP (golden) keeps the voice chain
 
 
 class Pro(_Model):

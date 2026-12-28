@@ -9,6 +9,7 @@ from pydantic import BaseModel
 
 from shree_contracts import (
     AsrTranscript,
+    AudioSegments,
     EditDecisions,
     Edl,
     EffectsPlan,
@@ -20,6 +21,7 @@ from shree_contracts import (
     Pauses,
     PhaseManifest,
     Plan,
+    QcReport,
     RunDoc,
     Sections,
     Sentences,
@@ -39,6 +41,7 @@ MODELS: dict[str, type[BaseModel]] = {
     "analysis-words": Words,
     "analysis-sentences": Sentences,
     "analysis-sections": Sections,
+    "analysis-audio-segments": AudioSegments,
     "analysis-probe": MediaProbe,
     "job-args": JobArgs,
     "job-event": JobEvent,
@@ -47,6 +50,7 @@ MODELS: dict[str, type[BaseModel]] = {
     "orchestration-doc": OrchestrationDoc,
     "run-doc": RunDoc,
     "upload-doc": UploadDoc,
+    "qc-report": QcReport,
 }
 OUT = Path(__file__).resolve().parent.parent / "schemas"
 

@@ -1,0 +1,379 @@
+{
+ "schemaVersion": 1,
+ "videoId": "51c48aa8edac565bf347feb1a8b48e66",
+ "sourceSha256": "51c48aa8edac565bf347feb1a8b48e66bde2b493cffd8d9b9b5aaaeb6917e86b",
+ "retakes": [],
+ "card_drawing": [
+  {
+   "start": 104.5,
+   "end": 142.85,
+   "reason": "invocation ('time please guide'), shuffle, two cards jump out ('do cards hain') and are taken ('to hum lenge do cards')"
+  },
+  {
+   "start": 201.6,
+   "end": 203.6,
+   "reason": "next card looked at in her hands (1.9 s pause)"
+  },
+  {
+   "start": 210.7,
+   "end": 213.7,
+   "reason": "next card revealed (2.9 s pause)"
+  },
+  {
+   "start": 320.6,
+   "end": 325.3,
+   "reason": "obstacle card revealed ('obstacle kya hai', 3 s pause)"
+  },
+  {
+   "start": 351.1,
+   "end": 352.9,
+   "reason": "singles card turned (1.2 s pause)"
+  },
+  {
+   "start": 375.8,
+   "end": 378.4,
+   "reason": "crush card turned ('ok')"
+  },
+  {
+   "start": 442.0,
+   "end": 454.3,
+   "reason": "cards handled around 'no contact'; the no-contact card is shown 451.5-454.2 s"
+  },
+  {
+   "start": 467.9,
+   "end": 515.2,
+   "reason": "invocation for the no-contact partners (incl. 'one more time please'), shuffle, jumper ('oh my goodness'), Ten of Cups shown, two cards taken"
+  },
+  {
+   "start": 535.1,
+   "end": 543.2,
+   "reason": "clarifier pulled ('kis cheez ka fear hai', 2.1 s + 3.2 s pauses)"
+  },
+  {
+   "start": 641.0,
+   "end": 642.75,
+   "reason": "outcome card revealed (reunion)"
+  },
+  {
+   "start": 681.2,
+   "end": 699.85,
+   "reason": "guidance invocation (incl. her 'Sagittarians - sorry - Capricorns' correction), cards pulled and shown"
+  }
+ ],
+ "cards": [
+  {
+   "start": 142.9,
+   "title": "OVERALL ENERGY 2027",
+   "lines": [
+    "Life may feel a little flat",
+    "Wanting what you don't have yet",
+    "You will work for stability"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 198.34,
+   "title": "CAREER • JOB SEEKERS",
+   "lines": [
+    "A job is likely this year",
+    "Watch anxiety and overwork",
+    "Travel may come with it"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 217.3,
+   "title": "CAREER • IN A JOB",
+   "lines": [
+    "No more endless overtime",
+    "Balance work and personal life",
+    "Your happiness matters too"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 242.73,
+   "title": "BUSINESS",
+   "lines": [
+    "Small investments this year",
+    "They bring real stability"
+   ],
+   "duration": 9.0
+  },
+  {
+   "start": 254.73,
+   "title": "STUDENTS",
+   "lines": [
+    "Creative, but preparation lacks",
+    "Don't miss the details now",
+    "Prepare well for the results"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 288.41,
+   "title": "HEALTH",
+   "lines": [
+    "Migraine or anxiety energy",
+    "Overthinking, sudden panic",
+    "Meditate and do pranayama"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 326.0,
+   "title": "OBSTACLE",
+   "lines": [
+    "Thinking too much with the heart",
+    "You want to be practical",
+    "…but find it hard"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 353.66,
+   "title": "LOVE • SINGLES",
+   "lines": [
+    "Someone may come into your life",
+    "But it looks temporary",
+    "No lasting bond this year"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 378.4,
+   "title": "LOVE • CRUSH",
+   "lines": [
+    "Your crush may propose",
+    "But only for a short while",
+    "A long separation may follow"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 392.5,
+   "title": "LOVE • IN CONTACT",
+   "lines": [
+    "A karmic loop",
+    "The same things keep repeating"
+   ],
+   "duration": 9.0
+  },
+  {
+   "start": 407.26,
+   "title": "LOVE • MARRIED",
+   "lines": [
+    "Heavy responsibilities at home",
+    "In-laws may interfere",
+    "An 'enough is enough' feeling"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 452.21,
+   "title": "LOVE • NO CONTACT",
+   "lines": [
+    "Contact is likely now",
+    "Stability returns",
+    "A nurturing, good phase"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 518.07,
+   "title": "THEIR FEELINGS",
+   "lines": [
+    "They want happiness with you",
+    "Thinking of marriage, a proposal",
+    "But anxiety and fear inside"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 543.56,
+   "title": "THEIR FEAR",
+   "lines": [
+    "Fear of a new beginning",
+    "Afraid the spark won't return"
+   ],
+   "duration": 9.0
+  },
+  {
+   "start": 561.41,
+   "title": "THEIR ENERGY",
+   "lines": [
+    "Stuck, not moved on",
+    "In their comfort zone",
+    "Want to act, but don't"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 580.3,
+   "title": "HOW THEY SEE YOU",
+   "lines": [
+    "You have moved on",
+    "Fully detached from them"
+   ],
+   "duration": 6.0
+  },
+  {
+   "start": 586.4,
+   "title": "YOUR ENERGY",
+   "lines": [
+    "You prefer your comfort zone",
+    "Wanting abundance and balance",
+    "Not ready to step out"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 604.95,
+   "title": "OBSTACLE",
+   "lines": [
+    "You both want the same things",
+    "Each wants the other to change",
+    "Neither wants to change"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 642.75,
+   "title": "OUTCOME",
+   "lines": [
+    "Strong reunion energy",
+    "Call or message within 8 days",
+    "Meetings, travel, stability"
+   ],
+   "duration": 10.0
+  },
+  {
+   "start": 700.48,
+   "title": "GUIDANCE 2027",
+   "lines": [
+    "Release insecurity and fear",
+    "Balance Shiv and Shakti within",
+    "Patience – trust the divine"
+   ],
+   "duration": 10.0
+  }
+ ],
+ "broll": [
+  {
+   "phrase_start": 148.6,
+   "sentence_end": 158.55,
+   "phrase": "तो ज़िंदगी थोड़ी सी बोरिंग से आपको लगेगी … कुछ और आपको चाहिए जो कि आपको मिल नहीं रहा है",
+   "emotion": "Neutral",
+   "moment": "overall: life feels flat, wanting more",
+   "clip": "broll/Neutral/claude-awake-at-night-with-a-big-dream.mp4",
+   "clip_duration": 6.042
+  },
+  {
+   "phrase_start": 245.0,
+   "sentence_end": 253.2,
+   "phrase": "कहीं इन्वेस्टमेंट्स कर सकते हैं … ये छोटा इन्वेस्टमेंट आपको बहुत स्टेबिलिटी देगी",
+   "emotion": "Neutral-calm",
+   "moment": "business: small investments bring stability",
+   "clip": "broll/Neutral-calm/claude-relaxed-about-money-investments.mp4",
+   "clip_duration": 5.0
+  },
+  {
+   "phrase_start": 259.45,
+   "sentence_end": 273.55,
+   "phrase": "पढ़ाई आपकी जिस तरह से होनी चाहिए उस तरह से नहीं है प्रिपरेशन वैसी नहीं है",
+   "emotion": "Neutral",
+   "moment": "students: preparation not enough",
+   "clip": "broll/Neutral/claude-distracted-student-preparation-not-enough.mp4",
+   "clip_duration": 6.042
+  },
+  {
+   "phrase_start": 306.25,
+   "sentence_end": 311.8,
+   "phrase": "सो थोड़ा सा मेडिटेट करें इस टाइम थोड़ा सा शांत रहें प्राणायाम करें",
+   "emotion": "Neutral-calm",
+   "moment": "health: meditate, pranayama",
+   "clip": "broll/Neutral-calm/claude-meditation-third-eye-glow.mp4",
+   "clip_duration": 6.0
+  },
+  {
+   "phrase_start": 420.11,
+   "sentence_end": 433.5,
+   "phrase": "किसी और का भी इन्फ्लुएंस दिख रहा है तो इनलॉज़ हो सकते हैं …",
+   "emotion": "Anger",
+   "moment": "married: in-laws interfere, friction",
+   "clip": "broll/Anger/claude-married-couple-arguing-at-home.mp4",
+   "clip_duration": 6.042
+  },
+  {
+   "phrase_start": 455.19,
+   "sentence_end": 458.795,
+   "phrase": "इस टाइम जिन लोगों का कांटेक्ट होगा बहुत स्टेबिलिटी आएगी",
+   "emotion": "Love",
+   "moment": "no contact: contact returns",
+   "clip": "broll/Love/claude-reconciliation-with-partner.mp4",
+   "clip_duration": 6.042
+  },
+  {
+   "phrase_start": 518.07,
+   "sentence_end": 532.986,
+   "phrase": "खुशियाँ चाहते हैं आपके साथ … मैरिज करना चाहेंगे और प्रपोजल देंगे आपको",
+   "emotion": "Love",
+   "moment": "their feelings: marriage, a proposal",
+   "clip": "broll/Love/claude-crush-proposing-with-a-rose.mp4",
+   "clip_duration": 6.042
+  },
+  {
+   "phrase_start": 561.41,
+   "sentence_end": 573.55,
+   "phrase": "ये बहुत स्टक फील कर रहे हैं … कंफर्ट ज़ोन से निकल नहीं पा रहे",
+   "emotion": "Neutral",
+   "moment": "their energy: stuck in the comfort zone",
+   "clip": "broll/Neutral/claude-choosing-between-two-paths.mp4",
+   "clip_duration": 6.042
+  },
+  {
+   "phrase_start": 646.52,
+   "sentence_end": 661.39,
+   "phrase": "रीयूनियन के लिए बहुत लोगों को … कॉल मैसेज रिसीव होगा आपके पार्टनर से",
+   "emotion": "Love",
+   "moment": "outcome: reunion, call or message",
+   "clip": "broll/Love/claude-two-hearts-joining.mp4",
+   "clip_duration": 6.0
+  },
+  {
+   "phrase_start": 662.01,
+   "sentence_end": 669.0,
+   "phrase": "बहुत सारी बातचीत करोगे आप लोग मीटिंग हो सकती है ट्रैवल कर सकते हो",
+   "emotion": "Love",
+   "moment": "outcome: meetings, coming together",
+   "clip": "broll/Love/claude-couple-in-harmony-at-sunset.mp4",
+   "clip_duration": 6.042
+  },
+  {
+   "phrase_start": 716.55,
+   "sentence_end": 723.5,
+   "phrase": "एक बैलेंस क्रिएट करने की नजरी है अपने अंदर के शिव और शक्ति तत्व को बैलेंस करें",
+   "emotion": "Neutral-calm",
+   "moment": "guidance: balance Shiv and Shakti within",
+   "clip": "broll/Neutral-calm/claude-spiritual-guide-teaching-meditation.mp4",
+   "clip_duration": 6.042
+  },
+  {
+   "phrase_start": 740.87,
+   "sentence_end": 757.7,
+   "phrase": "डिवाइन का अपना एक काम करने का तरीका होता है … आपके लिए कुछ बहुत अच्छा रखा है",
+   "emotion": "Happiness",
+   "moment": "guidance: trust the divine, something good awaits",
+   "clip": "broll/Happiness/claude-manifesting-dreams-in-a-journal.mp4",
+   "clip_duration": 6.042
+  }
+ ],
+ "sign_panel": {
+  "start": 82.75,
+  "title": "MAKAR • CAPRICORN",
+  "subtitle": "2027",
+  "sign": "capricorn"
+ },
+ "subscribe_at": 767.4,
+ "reading": "Makar (Capricorn) 2027"
+}

@@ -1,0 +1,198 @@
+{
+  "$defs": {
+    "QcCheck": {
+      "additionalProperties": false,
+      "properties": {
+        "detail": {
+          "title": "Detail",
+          "type": "string"
+        },
+        "items": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/QcStatus"
+        }
+      },
+      "required": [
+        "name",
+        "status",
+        "detail"
+      ],
+      "title": "QcCheck",
+      "type": "object"
+    },
+    "QcCrop": {
+      "additionalProperties": false,
+      "description": "One full-resolution comparison: the same source frame, original | delivered, no scaling.",
+      "properties": {
+        "box": {
+          "maxItems": 4,
+          "minItems": 4,
+          "prefixItems": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "integer"
+            }
+          ],
+          "title": "Box",
+          "type": "array"
+        },
+        "edit_frame": {
+          "minimum": 0,
+          "title": "Edit Frame",
+          "type": "integer"
+        },
+        "file": {
+          "title": "File",
+          "type": "string"
+        },
+        "moment": {
+          "title": "Moment",
+          "type": "string"
+        },
+        "region": {
+          "title": "Region",
+          "type": "string"
+        },
+        "source_frame": {
+          "minimum": 0,
+          "title": "Source Frame",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "file",
+        "moment",
+        "region",
+        "edit_frame",
+        "source_frame",
+        "box"
+      ],
+      "title": "QcCrop",
+      "type": "object"
+    },
+    "QcStatus": {
+      "enum": [
+        "PASS",
+        "WARN",
+        "FAIL",
+        "ACCEPTED"
+      ],
+      "title": "QcStatus",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "``7-qc/qc_report.json`` (schema version 1).",
+  "properties": {
+    "checks": {
+      "items": {
+        "$ref": "#/$defs/QcCheck"
+      },
+      "title": "Checks",
+      "type": "array"
+    },
+    "contact_sheet": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Contact Sheet"
+    },
+    "crops": {
+      "items": {
+        "$ref": "#/$defs/QcCrop"
+      },
+      "title": "Crops",
+      "type": "array"
+    },
+    "joins": {
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "title": "Joins",
+      "type": "array"
+    },
+    "metrics": {
+      "additionalProperties": true,
+      "title": "Metrics",
+      "type": "object"
+    },
+    "render": {
+      "title": "Render",
+      "type": "string"
+    },
+    "result": {
+      "$ref": "#/$defs/QcStatus"
+    },
+    "run": {
+      "title": "Run",
+      "type": "string"
+    },
+    "schemaVersion": {
+      "default": 1,
+      "maximum": 1,
+      "minimum": 1,
+      "title": "Schemaversion",
+      "type": "integer"
+    },
+    "stills": {
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "title": "Stills",
+      "type": "array"
+    },
+    "stills_sheet": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Stills Sheet"
+    },
+    "video": {
+      "pattern": "^[0-9a-f]{32}$",
+      "title": "Video",
+      "type": "string"
+    }
+  },
+  "required": [
+    "video",
+    "run",
+    "render",
+    "result",
+    "checks"
+  ],
+  "title": "QcReport",
+  "type": "object"
+}

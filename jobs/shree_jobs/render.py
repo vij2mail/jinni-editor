@@ -38,6 +38,7 @@ from shree_media.render.profile import HQ_1080
 
 from shree_jobs import library
 from shree_jobs.runtime import JobContext
+from shree_jobs.runtime.runner import failure_uri
 from shree_jobs.runtime.storage import download_verified, join
 
 STAGES = ("shimmer", "pro")
@@ -53,6 +54,18 @@ FACTORIES: dict[str, Any] = {}
 
 class RenderJobError(RuntimeError):
     pass
+
+
+class AudioHeldError(RenderError):
+    """The render passed every check but the audio QC (M2-13): deterministic, so not retried; the run stops
+    until a person adds ``audio_rides`` / ``audio_accepts`` to the decisions (QC lists the moments)."""
+
+    permanent = True
+
+
+def held_uri(ctx: JobContext) -> str:
+    """``6-render[/<stage>]/attempt-<n>.audio-held-task-<i>.json``: the held render's audio QC report."""
+    return failure_uri(ctx.args, ctx.task.index).replace(".failed-task-", ".audio-held-task-")
 
 
 def _by_name(outputs: list[OutputFile]) -> dict[str, OutputFile]:
@@ -195,7 +208,9 @@ def final(ctx: JobContext) -> None:
     src = inp.fetch_original(ctx)
     out = ctx.work_dir / "render" / f"{inp.probe.videoId}_edited.mp4"
     opts = Options(beauty_cfg={}, face_model=Path("unused"), prebuilt_intermediate=inter,
-                   prebuilt_has_pro=inp.has_pro, exact_color=PROFILE.exact_color)  # fmt: skip
+                   prebuilt_has_pro=inp.has_pro, exact_color=PROFILE.exact_color,
+                   max_true_peak_dbtp=PROFILE.max_true_peak_dbtp,
+                   source_audio=PROFILE.source_audio)  # fmt: skip
     try:
         report = render(pkg / "effects-plan.json", src, out, asset_root=pkg, opts=opts)
     except RenderError as e:  # the work folder is temporary: put the failed checks in the error (logs)
@@ -203,6 +218,14 @@ def final(ctx: JobContext) -> None:
         if reports:
             rep = json.loads(reports[-1].read_text(encoding="utf-8"))
             bad = {k: v for k, v in rep.items() if k.startswith("error") or k == "passed"}
+            if set(bad) == {"passed", "error_audio"}:  # only the audio QC: a decision, not a retry
+                uri = held_uri(ctx)
+                ctx.storage.write_bytes(
+                    uri, json.dumps(rep.get("audio", {}), indent=2).encode(), "application/json"
+                )
+                raise AudioHeldError(
+                    f"audio QC held the render (report: {uri}): {bad['error_audio'][:1200]}"
+                ) from e
             raise RenderError(f"{e}: {json.dumps(bad)[:1500]}") from e
         raise
     src.unlink()

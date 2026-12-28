@@ -1,0 +1,24 @@
+{
+  "_doc": "The one ffmpeg the jobs and CI run (M2-14, Dec 2026). Built from this source by scripts/ffmpeg/build.sh in the shree-media image (jobs/Dockerfile) and in CI's golden job; shree_media.ffmpeg_pin checks the running binary against it. Why pinned: the image used to take whatever ffmpeg Debian shipped, and the Dec 2026 batch rendered its narration at -35.4 LUFS (target -15) with the bookworm build (5.1). 6.1 is the release line every real-recording audio validation ran on; 6.1.2 is its latest bug-fix release. Changing this is a deliberate upgrade: run the audio regression suite first.",
+  "version": "6.1.2",
+  "source": "https://github.com/FFmpeg/FFmpeg/archive/refs/tags/n6.1.2.tar.gz",
+  "sha256": "9cbefd67b7e4fffde3846699ec03324b7ef789a81c2e9b1059e93719b5b8d189",
+  "configure": [
+    "--enable-gpl",
+    "--enable-libx264",
+    "--enable-libvpx",
+    "--enable-libsoxr",
+    "--enable-zlib",
+    "--disable-autodetect",
+    "--disable-doc",
+    "--disable-debug",
+    "--disable-ffplay",
+    "--disable-network"
+  ],
+  "required": {
+    "encoders": ["libx264", "aac", "flac", "pcm_f32le", "pcm_s16le"],
+    "decoders": ["libvpx-vp9", "h264", "hevc", "aac", "png", "mp3"],
+    "filters": ["aresample", "alimiter", "ebur128", "afftdn", "acompressor", "equalizer", "silencedetect", "overlay", "scale", "streamselect"],
+    "libraries": ["libsoxr", "libx264", "libvpx"]
+  }
+}

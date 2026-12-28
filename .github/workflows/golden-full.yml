@@ -46,4 +46,11 @@ jobs:
       - run: uv sync --all-packages --frozen --extra beauty
       - name: fetch the golden package (full variant, SHA-256 checked)
         run: uv run python -m shree_evals.golden fetch --bucket jinni-editor-dev-shree-golden --variant full --dest .golden
+      - name: fetch the audio regression package (audio-v1, SHA-256 checked; required)
+        # M2-15: excerpts of the Dec 2026 batch originals, incl. a held recording. A missing or wrong
+        # package fails the job: the real-audio suite never skips in CI.
+        run: |
+          uv run python -m shree_evals.golden_audio fetch --bucket jinni-editor-dev-shree-golden --dest .golden-audio
+          echo "SHREE_GOLDEN_AUDIO_ROOT=$GITHUB_WORKSPACE/.golden-audio" >> "$GITHUB_ENV"
+          echo "SHREE_REQUIRE_GOLDEN_AUDIO=1" >> "$GITHUB_ENV"
       - run: uv run pytest -m golden -p no:cacheprovider -v

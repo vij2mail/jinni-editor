@@ -125,6 +125,18 @@ def test_final_qc_reads_through_the_mount_and_a_fail_is_a_result(
     others = [c for c in report["checks"] if c["status"] != "PASS" and c["name"] not in unmeasured]
     assert ("FAIL" if any(c["status"] == "FAIL" for c in others) else "PASS") == result, others
     assert "qc_stills.jpg" in files
+    # #25 part 3: the report is a QcReport; the contact sheet and every listed crop are there
+    from shree_contracts import QcReport
+
+    rep = QcReport.model_validate(report)
+    assert rep.stills_sheet == "qc_stills.jpg" and rep.contact_sheet == "qc_contact_sheet.jpg"
+    assert "qc_contact_sheet.jpg" in files
+    uploaded = s.list(f"{args.work_prefix}/7-qc/")
+    assert rep.crops and {c.moment for c in rep.crops} >= {"reading-wide", "end-card"}
+    for crop in rep.crops:
+        assert any(u.endswith("/" + crop.file) for u in uploaded), crop.file
+        _, _, w, h = crop.box
+        assert w > 0 and h > 0  # 1:1: the crop is the frame's own pixels
     assert report["metrics"]["enforced"] is False and "ssim" in report["metrics"]["values"]
     checks = {c["name"]: c["status"] for c in report["checks"]}
     assert checks["frame count = cut"] == "PASS" and checks["only confirmed retakes removed"] == "PASS"

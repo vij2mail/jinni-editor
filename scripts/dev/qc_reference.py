@@ -9,8 +9,8 @@ thresholds with what the approved videos measure.
 Uses the approved v3 package from the repo's golden fixtures (``contracts/tests/fixtures/<video>/``:
 plan_v3.json, effects-plan_v3.json: what the references were rendered from), the package's overlay
 assets and the face landmarker from the Workshop. The original must have the fixture's SHA-256. Nothing
-is written anywhere except the report: ``.qc-reference/qc-reference-<name>-<stamp>.json`` (+ stills)
-in this repo folder (ignored by git). No cloud access.
+is written anywhere except the report folder ``.qc-reference/qc-reference-<name>-<stamp>/`` (qc_report.json,
+stills, contact sheet, 1:1 crops) in this repo folder (ignored by git). No cloud access.
 """
 
 from __future__ import annotations
@@ -90,20 +90,16 @@ def main(argv: list[str] | None = None) -> int:
     width = max(len(c.name) for c in out.checks)
     for c in out.checks:
         print(f"{c.status:5} {c.name:{width}}  {c.detail}")
-    a.out.mkdir(parents=True, exist_ok=True)
-    stem = a.out / f"qc-reference-{name}-{datetime.now(UTC).strftime('%Y%m%d-%H%M')}"
-    report = {"video": video, "name": name, "reference": str(reference), "original": str(original),
-              "package": "contracts/tests/fixtures (v3)", "result": verdict(out.checks),
-              "checks": [c.__dict__ for c in out.checks], "metrics": out.metrics, "stills": out.stills,
-              "joins": out.joins}  # fmt: skip
-    Path(f"{stem}.json").write_text(
+    from shree_jobs.qc import write_review
+
+    folder = a.out / f"qc-reference-{name}-{datetime.now(UTC).strftime('%Y%m%d-%H%M')}"
+    report = write_review(out, folder, video=video, run=f"approved-{name}", render=str(reference),
+                          result=verdict(out.checks))  # fmt: skip
+    report |= {"name": name, "original": str(original), "package": "contracts/tests/fixtures (v3)"}
+    (folder / "qc_report.json").write_text(
         json.dumps(report, indent=2, ensure_ascii=False, default=str), encoding="utf-8"
     )
-    if out.sheet is not None:
-        import cv2
-
-        cv2.imwrite(f"{stem}_stills.jpg", out.sheet, [cv2.IMWRITE_JPEG_QUALITY, 92])
-    print(f"report: {stem}.json")
+    print(f"report: {folder / 'qc_report.json'} (+ stills, contact sheet, 1:1 crops)")
     return 0
 
 

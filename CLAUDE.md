@@ -139,6 +139,23 @@ check **`ci-ok`**. Any change under `.github/workflows/` runs every job.
   every stage hand-off, 4:4:4 CRF 8 intermediates, one mild sharpen (0.12) on the final framing, final x264
   slow CRF 16 yuv420p tagged BT.709. `LAPTOP` stays only for the golden regression tests.
 - Keyword text only for months/years actually spoken; never while a card or B-roll is on screen.
+- Audio on `HQ_1080` (M2-13, `shree_media.mastering`): source-faithful, no voice chain (its compressor cost
+  4-6 dB of speech-to-noise). assets-job writes `audio_segments.json`: the shared pre-produced opening found
+  by a pinned reference (`data/openings.json`, file in shree-library `models/openings/`, SHA-256 checked;
+  never fixed timestamps) and her narration. Each segment gets one closed-loop static gain to -16 LUFS;
+  protected sections stay at their recorded level (smooth limiter only); a fast 4x limiter (delay measured
+  and removed) keeps the AAC encode <= -1.5 dBTP; owner-approved `audio_rides` from decisions.json.
+  The render muxes that track as encoded and is published only if the full audio QC passes on the encoded
+  file (every segment +-0.5 LU, true peak, residual <= -25 dB in EVERY 20 s window of the reading vs the
+  original at its intended gain, lag 0 samples, speech-to-noise within 3 dB per segment, protected
+  correlation >= 0.98). Owner-approved transient rule: isolated < 100 ms events where the original exceeds
+  full scale leave the residual (reported, <= 12 dB reduction). Anything else over the limit holds the
+  render (permanent, not retried; `6-render/attempt-<n>.audio-held-task-<i>.json` lists the moments): a
+  person listens, then adds `audio_rides` or `audio_accepts` (accepted moments only leave the residual) and
+  resumes. QC never applies a ride. qc-job's final stage repeats the same QC. ffmpeg is pinned (6.1.2,
+  `data/ffmpeg.json`, built by `scripts/ffmpeg/build.sh`): Debian's 5.1 rejected `framelog=quiet`, which
+  gave the -35 LUFS renders. `LAPTOP` keeps the voice chain for the golden tests. Delivered edits from
+  before M2-13: `scripts/dev/audio_repair.py --batch` (create-only).
 - Final render from the ORIGINAL recording, original resolution; the proxy is only for previews.
 
 ## Hard-won technical lessons (keep them in the port)

@@ -140,3 +140,12 @@ def test_encode_baseline_measures_what_compression_alone_costs(media) -> None:  
     assert base is not None and base.shape == (H, W, 3)
     p = qm.psnr(base, frames[100].astype(np.float32))
     assert 30 < p < 99  # lossy, but close: testsrc2 at CRF 8 then CRF 16
+
+
+def test_review_crops_stay_inside_the_frame_and_map_source_to_edit() -> None:
+    from shree_jobs.finalqc import _box, _source_to_edit
+
+    assert _box(10, 10, 640, 360, 1920, 1080) == (0, 0, 640, 360)  # clipped at the corner, never scaled
+    assert _box(1915, 1075, 640, 360, 1920, 1080) == (1280, 720, 640, 360)
+    keeps = [(0.0, 139.2667), (140.8333, 152.6667)]
+    assert _source_to_edit(keeps, 30, 4225) == 4178 and _source_to_edit(keeps, 30, 4200) is None  # cut away

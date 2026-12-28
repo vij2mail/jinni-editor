@@ -1,0 +1,291 @@
+{
+ "note": "Measured with the pinned ffmpeg 6.1.2 on the audio-v1 package (Dec 2026 batch originals). Includes a held recording (capricorn-held) and the two decisions that release it. Requirements (-16 +-0.5 LUFS per segment, <= -1.5 dBTP, lag 0, residual <= -25 dB, SNR within 3 dB) are asserted as absolutes; the rest must stay within the test's tolerances.",
+ "cases": {
+  "capricorn-opening": {
+   "segments": [
+    [
+     "opening",
+     8.0,
+     74.0
+    ],
+    [
+     "narration",
+     74.0,
+     148.0
+    ]
+   ],
+   "gains_db": [
+    -5.0,
+    0.6
+   ],
+   "delivered_lufs": [
+    -16.0,
+    -16.0
+   ],
+   "true_peak_dbtp": -1.8,
+   "lags": [
+    0
+   ],
+   "snr_drop_db": [
+    0.0,
+    -0.1
+   ],
+   "protected_correlation": [
+    0.9956,
+    1.0
+   ],
+   "worst_residual_db": -27.0,
+   "held_windows": 0,
+   "suggested_rides": 0,
+   "suggested": [],
+   "passed": true
+  },
+  "libra-opening": {
+   "segments": [
+    [
+     "opening",
+     8.0,
+     74.0
+    ],
+    [
+     "narration",
+     74.0,
+     148.0
+    ]
+   ],
+   "gains_db": [
+    -5.0,
+    -0.4
+   ],
+   "delivered_lufs": [
+    -16.0,
+    -16.1
+   ],
+   "true_peak_dbtp": -1.8,
+   "lags": [
+    0
+   ],
+   "snr_drop_db": [
+    0.0,
+    0.1
+   ],
+   "protected_correlation": [
+    0.9956,
+    0.9998
+   ],
+   "worst_residual_db": -29.2,
+   "held_windows": 0,
+   "suggested_rides": 0,
+   "suggested": [],
+   "passed": true
+  },
+  "pisces-opening": {
+   "segments": [
+    [
+     "opening",
+     8.0,
+     74.0
+    ],
+    [
+     "narration",
+     74.0,
+     148.0
+    ]
+   ],
+   "gains_db": [
+    -5.0,
+    2.3
+   ],
+   "delivered_lufs": [
+    -16.0,
+    -16.0
+   ],
+   "true_peak_dbtp": -1.8,
+   "lags": [
+    0
+   ],
+   "snr_drop_db": [
+    0.0,
+    -0.1
+   ],
+   "protected_correlation": [
+    0.9956,
+    1.0
+   ],
+   "worst_residual_db": -32.7,
+   "held_windows": 0,
+   "suggested_rides": 0,
+   "suggested": [],
+   "passed": true
+  },
+  "scorpio-opening": {
+   "segments": [
+    [
+     "opening",
+     8.0,
+     74.0
+    ],
+    [
+     "narration",
+     74.0,
+     148.0
+    ]
+   ],
+   "gains_db": [
+    -5.0,
+    6.2
+   ],
+   "delivered_lufs": [
+    -16.0,
+    -16.0
+   ],
+   "true_peak_dbtp": -1.8,
+   "lags": [
+    0
+   ],
+   "snr_drop_db": [
+    0.0,
+    0.0
+   ],
+   "protected_correlation": [
+    0.9956,
+    1.0
+   ],
+   "worst_residual_db": -25.7,
+   "held_windows": 0,
+   "suggested_rides": 0,
+   "suggested": [],
+   "passed": true
+  },
+  "scorpio-ride": {
+   "segments": [
+    [
+     "narration",
+     1.0,
+     39.0
+    ]
+   ],
+   "gains_db": [
+    7.5
+   ],
+   "delivered_lufs": [
+    -16.1
+   ],
+   "true_peak_dbtp": -1.9,
+   "lags": [
+    0
+   ],
+   "snr_drop_db": [
+    1.0
+   ],
+   "protected_correlation": [
+    0.9999,
+    1.0
+   ],
+   "worst_residual_db": -28.4,
+   "held_windows": 0,
+   "suggested_rides": 0,
+   "suggested": [],
+   "passed": true
+  },
+  "capricorn-held": {
+   "segments": [
+    [
+     "narration",
+     1.0,
+     79.0
+    ]
+   ],
+   "gains_db": [
+    4.0
+   ],
+   "delivered_lufs": [
+    -16.2
+   ],
+   "true_peak_dbtp": -1.9,
+   "lags": [
+    0
+   ],
+   "snr_drop_db": [
+    0.1
+   ],
+   "protected_correlation": [
+    0.9999,
+    1.0
+   ],
+   "worst_residual_db": -18.1,
+   "held_windows": 1,
+   "suggested_rides": 1,
+   "suggested": [
+    [
+     44.175,
+     44.295,
+     -5.6
+    ]
+   ],
+   "passed": false
+  },
+  "capricorn-held-accepted": {
+   "segments": [
+    [
+     "narration",
+     1.0,
+     79.0
+    ]
+   ],
+   "gains_db": [
+    4.0
+   ],
+   "delivered_lufs": [
+    -16.2
+   ],
+   "true_peak_dbtp": -1.9,
+   "lags": [
+    0
+   ],
+   "snr_drop_db": [
+    0.1
+   ],
+   "protected_correlation": [
+    0.9999,
+    1.0
+   ],
+   "worst_residual_db": -25.4,
+   "held_windows": 0,
+   "suggested_rides": 0,
+   "suggested": [],
+   "passed": true
+  },
+  "capricorn-held-ride": {
+   "segments": [
+    [
+     "narration",
+     1.0,
+     79.0
+    ]
+   ],
+   "gains_db": [
+    4.0
+   ],
+   "delivered_lufs": [
+    -16.2
+   ],
+   "true_peak_dbtp": -1.9,
+   "lags": [
+    0
+   ],
+   "snr_drop_db": [
+    0.1
+   ],
+   "protected_correlation": [
+    0.9999,
+    1.0
+   ],
+   "worst_residual_db": -25.4,
+   "held_windows": 0,
+   "suggested_rides": 0,
+   "suggested": [],
+   "passed": true
+  }
+ }
+}

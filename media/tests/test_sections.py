@@ -1,12 +1,17 @@
+from pathlib import Path
+
 import numpy as np
 import pytest
 from shree_contracts.analysis import SectionKind
 from shree_evals import golden as gold
 from shree_media.sections import (
+    END_CARDS,
     OPENING_S,
+    TEMPLATE_DRIFT,
     Boundaries,
     SectionError,
     detect,
+    end_card_version,
     find_end_card,
     find_opening,
     signatures,
@@ -96,3 +101,65 @@ def test_golden_boundaries(vid: str, want: tuple[int, int, int, int]) -> None:
         return
     s = detect(proxy, video_id=vid, source_sha256="a" * 64, fps=30)
     assert tuple(x.start_frame for x in s.sections[1:]) == want
+
+
+# ---- THANK YOU card versions (Dec 26, 2026: Aquarius, Pisces, Sagittarius, Scorpio failed intake) ----
+
+TAILS = (
+    Path(__file__).parent / "fixtures" / "endcards"
+)  # last 150 frames, 64x36 grey thumbnails, of each recording
+#: frames before the end where the dissolve into the card starts (checked by eye on the full-size frames:
+#: Aquarius frame -67 is still her closing namaste, -66 is the first frame of the transition)
+REAL = {
+    "gemini-approved": ("thank_you", 61),
+    "libra": ("thank_you", 76),
+    "capricorn": ("thank_you_v2", 65),
+    "aquarius": ("thank_you_v2", 66),
+    "pisces": ("thank_you_v2", 65),
+    "sagittarius": ("thank_you_v2", 66),
+    "scorpio": ("thank_you_v2", 67),
+}
+
+
+def tail(name: str) -> np.ndarray:
+    return np.load(TAILS / f"{name}.npz")["tail"].astype(np.float32)
+
+
+@pytest.mark.parametrize("name", sorted(REAL))
+def test_real_end_cards_are_found_to_the_frame(name: str) -> None:
+    version, frames_before_end = REAL[name]
+    t = tail(name)
+    got, d, _ = end_card_version(t[-1])
+    assert got == version and d <= TEMPLATE_DRIFT
+    assert len(t) - find_end_card(t, base=0) == frames_before_end
+
+
+def test_the_new_card_was_refused_by_the_old_signature_alone() -> None:
+    """The root cause: the brighter v2 card is 26-29 from the first card, over the (unchanged) limit."""
+    for name in ("aquarius", "pisces", "sagittarius", "scorpio"):
+        _, _, dists = end_card_version(tail(name)[-1])
+        assert dists["thank_you"] > TEMPLATE_DRIFT >= dists["thank_you_v2"]
+
+
+def test_the_check_is_as_strict_as_before() -> None:
+    assert TEMPLATE_DRIFT == 25.0  # a new card version is registered, the limit is never raised
+    assert END_CARDS == ("thank_you", "thank_you_v2")
+    s = signatures()
+    assert float(np.abs(s["thank_you"] - s["thank_you_v2"]).mean()) > TEMPLATE_DRIFT  # two distinct versions
+    for name in REAL:  # ordinary reading frames are nowhere near any card
+        _, d, _ = end_card_version(tail(name)[0])
+        assert d > 3 * TEMPLATE_DRIFT
+    black = np.zeros((36, 64), np.float32)  # a fade to black instead of the card
+    white = np.full((36, 64), 255.0, np.float32)
+    for last in (black, white):
+        with pytest.raises(SectionError, match="thank_you_v2"):
+            find_end_card(np.concatenate([tail("aquarius")[:-1], last[None]]), base=0)
+    with pytest.raises(SectionError, match="never raise the limit"):
+        find_end_card(noise(100), base=0)
+
+
+def test_a_recording_cut_mid_dissolve_is_refused() -> None:
+    t = tail("aquarius")
+    start = len(t) - 66
+    with pytest.raises(SectionError):  # the recording ends 5 frames into the transition, not on the card
+        find_end_card(t[: start + 5], base=0)

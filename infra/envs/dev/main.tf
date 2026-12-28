@@ -45,6 +45,9 @@ module "jobs" {
   analyze_timeout_s = 7200
   # qc-job's final QC reads the original and the render in place (read-only mounts), #25. DEV only.
   qc_gcs_mounts = [module.storage.bucket_names["raw"], module.storage.bucket_names["work"]]
+  # DEV: render tasks hit "The configured memory limit was reached" at 16 GiB (urgent batch, 26 Dec 2026:
+  # Shimmer and pro tasks on 13-15 min recordings). Quality and the 8-task chunk plan are unchanged.
+  render_memory = "24Gi"
 
   depends_on = [module.project_base]
 }

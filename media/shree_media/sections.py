@@ -16,7 +16,16 @@ Frames are compared as 64x36 grey thumbnails (mean absolute difference, 0-255):
 
 The welcome/DISCLAIMER thumbnails are identical in every recording so far (distance 0.1-0.2);
 the THANK YOU card has changed between template versions, so each video's own last frame is the
-reference. These rules reproduce the approved Gemini and Cancer boundaries exactly.
+reference for the dissolve. These rules reproduce the approved Gemini and Cancer boundaries exactly.
+
+The last frame must still be a THANK YOU card: within ``TEMPLATE_DRIFT`` of one of the registered
+card versions (``END_CARDS``). A new template version is registered on purpose (its signature, with
+where it came from), never by loosening the limit:
+
+* ``thank_you``: the approved template (Gemini, Cancer, Libra, Leo, Virgo, Taurus);
+* ``thank_you_v2`` (Dec 26, 2026): the same card (text, contacts, layout) with a brighter magenta
+  glow; Aquarius, Pisces, Sagittarius and Scorpio are 0.8-2.2 from it and 26-29 from the first one.
+  Capricorn sits between the two (17.5 / 10.2). Reading frames are ~100 from either.
 """
 
 import json
@@ -42,7 +51,8 @@ SETTLED = 2.0
 SETTLED_RUN = 3
 DISSOLVE = 2.5
 NEAR_CARD = 20.0
-TEMPLATE_DRIFT = 25.0  # a video's THANK YOU card may differ from the stored one up to this
+TEMPLATE_DRIFT = 25.0  # a video's THANK YOU card may differ from a registered version up to this
+END_CARDS = ("thank_you", "thank_you_v2")  # registered THANK YOU card versions (see the module doc)
 
 
 class SectionError(ValueError):
@@ -58,7 +68,15 @@ def signatures() -> dict[str, np.ndarray]:
     raw = json.loads(
         resources.files("shree_media.data").joinpath("section_signatures.json").read_text(encoding="utf-8")
     )
-    return {k: np.asarray(raw[k], np.float32) for k in ("welcome", "disclaimer", "thank_you")}
+    return {k: np.asarray(raw[k], np.float32) for k in ("welcome", "disclaimer", *END_CARDS)}
+
+
+def end_card_version(card: np.ndarray) -> tuple[str, float, dict[str, float]]:
+    """(closest registered THANK YOU version, its distance, distance to every version) for a frame."""
+    sig = signatures()
+    dists = {k: round(float(_dist(card[None], sig[k])[0]), 1) for k in END_CARDS}
+    best = min(dists, key=lambda k: dists[k])
+    return best, dists[best], dists
 
 
 def thumbnails(path: str | Path, *, first_s: float | None = None, last_s: float | None = None) -> np.ndarray:
@@ -118,8 +136,14 @@ def find_opening(frames: np.ndarray) -> tuple[int, int, int]:
 def find_end_card(tail: np.ndarray, base: int) -> int:
     """First frame of the dissolve into the THANK YOU card; ``tail`` ends with the recording."""
     card = tail[-1]
-    if (d := float(_dist(card[None], signatures()["thank_you"])[0])) > TEMPLATE_DRIFT:
-        raise SectionError(f"the last frame does not look like the THANK YOU card (distance {d:.1f})")
+    _, d, dists = end_card_version(card)
+    if d > TEMPLATE_DRIFT:
+        listed = ", ".join(f"{k} {v:.1f}" for k, v in dists.items())
+        raise SectionError(
+            f"the last frame does not look like the THANK YOU card (distance {d:.1f}; {listed}; limit "
+            f"{TEMPLATE_DRIFT:.0f}). If the template changed, register the new card version in "
+            "shree_media/data/section_signatures.json (END_CARDS) after review; never raise the limit."
+        )
     dt, ch = _dist(tail, card), _change(tail)
     near = np.flatnonzero(dt < NEAR_CARD)
     k = int(near[0]) - 1  # walk back from the first frame close to the card
