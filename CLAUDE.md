@@ -70,6 +70,9 @@ size + MD5 verified, manifest last; same file again = `already_uploaded`; one fa
 Deterministic job failures (`permanent = True` on SectionError, IntakeError, IntegrityError) are recorded as
 `attempt-<n>.failed-task-<i>.json`, end the task without an error exit (no Cloud Run retry) and stop the run (no
 orchestrator retry; only a person's resume tries again). Transient errors still raise and are retried.
+A missing `runs/{run}` document is permanent too (`RunDocMissingError`): create runs with `dev_run.create_run`
+before starting jobs (whisper_parity and cloud_validate do). Every failed task attempt writes
+`attempt-<n>.spent-task-<i>.<a>.json` (its seconds): the cost model and the spend cap count it (no manifest).
 
 CI (`.github/workflows/ci.yml`): path-filtered jobs `lint`, `unit tests`, `contracts`, `media golden checks`,
 `orchestrator evals`, `docker build (shree-media)`, `terraform`, `security`, all gathered in the one required

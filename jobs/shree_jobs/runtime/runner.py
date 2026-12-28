@@ -30,7 +30,7 @@ from pydantic import ValidationError
 from shree_contracts import JobArgs, JobEvent, JobStatus, OutputFile, Phase, PhaseManifest
 
 from shree_jobs.runtime.events import EventPublisher
-from shree_jobs.runtime.status import StatusStore
+from shree_jobs.runtime.status import RunDocMissingError, StatusStore
 from shree_jobs.runtime.storage import (
     AlreadyExistsError,
     IntegrityError,
@@ -205,9 +205,10 @@ def run_task(
     outputs: list[OutputFile] = []
     cost = 0.0
 
-    def announce(result: JobStatus, error: str | None = None, permanent: bool = False) -> None:
+    def announce(result: JobStatus, error: str | None = None, permanent: bool = False,
+                 run_doc: bool = True) -> None:  # fmt: skip
         at = _now()
-        if track:
+        if track and run_doc:
             status.finish(args.run_id, args.phase, result, at, cost)
         events.publish(
             JobEvent(
@@ -268,10 +269,11 @@ def run_task(
     except BaseException as exc:
         error = f"{type(exc).__name__}: {exc}"[:ERROR_MAX]
         permanent = getattr(exc, "permanent", False) is True
+        _record_spent(storage, args, task, round(time.monotonic() - started, 3), error, permanent)
         try:
             if permanent:  # recorded first, so the orchestrator never retries it, whatever happens next
                 _record_permanent_failure(storage, args, task, error)
-            announce(JobStatus.FAILED, error, permanent)
+            announce(JobStatus.FAILED, error, permanent, run_doc=not isinstance(exc, RunDocMissingError))
         except Exception as report_exc:
             print(f"could not record the failure: {report_exc!r}", file=sys.stderr)
             raise exc from report_exc
@@ -287,6 +289,27 @@ def failure_uri(args: JobArgs, task_index: int) -> str:
     """``<phase>[/<stage>]/attempt-<n>.failed-task-<i>.json``: a deterministic failure of one task."""
     folder = manifest_uri(args.model_copy(update={"task_count": 1}), 0).rsplit("/", 1)[0]
     return f"{folder}/attempt-{args.attempt}.failed-task-{task_index:03d}.json"
+
+
+def spent_uri(args: JobArgs, task: TaskEnv) -> str:
+    """``<phase>[/<stage>]/attempt-<n>.spent-task-<i>.<task attempt>.json``: the seconds a failed task
+    attempt ran. No manifest is written for it, so without this record its compute is invisible to the
+    cost model (Dec 2026: a failed parity analysis reported $0)."""
+    folder = manifest_uri(args.model_copy(update={"task_count": 1}), 0).rsplit("/", 1)[0]
+    return f"{folder}/attempt-{args.attempt}.spent-task-{task.index:03d}.{task.attempt}.json"
+
+
+def _record_spent(storage: Storage, args: JobArgs, task: TaskEnv, seconds: float, error: str,
+                  permanent: bool) -> None:  # fmt: skip
+    """Best effort (create-only): a failure to record never hides the task's own error. A task killed
+    from outside (timeout, out of memory) cannot record itself: the bill still has it."""
+    record = {"job": args.job.value, "task_index": task.index, "task_attempt": task.attempt,
+              "seconds": seconds, "error": error, "permanent": permanent,
+              "at": _now().isoformat()}  # fmt: skip
+    try:
+        storage.write_bytes(spent_uri(args, task), json.dumps(record, indent=2).encode(), "application/json")
+    except Exception as e:
+        print(f"could not record the failed attempt's seconds: {e!r}", file=sys.stderr)
 
 
 def _record_permanent_failure(storage: Storage, args: JobArgs, task: TaskEnv, error: str) -> None:

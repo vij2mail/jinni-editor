@@ -306,3 +306,26 @@ def test_a_failing_whisper_task_is_retried_without_redoing_the_others(tmp_path: 
     assert report.outcome is Outcome.AWAITING_APPROVAL
     whisper = [a for a in wf.jobs.calls if a.stage == "whisper"]
     assert [a.attempt for a in whisper] == [1, 2]
+
+
+def test_spend_counts_failed_attempts(tmp_path: Path) -> None:
+    """A failed attempt leaves no manifest; its spent-task record keeps it in the spend (and the cap)."""
+    from shree_jobs.runtime import TaskEnv
+    from shree_jobs.runtime.runner import spent_uri
+    from shree_orchestrator.cost import failed_cost, total
+    from shree_orchestrator.layout import manifest_uri, read_manifest, spent_records
+
+    storage = LocalStorage(tmp_path)
+    jobs = LocalJobs(storage, fail={(JobName.ANALYZE, None): 1})
+    wf, _, _ = flow(tmp_path, jobs=jobs)
+    wf.run(V, RUN, through="analysis")
+    recs = spent_records(storage, PREFIX, Phase.ANALYSIS, None)
+    assert len(recs) == 1 and recs[0]["job"] == "analyze"
+    first = next(a for a in jobs.calls if a.job is JobName.ANALYZE)
+    assert (
+        storage.stat(spent_uri(first, TaskEnv(index=0, count=1, attempt=0))) is not None
+    )  # same name as the runner's
+    done = [
+        m for ph in (Phase.INTAKE, Phase.ANALYSIS) if (m := read_manifest(storage, manifest_uri(PREFIX, ph)))
+    ]
+    assert wf.spent(V, RUN) == round(total(done).total_usd + failed_cost(recs).total_usd, 4)

@@ -37,8 +37,8 @@ import dev_run
 import orchestrate
 from dev_run import WORK
 from shree_contracts import Phase, PhaseManifest
-from shree_orchestrator.cost import total
-from shree_orchestrator.layout import manifest_uri, read_manifest, stage_manifests
+from shree_orchestrator.cost import failed_cost, total
+from shree_orchestrator.layout import manifest_uri, read_manifest, spent_records, stage_manifests
 
 FILES = ("whisper.json", "words.json", "sentences.json", "pauses.json", "asr.json")
 GOLDEN = {"fd8bc9bdad744be4b90b29f5220e784a": "Gemini", "806f84b81b9a403ba2d08a430cd56f2c": "Cancer"}
@@ -80,7 +80,12 @@ def run_numbers(storage: Any, video: str, run: str) -> dict[str, Any]:
     final = read_manifest(storage, manifest_uri(p, Phase.ANALYSIS))
     stage = stage_manifests(storage, p, Phase.ANALYSIS, "whisper")
     manifests = [*stage, *([final] if final else [])]
-    cost = total(manifests)
+    failed = [
+        *spent_records(storage, p, Phase.ANALYSIS, "whisper"),
+        *spent_records(storage, p, Phase.ANALYSIS, None),
+    ]
+    fc = failed_cost(failed)
+    cost = total(manifests) + fc
     timings: dict[str, Any] = {}
     if final is not None:
         t = next((o.uri for o in final.outputs if o.uri.endswith("/timings.json")), None)
@@ -90,7 +95,13 @@ def run_numbers(storage: Any, video: str, run: str) -> dict[str, Any]:
         "whisper_tasks": len(stage) or 1,
         "stage_seconds_max": max((m.seconds for m in stage), default=0.0),
         "analyze_seconds": final.seconds if final else None,
-        "task_seconds": round(sum(m.seconds for m in manifests), 1),
+        "task_seconds": round(sum(m.seconds for m in manifests) + fc.seconds, 1),
+        "complete": final is not None,
+        # failed attempts leave no manifest: their seconds come from the runner's spent-task records (a task
+        # killed from outside, by a timeout or out of memory, leaves none; the bill still has it)
+        "failed_attempts": len(failed),
+        "failed_task_seconds": round(fc.seconds, 1),
+        "failed_compute_usd": round(fc.compute_usd, 4),
         "cost_usd": round(cost.total_usd, 4),
         "compute_usd": round(cost.total_usd - sum(m.cost_usd for m in manifests), 4),
         "paid_api_usd": round(sum(m.cost_usd for m in manifests), 4),
@@ -129,14 +140,52 @@ def check(storage: Any, video: str, single: str, parallel: str, source: str | No
             report["numbers"]["source"] = run_numbers(storage, video, source)
     report["verdict"] = (
         "PASS"
-        if report["single_vs_parallel"]["whisper.json"] == "identical"
+        if report["numbers"]["single"]["complete"]
+        and report["numbers"]["parallel"]["complete"]
+        and report["single_vs_parallel"]["whisper.json"] == "identical"
         and all(v == "identical" for v in report["single_vs_parallel"].values())
         else "FAIL"
     )
     return report
 
 
-def main(argv: list[str] | None = None, storage: Any = None, jobs: Any = None, mirror: Any = None) -> int:
+class FirestoreRuns:
+    """``runs/{run}`` in Firestore, created the canonical way (``dev_run.create_run``, as cloud_validate does)."""
+
+    def __init__(self) -> None:
+        from google.cloud import firestore
+
+        self.db = firestore.Client(project=dev_run.PROJECT)
+
+    def create(self, video: str, run: str) -> None:
+        dev_run.create_run(video, run, client=self.db)
+
+    def exists(self, run: str) -> bool:
+        return bool(self.db.collection("runs").document(run).get().exists)
+
+
+def prepare_runs(storage: Any, runs: Any, mirror: Any, video: str, source: str, new: list[str]) -> None:
+    """Before anything is paid for: each new run reuses the source's intake, has its ``runs/{run}``
+    document (the jobs record their phase status there; without it every task fails, Dec 2026), and is
+    not handed to the cloud flow (no ``orchestrations/{run}.cloud``), so it runs analysis only, here."""
+    for run in new:
+        dev_run.fork_run(storage, video, source, run, Phase.INTAKE)
+        runs.create(video, run)
+    missing = [r for r in new if not runs.exists(r)]
+    if missing:
+        raise SystemExit(f"runs/{', '.join(missing)} not found after creating it: nothing was started")
+    cloud = [r for r in new if mirror.is_cloud(r)]
+    if cloud:
+        raise SystemExit(
+            f"{', '.join(cloud)} is handed to the cloud flow: a parity run must not be; nothing started"
+        )
+    print(
+        f"runs ready (intake from {source}, runs/ documents present, not in the cloud flow): {', '.join(new)}"
+    )
+
+
+def main(argv: list[str] | None = None, storage: Any = None, jobs: Any = None, mirror: Any = None,
+         runs: Any = None) -> int:  # fmt: skip
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("video")
     ap.add_argument("--from-run")
@@ -163,8 +212,11 @@ def main(argv: list[str] | None = None, storage: Any = None, jobs: Any = None, m
         source = a.from_run or find_source_run(storage, a.video)
         stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M")
         single, parallel = f"parity-{a.video[:8]}-{stamp}-x1", f"parity-{a.video[:8]}-{stamp}-x{a.tasks}"
-        for run in (single, parallel):
-            dev_run.fork_run(storage, a.video, source, run, Phase.INTAKE)
+        if mirror is None:
+            from shree_orchestrator.state import FirestoreMirror
+
+            mirror = FirestoreMirror(project=dev_run.PROJECT)
+        prepare_runs(storage, runs or FirestoreRuns(), mirror, a.video, source, [single, parallel])
 
         def go(run: str, tasks: int) -> tuple[str, float, str]:
             flow = orchestrate.build(storage, original=None, name="", out_dir=Path(), tasks=1, max_cost=a.max_cost,
