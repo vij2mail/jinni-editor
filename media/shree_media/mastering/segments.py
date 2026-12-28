@@ -149,3 +149,24 @@ def match_any(recording: Path, after_s: float, root: str | Path | None = None) -
         if m is not None:
             return m
     return None
+
+
+#: an opening that starts this close after the reading's start is taken to start with it (the section
+#: manifest's reading start and the match can differ by a frame or two)
+SNAP_S = 1.0
+MIN_SEGMENT_S = 2.0  # a narration piece shorter than this joins the opening
+
+
+def segments_for(reading: tuple[float, float], match: OpeningMatch | None) -> list[tuple[str, float, float]]:
+    """The reading split into ``(kind, start, end)``: narration, with the matched opening as its own
+    segment. Nothing is hardcoded: the opening's span comes from the match in this recording."""
+    r0, r1 = reading
+    if match is None or match.end <= r0 + MIN_SEGMENT_S or match.start >= r1 - MIN_SEGMENT_S:
+        return [("narration", r0, r1)]
+    a = r0 if match.start - r0 < max(SNAP_S, MIN_SEGMENT_S) else match.start
+    b = r1 if r1 - match.end < MIN_SEGMENT_S else min(match.end, r1)
+    out = [("narration", r0, a)] if a > r0 else []
+    out.append(("opening", a, b))
+    if b < r1:
+        out.append(("narration", b, r1))
+    return out

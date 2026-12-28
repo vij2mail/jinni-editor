@@ -9,6 +9,9 @@ reference, logo, emblem and B-roll clips from shree-library (``shree_jobs.librar
   keyword text, the static branding and logo layers, and each B-roll clip trimmed to its placed
   length, muted, at most 1080 lines and at the video's frame rate (4K decodes would slow the render)
 * ``validation.json``: what was checked, and the B-roll moments the builder skipped and why
+* ``audio_segments.json``: the reading split into the shared pre-produced opening (found by a pinned
+  reference from the library's ``models/openings/``, never by fixed timestamps) and her narration; each
+  gets its own static gain in the render (M2-13)
 
 Every timing rule lives in shree_media.plan (the contracts re-check the channel rules on load).
 The job fails rather than ship a package with a missing or wrong-length file.
@@ -24,6 +27,7 @@ from pathlib import Path
 from typing import Any
 
 from shree_contracts import (
+    AudioSegments,
     EditDecisions,
     EffectsPlan,
     MediaProbe,
@@ -34,10 +38,12 @@ from shree_contracts import (
     Words,
     write_edl_csv,
 )
+from shree_contracts.analysis import SectionKind
 from shree_media.audio import load_wav
 from shree_media.beauty import load_preset
 from shree_media.ffmpeg import run_tool
 from shree_media.graphics import branding_layer, logo_layer, render_graphic, render_keyword, write_png
+from shree_media.mastering import segments as audio_seg
 from shree_media.pauses import detect_pauses
 from shree_media.plan import cut
 from shree_media.plan.build import Edit, Inputs, build
@@ -85,6 +91,32 @@ def _broll_clip(src: Path, out: Path, duration: float, fps: Fraction) -> None:
 
 def _expected_frames(duration: float, fps: float) -> int:
     return round(duration * fps)
+
+
+def audio_segments(ctx: JobContext, probe: MediaProbe, sections: Sections, plain: Path) -> AudioSegments:
+    """Find the shared opening in this recording (intake's ``audio_plain.wav``, on the video clock) with each
+    pinned reference from the library (SHA-256 checked), searching from the reading's start."""
+    r0, r1 = (round(x, 4) for x in sections.seconds(SectionKind.READING))
+    root = ctx.in_dir / "models"
+    match = None
+    for ref in audio_seg.references():
+        uri = join(library.prefix(), f"{library.MODELS}{ref['path']}")
+        ctx.fetch_uri(uri, sha256=ref["sha256"], name=f"models/{ref['path']}")
+        match = audio_seg.find_opening(plain, audio_seg.reference_path(ref, root), r0, reference_id=ref["id"])
+        if match is not None:
+            break
+    parts = audio_seg.segments_for((r0, r1), match)
+    has_opening = any(k == "opening" for k, _, _ in parts)
+    if match is None:
+        note, opening = "no pinned opening reference matched: the reading is one narration segment", None
+    else:
+        note = f"opening {match.reference} at {match.start}-{match.end} s (correlation {match.correlation})"
+        opening = {"reference": match.reference, "correlation": match.correlation} if has_opening else None
+    return AudioSegments.model_validate({
+        "videoId": probe.videoId, "sourceSha256": probe.sourceSha256, "reading": (r0, r1),
+        "segments": [{"kind": k, "start": a, "end": b} for k, a, b in parts],
+        "opening": opening, "note": note,
+    })  # fmt: skip
 
 
 def validate(edit: Edit, out: Path, fps: float, frames: dict[str, int]) -> dict[str, Any]:
@@ -141,6 +173,11 @@ def work(ctx: JobContext) -> None:
         raise AssetsError("intake's manifest does not list the original as an input")
 
     plain = ctx.fetch(intake["audio_plain.wav"])
+    segments = audio_segments(ctx, probe, sections, plain)
+    print(
+        f"audio segments: {[(x.kind.value, x.start, x.end) for x in segments.segments]}; {segments.note}",
+        flush=True,
+    )
     duration = probe.total_frames * probe.fps_den / probe.fps_num
     # Silence/pause removal is OFF by default (owner decision, Dec 2026): a silent stretch is often her
     # shuffling, arranging, selecting or showing cards, which the audience must see. Only confirmed
@@ -170,6 +207,7 @@ def work(ctx: JobContext) -> None:
             sections=sections, trim_pauses=trim_pauses, pauses=pauses, words=words, decisions=decisions,
             beauty_preset=beauty, pro_preset=pro_preset, speech_16k=x16,
             proxy_sha256=intake["proxy.mp4"].sha256 if "proxy.mp4" in intake else None,
+            audio_segments=segments,
         )
     )  # fmt: skip
     del x16
@@ -213,6 +251,7 @@ def work(ctx: JobContext) -> None:
     (out / "effects-plan.json").write_text(
         edit.effects.model_dump_json(indent=2, exclude_none=True), encoding="utf-8"
     )
+    (out / "audio_segments.json").write_text(segments.model_dump_json(indent=2), encoding="utf-8")
     (out / "EDL.csv").write_text(write_edl_csv(edit.edl), encoding="utf-8", newline="")
     (out / "subtitles.srt").write_text(edit.srt, encoding="utf-8")
     (out / "validation.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")

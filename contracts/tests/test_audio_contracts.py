@@ -4,7 +4,7 @@
 import pytest
 from pydantic import ValidationError
 from shree_contracts import AudioSegments
-from shree_contracts.decisions import AudioRide, EditDecisions
+from shree_contracts.decisions import AudioAccept, AudioRide, EditDecisions
 
 SHA = "a" * 64
 HEAD = {"videoId": "806f84b81b9a403ba2d08a430cd56f2c", "sourceSha256": SHA}
@@ -60,3 +60,12 @@ def test_decisions_keep_rides_apart_and_default_to_none() -> None:
     bad = [ok[0], {"start": 11.05, "end": 12.0, "gain_db": -6.0, "approved_by": "V"}]
     with pytest.raises(ValidationError, match="overlap"):
         EditDecisions(**base, audio_rides=bad)
+
+
+def test_accepted_peak_moments_are_owner_approved_and_short() -> None:
+    a = AudioAccept(start=155.5, end=155.7, approved_by="Vijay", note="a card tap, fine as is")
+    assert a.end - a.start < 2
+    with pytest.raises(ValidationError):
+        AudioAccept(start=10, end=10.5, approved_by="")
+    with pytest.raises(ValidationError, match="at most 2 s"):
+        AudioAccept(start=10, end=13, approved_by="Vijay")

@@ -50,10 +50,13 @@ class Profile:
     sharpen_amount: float | None  # None: the plan's grade amount
     # whole-mix true-peak ceiling of the delivered audio (dBTP); None: no limiter (the laptop graph)
     max_true_peak_dbtp: float | None = None
+    # M2-13: source-faithful audio (the original's, one static gain per reading segment, approved rides, peak
+    # limiting only; ``shree_media.mastering.source``) instead of the laptop's voice chain
+    source_audio: bool = False
 
 
 LAPTOP = Profile("laptop", "yuv420p", 12, "slow", False, "cubic", False, None)
-HQ_1080 = Profile("hq-1080", "yuv444p", 8, "slow", True, "lanczos", True, 0.12, -1.5)
+HQ_1080 = Profile("hq-1080", "yuv444p", 8, "slow", True, "lanczos", True, 0.12, -1.5, source_audio=True)
 
 
 def encode_args(exact: bool) -> list[str]:

@@ -58,7 +58,7 @@
     }
   },
   "additionalProperties": false,
-  "description": "``2-analysis/audio_segments.json``: the reading split into the segments that each get their own static\ngain (Dec 2026: the shared pre-produced opening is ~7 dB louder than her narration). Seconds on the\noriginal's clock; together the segments cover the reading of ``sections.json`` exactly.",
+  "description": "``5-assets/audio_segments.json`` (assets-job): the reading split into the segments that each get\ntheir own static gain (Dec 2026: the shared pre-produced opening is ~7 dB louder than her narration).\nSeconds on the original's clock; together the segments cover the reading of ``sections.json`` exactly.",
   "properties": {
     "note": {
       "default": "",

@@ -22,11 +22,12 @@ from shree_contracts import (
     Plan,
     read_edl_csv,
 )
-from shree_contracts.analysis import Pause, Pauses, Word, Words, WordSource
+from shree_contracts.analysis import AudioSegments, Pause, Pauses, Word, Words, WordSource
 from shree_jobs import assets, library
 from shree_jobs.runtime import LocalStorage, MemoryEvents, MemoryStatus, run_task
 from shree_jobs.runtime.runner import manifest_uri
 from shree_jobs.runtime.storage import sha256_file
+from shree_media.mastering import segments as audio_seg
 from shree_media.probe import count_frames
 from shree_media.sections import Boundaries
 from shree_media.sections import to_contract as sections_contract
@@ -136,6 +137,13 @@ def storage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> LocalStorage:
     ffmpeg("-f", "lavfi", "-i", "testsrc2=s=1280x720:r=25:d=8", "-f", "lavfi", "-i", "sine=d=8",
            "-c:v", "libx264", "-c:a", "aac", "-shortest", str(d / "clip1.mp4"))  # fmt: skip
     s.upload_file(d / "clip1.mp4", f"{LIB}/broll/Love/clip1.mp4")
+    # an opening reference (pinned like the real one): not in this recording
+    ffmpeg(
+        "-f", "lavfi", "-i", "anoisesrc=d=6:c=pink:r=16000:a=0.3:seed=3", "-c:a", "flac", str(d / "op.flac")
+    )
+    s.upload_file(d / "op.flac", f"{LIB}/models/openings/test-opening.flac")
+    ref = {"id": "test-opening", "path": "openings/test-opening.flac", "sha256": sha256_file(d / "op.flac")}
+    monkeypatch.setattr(audio_seg, "references", lambda: [ref])
     return s
 
 
@@ -145,8 +153,11 @@ def test_assets_builds_a_complete_validated_package(storage: LocalStorage) -> No
 
     m = PhaseManifest.model_validate_json(storage.read_bytes(f"{WORK}/5-assets/manifest.json"))
     files = {o.uri.split("/attempt-1.0/", 1)[1]: storage.path(o.uri) for o in m.outputs}
-    for name in ("plan.json", "effects-plan.json", "EDL.csv", "subtitles.srt", "validation.json"):
+    for name in ("plan.json", "effects-plan.json", "EDL.csv", "subtitles.srt", "validation.json",
+                 "audio_segments.json"):  # fmt: skip
         assert name in files
+    seg = AudioSegments.model_validate_json(files["audio_segments.json"].read_text())
+    assert [x.kind.value for x in seg.segments] == ["narration"] and seg.opening is None
 
     eff = EffectsPlan.model_validate_json(files["effects-plan.json"].read_text())
     assert eff.sourceFile == f"{VIDEO}_rec.mov" and eff.proxySha256 == sha256_file(
@@ -165,6 +176,11 @@ def test_assets_builds_a_complete_validated_package(storage: LocalStorage) -> No
     ]
     ours = eff.beauty.parameters.model_dump(exclude_none=True)
     assert eff.beauty.preset == "Shimmer"
+    assert eff.pro is not None and eff.pro.audio.source is not None
+    assert [(x.start, x.end) for x in eff.pro.audio.source.segments] == [
+        (x.start, x.end) for x in seg.segments
+    ]
+    assert f"{LIB}/models/openings/test-opening.flac" in [i.uri for i in m.inputs]
     assert {k: ours[k] for k in approved} == approved  # "extends" resolved from the library, values intact
     assert {g.type.value for g in eff.graphics} == {"info_card", "sun_sign_panel"}
     for g in eff.graphics:
@@ -266,3 +282,35 @@ def test_silence_removal_is_configurable(storage: LocalStorage, monkeypatch: pyt
     plan = Plan.model_validate_json(files["plan.json"].read_text())
     assert not any(k.start < 30.6 < k.end for k in plan.keepRanges)  # on: the 1.2 s silence is shortened
     assert json.loads(files["validation.json"].read_text())["silence_removal"] == "on"
+
+
+def test_audio_segments_find_the_opening_without_timestamps(storage: LocalStorage, tmp_path: Path) -> None:
+    """The opening is found by the pinned reference wherever it plays after the reading's start."""
+    d = tmp_path / "op"
+    d.mkdir()
+    ref_file = storage.path(f"{LIB}/models/openings/test-opening.flac")
+    # 3 s of the tone, then the opening at 3.4 s (inside SNAP_S of the reading's start), then the tone again
+    ffmpeg("-f", "lavfi", "-i", "sine=f=300:d=3.4:sample_rate=16000", "-i", str(ref_file),
+           "-f", "lavfi", "-i", "sine=f=300:d=30:sample_rate=16000",
+           "-filter_complex", "[0:a][1:a][2:a]concat=n=3:v=0:a=1",
+           "-ac", "1", "-c:a", "pcm_s16le", str(d / "p.wav"))  # fmt: skip
+
+    class Ctx:
+        in_dir = d / "in"
+
+        def fetch_uri(self, uri: str, sha256: str | None = None, name: str | None = None) -> Path:
+            dest = self.in_dir / (name or uri.rsplit("/", 1)[-1])
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(storage.read_bytes(uri))
+            assert sha256 is None or sha256_file(dest) == sha256
+            return dest
+
+    probe = MediaProbe(**IDS, width=1920, height=1080, fps_num=FPS, fps_den=1, total_frames=FPS * SECONDS,
+                       duration=SECONDS, audio_offset=0.0)  # fmt: skip
+    b = Boundaries(welcome=30, disclaimer=60, reading=90, end_card=36 * FPS, total=SECONDS * FPS)
+    sections = sections_contract(b, video_id=VIDEO, source_sha256=SHA, fps=FPS)
+    seg = assets.audio_segments(Ctx(), probe, sections, d / "p.wav")  # type: ignore[arg-type]
+    kinds = [(x.kind.value, x.start, x.end) for x in seg.segments]
+    assert kinds[0][0] == "opening" and kinds[0][1] == 3.0 and abs(kinds[0][2] - 9.4) < 0.06
+    assert kinds[1] == ("narration", kinds[0][2], 36.0)
+    assert seg.opening is not None and seg.opening.reference == "test-opening"

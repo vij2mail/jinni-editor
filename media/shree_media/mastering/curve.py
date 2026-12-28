@@ -69,3 +69,25 @@ def curve_at(
     t = start + np.arange(n) / sr
     ts, vs = zip(*points, strict=True)
     return np.interp(t, ts, vs, left=outside, right=outside)
+
+
+def segment_points(r0: float, r1: float, ramp: float,
+                   segments: list[tuple[float, float, float]]) -> list[tuple[float, float]]:  # fmt: skip
+    """``gain_points`` for any number of segments ``(start s, end s, gain dB)`` covering the reading
+    ``r0``-``r1`` in order: ramps of ``ramp`` s inside the reading's edges, a ``ramp``-long crossfade centred
+    on each boundary between segments."""
+    if not segments:
+        raise MasteringError("no audio segments")
+    if abs(segments[0][0] - r0) > 1e-6 or abs(segments[-1][1] - r1) > 1e-6:
+        raise MasteringError(
+            f"segments {segments[0][0]}-{segments[-1][1]} s do not cover the reading {r0}-{r1}"
+        )
+    gs = [10 ** (g / 20) for _, _, g in segments]
+    out = [(r0, 1.0), (r0 + ramp, gs[0])]
+    for k in range(1, len(segments)):
+        b = segments[k][0]
+        if b - ramp / 2 <= out[-1][0] + 1e-9 or b + ramp / 2 >= segments[k][1] - ramp:
+            raise MasteringError(f"audio segment boundary at {b} s too close to another gain change")
+        out += [(b - ramp / 2, gs[k - 1]), (b + ramp / 2, gs[k])]
+    out += [(r1 - ramp, gs[-1]), (r1, 1.0)]
+    return out

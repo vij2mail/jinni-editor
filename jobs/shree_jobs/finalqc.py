@@ -67,6 +67,7 @@ def check_final(
     face_model: Path | None = None, asset: Callable[[str], Path | None] | None = None,
     enforce_metrics: bool = False, grade: dict[str, Any] | None = None,
     card_drawing: list[tuple[float, float]] = (), crops: bool = True,
+    render_audio: dict[str, Any] | None = None, work: Path | None = None,
 ) -> FinalQc:  # fmt: skip
     """``retakes``: the run's decisions; ``validation``: assets' validation.json ({} if none);
     ``face_model``: MediaPipe face landmarker (regions); ``asset``: plan file name -> local file (overlay
@@ -229,6 +230,7 @@ def check_final(
         skip=broll + graphics + zoomed_spans,
     )  # fmt: skip
     checks.append(join_check)
+    checks.append(audio_check(original, final, eff, render_audio or {}, work))
     review: list[dict[str, Any]] = []
     contact = None
     if crops:
@@ -250,6 +252,47 @@ def check_final(
             "thresholds": {k: {"limit": v[0], "op": v[1], "agreed": v[2]} for k, v in qm.THRESHOLDS.items()},
         },
     )
+
+
+def audio_check(original: Path, final: Path, eff: dict[str, Any], render_audio: dict[str, Any],
+                work: Path | None) -> Check:  # fmt: skip
+    """The render's audio QC again, on the delivered file (M2-13: ``shree_media.mastering.source.check``):
+    segments at the target, true peak, distortion with the approved transient rule, lag 0, speech-to-noise,
+    protected sections. Plans without ``pro.audio.source`` (the laptop voice chain) are not judged here."""
+    import tempfile
+
+    from shree_media.mastering import source
+    from shree_media.render import graph, verify
+
+    if not ((eff.get("pro") or {}).get("audio") or {}).get("source"):
+        return Check(
+            "audio (source-faithful)", "PASS", "not a source-audio plan: the render's own gate applies"
+        )
+    limiter_dbfs, gains = render_audio.get("limiter_dbfs"), render_audio.get("gains_db")
+    if limiter_dbfs is None or not gains:
+        return Check("audio (source-faithful)", "FAIL", "the render report does not record its audio gains")
+    info = verify.probe(str(original))
+    fps = float(eff["fps"])
+    nframes = info["nb_frames"] or round(info["dur"] * fps)
+    spec = source.Spec.from_plan(eff)
+    cuts = source.Cuts(graph.frame_ranges(eff, fps, nframes), fps)
+    with tempfile.TemporaryDirectory(prefix="audio-qc-", dir=work) as d:
+        ref = source.reference(original, spec, cuts, info["a_start"] - info["v_start"], Path(d))
+        if len(gains) != len(spec.segments):
+            return Check(
+                "audio (source-faithful)", "FAIL", f"render gains {gains} do not match the plan's segments"
+            )
+        for x, g in zip(spec.segments, gains.values(), strict=True):
+            x.gain_db = float(g)
+        rep = source.check(final, ref, spec, cuts, limiter_dbfs)
+    seg = ", ".join(f"{x['kind']} {x['delivered']['I']} LUFS" for x in rep.segments)
+    detail = (f"{seg}; true peak {rep.whole.get('TP')} dBTP; worst residual "
+              f"{max((w['residual_db'] for w in rep.windows), default=None)} dB; lags "
+              f"{sorted({w['lag_samples'] for w in rep.windows})}")  # fmt: skip
+    if rep.problems:
+        detail += "; " + "; ".join(rep.problems)
+    items = [{"key": "audio_qc", "ours": rep.to_json(), "approved": None}]
+    return Check("audio (source-faithful)", "PASS" if rep.passed else "FAIL", detail[:1500], items)
 
 
 # ---- #25 part 2 helpers ----------------------------------------------------------------------------

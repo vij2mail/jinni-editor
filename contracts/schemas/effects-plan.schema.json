@@ -1,5 +1,118 @@
 {
   "$defs": {
+    "AudioAccept": {
+      "additionalProperties": false,
+      "description": "An owner-approved peak moment (M2-13): QC held the render because the limiter reshaped this short span\nbeyond the distortion limit; a person listened and accepted it as delivered. Only this span leaves the\ndistortion residual (the rest of its window must still pass); it is listed in the QC report.",
+      "properties": {
+        "approved_by": {
+          "description": "who listened and accepted it",
+          "minLength": 1,
+          "title": "Approved By",
+          "type": "string"
+        },
+        "end": {
+          "minimum": 0,
+          "title": "End",
+          "type": "number"
+        },
+        "note": {
+          "default": "",
+          "title": "Note",
+          "type": "string"
+        },
+        "reason": {
+          "default": "",
+          "title": "Reason",
+          "type": "string"
+        },
+        "start": {
+          "minimum": 0,
+          "title": "Start",
+          "type": "number"
+        }
+      },
+      "required": [
+        "start",
+        "end",
+        "approved_by"
+      ],
+      "title": "AudioAccept",
+      "type": "object"
+    },
+    "AudioRide": {
+      "additionalProperties": false,
+      "description": "An owner-approved gain ride (Dec 2026, Scorpio's emphasised 'obstacle'): this span of the narration\nlowered by ``gain_db`` with 40 ms fades. Never set by a node or by QC: QC only suggests one and holds the\nrender until a person adds it here.",
+      "properties": {
+        "approved_by": {
+          "description": "who listened and approved it",
+          "minLength": 1,
+          "title": "Approved By",
+          "type": "string"
+        },
+        "end": {
+          "minimum": 0,
+          "title": "End",
+          "type": "number"
+        },
+        "gain_db": {
+          "exclusiveMaximum": 0,
+          "minimum": -12,
+          "title": "Gain Db",
+          "type": "number"
+        },
+        "reason": {
+          "default": "",
+          "title": "Reason",
+          "type": "string"
+        },
+        "start": {
+          "minimum": 0,
+          "title": "Start",
+          "type": "number"
+        }
+      },
+      "required": [
+        "start",
+        "end",
+        "gain_db",
+        "approved_by"
+      ],
+      "title": "AudioRide",
+      "type": "object"
+    },
+    "AudioSegment": {
+      "additionalProperties": false,
+      "properties": {
+        "end": {
+          "minimum": 0,
+          "title": "End",
+          "type": "number"
+        },
+        "kind": {
+          "$ref": "#/$defs/AudioSegmentKind"
+        },
+        "start": {
+          "minimum": 0,
+          "title": "Start",
+          "type": "number"
+        }
+      },
+      "required": [
+        "start",
+        "end",
+        "kind"
+      ],
+      "title": "AudioSegment",
+      "type": "object"
+    },
+    "AudioSegmentKind": {
+      "enum": [
+        "opening",
+        "narration"
+      ],
+      "title": "AudioSegmentKind",
+      "type": "string"
+    },
     "BRoll": {
       "additionalProperties": false,
       "properties": {
@@ -1123,6 +1236,29 @@
       "title": "Music",
       "type": "object"
     },
+    "OpeningMatch": {
+      "additionalProperties": false,
+      "properties": {
+        "correlation": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Correlation",
+          "type": "number"
+        },
+        "reference": {
+          "description": "id in shree_media/data/openings.json",
+          "minLength": 1,
+          "title": "Reference",
+          "type": "string"
+        }
+      },
+      "required": [
+        "reference",
+        "correlation"
+      ],
+      "title": "OpeningMatch",
+      "type": "object"
+    },
     "PanelText": {
       "additionalProperties": false,
       "description": "Sun-sign panel content, e.g. 'MITHUN \u2022 GEMINI', '2027 \u2022 Yearly Reading', sign 'gemini'.",
@@ -1358,6 +1494,65 @@
       "title": "Shot",
       "type": "object"
     },
+    "SourceAudio": {
+      "additionalProperties": false,
+      "description": "Source-faithful audio for ``HQ_1080`` (M2-13, Dec 2026): the reading's segments (the shared opening,\nher narration) each get one static gain to ``target_lufs``; no EQ, noise reduction or compressor; peaks\nto ``max_true_peak_dbtp``; owner-approved gain rides from the decisions. Original-clock seconds.",
+      "properties": {
+        "accepts": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/AudioAccept"
+          },
+          "title": "Accepts",
+          "type": "array"
+        },
+        "max_true_peak_dbtp": {
+          "default": -1.5,
+          "maximum": 0,
+          "title": "Max True Peak Dbtp",
+          "type": "number"
+        },
+        "opening": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OpeningMatch"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "rides": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/AudioRide"
+          },
+          "title": "Rides",
+          "type": "array"
+        },
+        "segments": {
+          "items": {
+            "$ref": "#/$defs/AudioSegment"
+          },
+          "minItems": 1,
+          "title": "Segments",
+          "type": "array"
+        },
+        "target_lufs": {
+          "default": -16.0,
+          "maximum": -10,
+          "minimum": -30,
+          "title": "Target Lufs",
+          "type": "number"
+        }
+      },
+      "required": [
+        "segments"
+      ],
+      "title": "SourceAudio",
+      "type": "object"
+    },
     "StaticLayer": {
       "additionalProperties": false,
       "properties": {
@@ -1542,6 +1737,17 @@
         },
         "params": {
           "$ref": "#/$defs/VoiceParams"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SourceAudio"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [

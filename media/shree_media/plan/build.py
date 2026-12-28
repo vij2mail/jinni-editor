@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
-from shree_contracts import EditDecisions, Edl, EffectsPlan, Plan, Sections, Words
+from shree_contracts import AudioSegments, EditDecisions, Edl, EffectsPlan, Plan, Sections, Words
 from shree_contracts.analysis import SectionKind
 from shree_contracts.edl import EdlRow
 from shree_contracts.effects_plan import CardText, KeywordStyle
@@ -52,6 +52,8 @@ class Inputs:
     proxy_sha256: str | None = None
     anchor: dict[str, Any] | None = None
     asset_prefix: str = "v"
+    # the reading's audio segments (assets-job, M2-13): set -> pro.audio.source for HQ_1080's source audio
+    audio_segments: AudioSegments | None = None
 
 
 @dataclass
@@ -160,6 +162,14 @@ def build(
     for k in pro["keyword_text"]["items"]:
         k["width"], k["height"] = keyword_size(k["word"], k["pre"], style)
         k["file"] = f"assets/{k['id']}.png"
+    if inp.audio_segments is not None:
+        seg = inp.audio_segments
+        pro["audio"]["source"] = {
+            "segments": [x.model_dump(mode="json") for x in seg.segments],
+            "opening": seg.opening.model_dump(mode="json") if seg.opening else None,
+            "rides": [r.model_dump(mode="json") for r in inp.decisions.audio_rides],
+            "accepts": [r.model_dump(mode="json") for r in inp.decisions.audio_accepts],
+        }
     base["pro"] = pro
     effects = EffectsPlan.model_validate(base)
 
