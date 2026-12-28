@@ -177,6 +177,16 @@ jobs:
         run: uv run python -c "from shree_media.ffmpeg_pin import problems; p = problems(); print(p or 'pinned build ok'); raise SystemExit(bool(p))"
       - name: fetch the golden package (60-s variant, SHA-256 checked)
         run: uv run python -m shree_evals.golden fetch --bucket jinni-editor-dev-shree-golden --variant 60s --dest .golden
+      - name: fetch the audio regression package (audio-v1, SHA-256 checked)
+        # M2-15: excerpts of the Dec 2026 batch originals. Until audio-v1 is uploaded the suite is skipped
+        # with a warning (never silently: the warning shows on the run).
+        run: |
+          if gcloud storage ls gs://jinni-editor-dev-shree-golden/audio-v1/audio.json >/dev/null 2>&1; then
+            uv run python -m shree_evals.golden_audio fetch --bucket jinni-editor-dev-shree-golden --dest .golden-audio
+            echo "SHREE_GOLDEN_AUDIO_ROOT=$GITHUB_WORKSPACE/.golden-audio" >> "$GITHUB_ENV"
+          else
+            echo "::warning::audio-v1 is not in the golden bucket yet: the audio regression suite is skipped"
+          fi
       - run: uv run pytest -m golden -p no:cacheprovider
       # Root cause of the Dec 2026 narration attenuation (M2-14): where the OLD predicted voice gain lands
       # on the path the render applies, on a real recording (Gemini golden, reading from 15.833 s).
