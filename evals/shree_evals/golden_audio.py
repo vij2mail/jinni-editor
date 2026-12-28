@@ -49,6 +49,18 @@ class Case:
     end: float
     reading: tuple[float, float]
     rides: tuple[tuple[float, float, float], ...] = ()
+    accepts: tuple[tuple[float, float], ...] = ()  # owner-accepted moments (excerpt seconds)
+    excerpt: str = ""  # another case's excerpt file (same audio, other decisions)
+
+    @property
+    def file(self) -> str:
+        return f"{self.excerpt or self.name}.flac"
+
+
+# Capricorn 484.2 s: one < 10 ms peak, 4.6 dB over the limiter ceiling where the original is under full
+# scale (not a transient by the approved rule). With this excerpt's own gain (+4.0 dB) it holds the render.
+HELD_MOMENT = (44.175, 44.295)
+HELD = Case("capricorn-held", "Capricorn", "51c48aa8", 440.0, 520.0, (1.0, 79.0))
 
 
 # The reading starts at 15.833 s in every batch recording; each excerpt keeps 8 s of the protected intro.
@@ -59,7 +71,13 @@ CASES = (
     Case("scorpio-opening", "Scorpio", "61033a0a", 7.833, 157.833, (8.0, 148.0)),
     # Scorpio's "obstacle" (420.30-421.25 s in the recording, approved -7 dB, Dec 2026)
     Case("scorpio-ride", "Scorpio", "61033a0a", 400.0, 440.0, (1.0, 39.0), ((20.30, 21.25, -7.0),)),
-)
+    # a held recording: QC holds it and lists the moment; it passes only with a person's decision
+    HELD,
+    Case("capricorn-held-accepted", "Capricorn", "51c48aa8", 440.0, 520.0, (1.0, 79.0),
+         accepts=(HELD_MOMENT,), excerpt="capricorn-held"),
+    Case("capricorn-held-ride", "Capricorn", "51c48aa8", 440.0, 520.0, (1.0, 79.0),
+         rides=((*HELD_MOMENT, -5.6),), excerpt="capricorn-held"),
+)  # fmt: skip
 
 
 def root() -> Path | None:
@@ -86,8 +104,10 @@ def build(recordings: Path, models: Path, out: Path) -> Path:
         dst.write_bytes(src.read_bytes())
         files[f"models/{ref['path']}"] = {"sha256": sha256(dst), "bytes": dst.stat().st_size}
     for c in CASES:
+        if c.excerpt:
+            continue
         src = recordings / f"{c.recording}-original-audio.m4a"
-        dst = out / f"{c.name}.flac"
+        dst = out / c.file
         if dst.exists():
             raise FileExistsError(dst)
         s0, n = round(c.start * 48000), round((c.end - c.start) * 48000)
@@ -105,7 +125,7 @@ def build(recordings: Path, models: Path, out: Path) -> Path:
 def check(root: Path) -> list[str]:
     manifest = json.loads((root / "audio.json").read_text(encoding="utf-8"))
     problems = []
-    for name in [f"{c.name}.flac" for c in CASES] + [k for k in manifest["files"] if k.startswith("models/")]:
+    for name in sorted({c.file for c in CASES}) + [k for k in manifest["files"] if k.startswith("models/")]:
         meta, p = manifest["files"].get(name), root / name
         if meta is None:
             problems.append(f"{name} not in audio.json")
@@ -157,10 +177,11 @@ def run_case(c: Case, pkg: Path, work: Path) -> dict:
     """Master one excerpt exactly as the render does and return the numbers the suite compares."""
     from shree_media.mastering import segments, source
 
-    rec = pkg / f"{c.name}.flac"
+    rec = pkg / c.file
     match = segments.match_any(rec, c.reading[0], root=pkg / "models")
     parts = segments.segments_for(c.reading, match)
-    spec = source.Spec(c.reading, [source.Segment(k, a, b) for k, a, b in parts], list(c.rides))
+    spec = source.Spec(c.reading, [source.Segment(k, a, b) for k, a, b in parts], list(c.rides),
+                       accepts=list(c.accepts))  # fmt: skip
     frames = round((c.end - c.start) * 30)
     cuts = source.Cuts([(0, frames)], 30.0)
     m = source.master(rec, spec, cuts, 0.0, work / c.name)
@@ -176,6 +197,7 @@ def run_case(c: Case, pkg: Path, work: Path) -> dict:
         "worst_residual_db": max(w["residual_db"] for w in rep.windows),
         "held_windows": sum(1 for w in rep.windows if w["residual_db"] > source.RESIDUAL_MAX_DB),
         "suggested_rides": len(rep.suggested_rides),
+        "suggested": [[x["start"], x["end"], x["gain_db"]] for x in rep.suggested_rides],
         "passed": rep.passed,
         "problems": rep.problems,
     }

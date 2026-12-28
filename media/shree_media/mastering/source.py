@@ -43,6 +43,7 @@ from shree_media.mastering.peaks import (
 from shree_media.mastering.transients import TRANSIENT_MAX_REDUCTION_DB, transient_events
 
 SR = 48_000
+GAIN_FRAME = 64  # samples per audio frame through the gain stage
 RAMP_S = 0.25  # gain ramps inside the reading's edges; crossfade between segments
 BITRATE = "320k"
 #: QC (the batch's thresholds, unchanged): each segment at the target +- this
@@ -54,10 +55,7 @@ PROTECTED_MIN_CORR = 0.98
 PROTECTED_MAX_RISE_DB = 0.5
 PROBE_S = 20.0  # check windows
 MAX_TRIES = 4  # limiter ceiling lowered 0.5 dB per try while the AAC encode peaks too high
-#: a ride is suggested (never applied) where the reference stays this far over the ceiling for longer than a
-#: transient: the render is held for the owner's decision
-SUGGEST_OVER_DB = 3.0
-SUGGEST_MIN_S = 0.02
+#: a held window lists the moments that make it fail (``_suggest``); never applied, the owner decides
 SUGGEST_PAD_S = 0.05  # each side of a suggested ride (its 40 ms fades sit outside this)
 SUGGEST_MERGE_S = 0.25
 
@@ -188,7 +186,9 @@ def cut_graph(cuts: Cuts, a_offset: float, points: list[tuple[float, float]] | N
             else ""
         )
         fc += [
-            "[afull]asplit=2[ap][ar]",
+            # the gain curve is evaluated once per audio frame: 64-sample frames (1.3 ms) so short rides and
+            # the 0.25 s ramps are applied as QC's per-sample reference expects (1024-sample frames were not)
+            f"[afull]asetnsamples=n={GAIN_FRAME}:p=0,asplit=2[ap][ar]",
             f"[ap]volume='{we}':eval=frame:precision=float{smooth},aformat=sample_fmts=flt[pe]",
             f"[ar]volume='({go})*(1-({we}))':eval=frame:precision=float[re]",
             "[pe][re]amix=inputs=2:normalize=0:duration=longest[amx]",
@@ -345,39 +345,47 @@ class Check:
         return asdict(self)
 
 
-def _suggest(ref: np.ndarray, limit: float, at: float, cuts: Cuts) -> list[dict[str, Any]]:
-    """Moments of >= SUGGEST_MIN_S where the reference at its intended gain is SUGGEST_OVER_DB or more over
-    the limiter's ceiling (the limiter reshapes them audibly), as rides the owner may approve after listening
-    (source seconds; never applied here). Close moments are merged."""
+def _suggest(ref: np.ndarray, out: np.ndarray, keep: np.ndarray, limit: float, at: float,
+             cuts: Cuts) -> list[dict[str, Any]]:  # fmt: skip
+    """The moments that make a window fail, in source seconds: 10 ms blocks taken by their share of the
+    residual, largest first, until the rest of the window (what is still ``keep``) meets RESIDUAL_MAX_DB;
+    blocks within SUGGEST_MERGE_S are merged and padded by SUGGEST_PAD_S. So a held window always lists
+    what to decide on, and accepting exactly these moments makes it pass. Never applied here."""
     hop = SR // 100
-    n = len(ref) // hop
+    n = min(len(ref), len(out)) // hop
     if n == 0:
         return []
-    over = 20 * np.log10(np.max(np.abs(ref[: n * hop].reshape(n, hop)), axis=1) + 1e-12) - limit
-    spans: list[list[float]] = []
-    k = 0
-    while k < n:
-        if over[k] < SUGGEST_OVER_DB:
-            k += 1
-            continue
-        j = k
-        while j < n and over[j] >= SUGGEST_OVER_DB:
-            j += 1
-        if (j - k) * hop / SR >= SUGGEST_MIN_S:
-            peak = float(np.max(over[k:j]))
-            if spans and k * hop / SR - spans[-1][1] <= SUGGEST_MERGE_S:
-                spans[-1][1], spans[-1][2] = j * hop / SR, max(spans[-1][2], peak)
-            else:
-                spans.append([k * hop / SR, j * hop / SR, peak])
-        k = j
-    out = []
-    for a, b, peak in spans:
-        s = float(cuts.source_time(at + max(0.0, a - SUGGEST_PAD_S)))
-        e = float(cuts.source_time(at + min(len(ref) / SR - 1 / SR, b + SUGGEST_PAD_S)))
-        out.append({"start": round(s, 2), "end": round(e, 2), "over_ceiling_db": round(peak, 1),
-                    "gain_db": -round(peak, 1),
-                    "why": "held above the peak ceiling: listen, then approve a ride in the decisions file"})  # fmt: skip
-    return out
+    r, o, k = ref[: n * hop].reshape(n, hop), out[: n * hop].reshape(n, hop), keep[: n * hop].reshape(n, hop)
+    err = np.sum(((o - r) ** 2) * k, axis=1)
+    sig = float(np.sum((r**2) * k))
+    limit_err = sig * 10 ** (RESIDUAL_MAX_DB / 10)
+    total, picked = float(err.sum()), []
+    for i in np.argsort(err)[::-1]:
+        if total <= limit_err or len(picked) >= 200:
+            break
+        picked.append(int(i))
+        total -= float(err[i])
+        sig -= float(np.sum((r[i] ** 2) * k[i]))
+        limit_err = max(sig, 0.0) * 10 ** (RESIDUAL_MAX_DB / 10)
+    spans: list[list[int]] = []
+    for i in sorted(picked):
+        if spans and (i - spans[-1][1]) * hop / SR <= SUGGEST_MERGE_S:
+            spans[-1][1] = i + 1
+        else:
+            spans.append([i, i + 1])
+    out_list = []
+    for i0, i1 in spans:
+        seg_r, seg_o = r[i0:i1].ravel(), o[i0:i1].ravel()
+        over = float(20 * np.log10(np.max(np.abs(seg_r)) + 1e-12) - limit)
+        local = residual_db(seg_r, seg_o, 0.0)
+        a0, b0 = i0 * hop / SR, i1 * hop / SR
+        s = float(cuts.source_time(at + max(0.0, a0 - SUGGEST_PAD_S)))
+        e = float(cuts.source_time(at + min(len(ref) / SR - 1 / SR, b0 + SUGGEST_PAD_S)))
+        out_list.append({"start": round(s - 0.005, 3), "end": round(e + 0.005, 3), "seconds": round(b0 - a0, 3),
+                         "over_ceiling_db": round(over, 1), "local_residual_db": round(local, 1),
+                         "gain_db": -round(max(over, 0.0) + 1.0, 1),
+                         "why": "limiting reshapes this moment: listen, then add an audio_ride (gain_db) or an audio_accept to the decisions"})  # fmt: skip
+    return out_list
 
 
 def check(out: Path, reference: Path, spec: Spec, cuts: Cuts, limiter_dbfs: float,
@@ -457,8 +465,7 @@ def check(out: Path, reference: Path, spec: Spec, cuts: Cuts, limiter_dbfs: floa
             rep.problems.append(f"audio shifted by {lag} samples at {at} s")
         if res > RESIDUAL_MAX_DB:
             rep.problems.append(f"distortion at {at} s: residual {res:.1f} dB (max {RESIDUAL_MAX_DB})")
-            rep.suggested_rides += [x for x in _suggest(a_s[:m], limiter_dbfs, at, cuts)
-                                    if not any(s0 <= x["start"] and x["end"] <= s1 for s0, s1 in spec.accepts)]  # fmt: skip
+            rep.suggested_rides += _suggest(a_s[:m], b[:m], keep, limiter_dbfs, at, cuts)
     r0, r1 = spec.reading
     for s, e in ((0.0, r0 - RAMP_S - 0.1), (r1 + RAMP_S + 0.1, cuts.franges[-1][1] / cuts.fps - 0.05)):
         span = cuts.edit_span(s, e) if e - s >= 0.5 else None
@@ -479,6 +486,10 @@ def check(out: Path, reference: Path, spec: Spec, cuts: Cuts, limiter_dbfs: floa
                                 f"(allowed -{allowed:.2f}..+{PROTECTED_MAX_RISE_DB}), correlation {c['correlation']}")  # fmt: skip
     rep.rides = [{"start": a, "end": b, "gain_db": db, "fade_s": RIDE_FADE_S} for a, b, db in spec.rides]
     rep.accepted = [{"start": a, "end": b} for a, b in spec.accepts]
+    if any(w["residual_db"] > RESIDUAL_MAX_DB for w in rep.windows) and not rep.suggested_rides:
+        rep.problems.append(
+            "held: distortion over the limit but no moment could be isolated (look at the whole window)"
+        )
     if rep.suggested_rides:
         rep.problems.append(
             f"held for a decision: {len(rep.suggested_rides)} suggested gain ride(s), none applied"
