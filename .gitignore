@@ -55,3 +55,6 @@ quality-*/
 
 # #25 reference QC reports (laptop, read-only runs)
 .qc-reference/
+
+# audio regression package (private media, fetched in CI)
+.golden-audio/

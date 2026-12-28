@@ -46,4 +46,14 @@ jobs:
       - run: uv sync --all-packages --frozen --extra beauty
       - name: fetch the golden package (full variant, SHA-256 checked)
         run: uv run python -m shree_evals.golden fetch --bucket jinni-editor-dev-shree-golden --variant full --dest .golden
+      - name: fetch the audio regression package (audio-v1, SHA-256 checked)
+        # M2-15: excerpts of the Dec 2026 batch originals. Until audio-v1 is uploaded the suite is skipped
+        # with a warning (never silently: the warning shows on the run).
+        run: |
+          if gcloud storage ls gs://jinni-editor-dev-shree-golden/audio-v1/audio.json >/dev/null 2>&1; then
+            uv run python -m shree_evals.golden_audio fetch --bucket jinni-editor-dev-shree-golden --dest .golden-audio
+            echo "SHREE_GOLDEN_AUDIO_ROOT=$GITHUB_WORKSPACE/.golden-audio" >> "$GITHUB_ENV"
+          else
+            echo "::warning::audio-v1 is not in the golden bucket yet: the audio regression suite is skipped"
+          fi
       - run: uv run pytest -m golden -p no:cacheprovider -v
