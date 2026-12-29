@@ -22,10 +22,17 @@
   409 s per minute of audio; these settings found as many words (149 vs 144) in 121 s at 3.0 GB.
 * Chunks are independent (unprompted, no conditioning on earlier text, the plan depends only on the
   pauses), so several processes can decode disjoint shares (``shard_indices``) into a shared cache
-  and a final pass assembles the same words a single process would (#90). The same model, settings
-  and CPU count give the same floating-point results, hence the same words.
+  and a final pass assembles the same words a single process would (#90).
+* Every chunk is decoded with its own random seed (``chunk_seed``, from its boundaries), set right
+  before each decode. The temperature fallback SAMPLES, and CTranslate2's generator was unseeded: the
+  same chunk gave other words on every execution, so the 1-task and 4-task Gemini runs differed (Dec 28,
+  2026; a 2-min Hindi clip decoded 3 times in one process gave 294, 246 and 222 words). One seed per
+  process is not enough: a chunk's draws would then depend on which chunks that process decoded before
+  it. With a per-chunk seed the words are identical across repeats, thread counts, AVX2/AVX-512 hosts
+  and decode order. The settings (temperatures, beam, model) are unchanged.
 """
 
+import hashlib
 import json
 import os
 import time
@@ -51,7 +58,9 @@ MIN_WPS = 1.0  # fewer words per second of speech than this: retry the chunk
 MAX_WPS = 6.0  # more than this: a repetition loop, not speech
 LONG_PAUSE_S = 1.0  # words inside a pause at least this long are hallucinations
 EDGE_S = 0.15  # ...unless they touch its edges (pause edges are approximate)
-CACHE_VERSION = 2  # 2: repetition loops dropped, sparse chunks retried
+CACHE_VERSION = (
+    3  # 2: repetition loops dropped, sparse chunks retried; 3: per-chunk seed (unseeded never mixed in)
+)
 
 
 class _WhisperWord(Protocol):
@@ -185,6 +194,19 @@ def _speech_seconds(a: float, b: float, pauses: Sequence[tuple[float, float]]) -
     return (b - a) - sum(max(0.0, min(q, b) - max(p, a)) for p, q in pauses)
 
 
+def chunk_seed(start: float, end: float) -> int:
+    """The chunk's random seed: from its own boundaries only, so whichever process decodes it, in
+    whatever order, draws the same numbers."""
+    return int(hashlib.sha256(f"{start:.3f}_{end:.3f}".encode()).hexdigest()[:8], 16) & 0x7FFFFFFF
+
+
+def seed_rng(seed: int) -> None:
+    """Seed CTranslate2's generator (the one faster-whisper samples from at temperature > 0)."""
+    import ctranslate2  # optional extra: shree-media[whisper]
+
+    ctranslate2.set_random_seed(seed)
+
+
 def _chunk_words(
     model: WhisperLike,
     audio: np.ndarray,
@@ -192,12 +214,13 @@ def _chunk_words(
     settings: WhisperSettings,
     speech_s: float,
     stats: dict[str, Any] | None = None,
+    seed: int = 0,
 ) -> list[AsrWord]:
-    got = _decode(model, audio, start, settings.kwargs())
+    got = _decode(model, audio, start, settings.kwargs(), seed, stats)
     if speech_s >= 5.0 and len(got) < MIN_WPS * speech_s:
         if stats is not None:
             stats["retried"] = True
-        retry = _decode(model, audio, start, {**settings.kwargs(), "temperature": [0.0]})
+        retry = _decode(model, audio, start, {**settings.kwargs(), "temperature": [0.0]}, seed)
         if len(got) < len(retry) <= MAX_WPS * speech_s:
             got = retry
     return got
@@ -218,10 +241,14 @@ def drop_repeats(words: list[AsrWord], run: int = 3) -> list[AsrWord]:
     return out
 
 
-def _decode(model: WhisperLike, audio: np.ndarray, start: float, kwargs: dict[str, Any]) -> list[AsrWord]:
+def _decode(model: WhisperLike, audio: np.ndarray, start: float, kwargs: dict[str, Any], seed: int,
+            stats: dict[str, Any] | None = None) -> list[AsrWord]:  # fmt: skip
+    seed_rng(seed)  # right before the decode: nothing else may draw in between (one decode at a time)
     segments, _ = model.transcribe(audio, **kwargs)
     out: list[AsrWord] = []
+    fallback = 0
     for seg in segments:
+        fallback += 1 if (getattr(seg, "temperature", 0.0) or 0.0) > 0 else 0
         for w in seg.words or []:
             text = w.word.strip()
             if text:
@@ -233,6 +260,8 @@ def _decode(model: WhisperLike, audio: np.ndarray, start: float, kwargs: dict[st
                         probability=round(min(1.0, max(0.0, w.probability)), 4),
                     )
                 )
+    if stats is not None:
+        stats["fallback_segments"] = fallback  # segments decoded by sampling (temperature > 0)
     return drop_repeats(out)
 
 
@@ -300,17 +329,18 @@ def decode_chunks(
                 timings.append({"step": "model_load", "seconds": round(time.monotonic() - t0, 3)})
         t0 = time.monotonic()
         stats: dict[str, Any] = {"retried": False}
+        seed = chunk_seed(a, b)
         words = _chunk_words(
-            model, x[int(a * sr) : int(b * sr)], a, settings, _speech_seconds(a, b, pauses), stats
+            model, x[int(a * sr) : int(b * sr)], a, settings, _speech_seconds(a, b, pauses), stats, seed
         )
         seconds = time.monotonic() - t0
-        _write_atomic(
-            f, {"v": CACHE_VERSION, "settings": settings.label, "words": [w.model_dump() for w in words]}
-        )
+        _write_atomic(f, {"v": CACHE_VERSION, "settings": settings.label, "seed": seed,
+                          "words": [w.model_dump() for w in words]})  # fmt: skip
         got[i] = words
         if timings is not None:
             timings.append({"step": "chunk", "index": i, "start": a, "end": b, "seconds": round(seconds, 3),
-                            "words": len(words), "retried": stats["retried"]})  # fmt: skip
+                            "words": len(words), "retried": stats["retried"], "seed": seed,
+                            "fallback_segments": stats.get("fallback_segments", 0)})  # fmt: skip
         log(f"chunk {i + 1}/{len(chunks)} {a:.0f}-{b:.0f} s: {len(words)} words, {seconds:.1f} s"
             + (" (sparse: retried at t=0)" if stats["retried"] else ""))  # fmt: skip
     return got

@@ -60,7 +60,9 @@ Cost = compute estimate + paid APIs (`shree_orchestrator.cost`), the same in the
 Parallel Whisper (#90): `analyze_tasks` > 1 (callback-api `SHREE_ANALYZE_TASKS`, `orchestrate.py --analyze-tasks`; default 1)
 runs stage `2-analysis/whisper` first: task i decodes chunks i, i+N, ... into the shared `whisper-cache/`, task 0 also gets the
 transcript; the analyze run then decodes nothing and reuses it (byte-identical files). `timings.json` per run. Check:
-`scripts\dev\whisper_parity.cmd VIDEO`.
+`scripts\dev\whisper_parity.cmd VIDEO`; explain a difference: `scripts\dev\whisper_diff.cmd VIDEO RUN_A RUN_B` (read-only).
+Every chunk is decoded with its own seed (`whisper.chunk_seed`, from its boundaries, set right before each decode):
+the temperature fallback samples, and unseeded it gave other words on every execution (Gemini parity, Dec 28).
 Ingestion (M4): shree-raw OBJECT_FINALIZE -> Pub/Sub `raw-uploads` (bucket notification) -> authenticated push
 (retry, dead letter) -> intake-api (only `<id>/manifest.json` counts): size + SHA-256 checked,
 `uploads/{sha256}` create-only (one run per file; duplicates, conflicts and bad uploads start nothing) -> cloud run.

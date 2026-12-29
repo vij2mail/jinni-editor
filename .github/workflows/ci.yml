@@ -177,6 +177,30 @@ jobs:
         run: uv run python -c "from shree_media.ffmpeg_pin import problems; p = problems(); print(p or 'pinned build ok'); raise SystemExit(bool(p))"
       - name: fetch the golden package (60-s variant, SHA-256 checked)
         run: uv run python -m shree_evals.golden fetch --bucket jinni-editor-dev-shree-golden --variant 60s --dest .golden
+      - name: whisper determinism test model (pinned faster-whisper-tiny, SHA-256 checked; required)
+        # media/tests/test_whisper_determinism.py: real decoding, 1 process vs 3 tasks, byte-identical (#90)
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/whisper-tiny
+          key: whisper-tiny-${{ hashFiles('evals/whisper_test_model.json') }}
+      - run: |
+          d="$RUNNER_TEMP/whisper-tiny"; mkdir -p "$d"
+          python3 - "$d" <<'PY'
+          import hashlib, json, sys, urllib.request
+          from pathlib import Path
+          d = Path(sys.argv[1]); pin = json.load(open("evals/whisper_test_model.json"))
+          for name, sha in pin["files"].items():
+              f = d / name
+              if not f.exists() or hashlib.sha256(f.read_bytes()).hexdigest() != sha:
+                  url = f"https://huggingface.co/{pin['repo']}/resolve/{pin['revision']}/{name}"
+                  f.write_bytes(urllib.request.urlopen(url, timeout=120).read())
+              got = hashlib.sha256(f.read_bytes()).hexdigest()
+              if got != sha:
+                  sys.exit(f"{name}: SHA-256 {got} != pinned {sha}")
+          print("whisper test model verified")
+          PY
+          echo "SHREE_WHISPER_TEST_MODEL=$d" >> "$GITHUB_ENV"
+          echo "SHREE_REQUIRE_WHISPER_TEST=1" >> "$GITHUB_ENV"
       - name: fetch the audio regression package (audio-v1, SHA-256 checked; required)
         # M2-15: excerpts of the Dec 2026 batch originals, incl. a held recording. A missing or wrong
         # package fails the job: the real-audio suite never skips in CI.
