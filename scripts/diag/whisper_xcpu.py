@@ -22,15 +22,13 @@ from pathlib import Path
 
 import numpy as np
 
+PIN = {"CT2_USE_MKL": "1", "CT2_FORCE_CPU_ISA": "AVX2", "MKL_CBWR": "AVX2,STRICT"}
+# mode -> (compute type, environment). float32 is a DIAGNOSTIC here only: production stays int8.
 MODES = {
-    "unpinned": {},
-    "pinned": {"CT2_USE_MKL": "1", "CT2_FORCE_CPU_ISA": "AVX2", "MKL_CBWR": "AVX2,STRICT"},
-    "strict": {
-        "CT2_USE_MKL": "1",
-        "CT2_FORCE_CPU_ISA": "AVX2",
-        "MKL_CBWR": "AVX2,STRICT",
-        "MKL_ENABLE_INSTRUCTIONS": "AVX2",
-    },
+    "int8": ("int8", {}),
+    "int8-pinned": ("int8", PIN),
+    "float32": ("float32", {}),
+    "float32-pinned": ("float32", PIN),
 }
 PAUSES = [(14.0, 14.7), (29.3, 30.0), (44.6, 45.4)]
 VOWELS = [
@@ -107,8 +105,18 @@ def one(model_dir: str, mode: str) -> dict:
             f.name: hashlib.sha256(f.read_bytes()).hexdigest()[:12]
             for f in sorted(Path(d).glob("whisper_*.json"))
         }
+    decode_s = time.monotonic() - t1
     allw = [w.model_dump() for i in sorted(words) for w in words[i]]
+    text = " ".join(w["text"] for w in allw)
     return {
+        "mode": mode,
+        "compute_type": compute_type,
+        "env": MODES[mode][1],
+        "load_s": round(load_s, 1),
+        "decode_s": round(decode_s, 1),
+        "peak_rss_mb": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024),
+        "text": text,
+        "text_sha": hashlib.sha256(text.encode()).hexdigest()[:16],
         "pcm_sha": hashlib.sha256(q.tobytes()).hexdigest()[:16],
         "ct2": ctranslate2.__version__,
         "chunks": files,
@@ -120,23 +128,18 @@ def one(model_dir: str, mode: str) -> dict:
 
 
 def main() -> int:
-    model_dir = sys.argv[1]
-    if "--one" in sys.argv:
-        print("RESULT " + json.dumps(one(model_dir), ensure_ascii=False), flush=True)
+    """python whisper_xcpu.py MODEL_DIR MODE: one mode per process, its environment set before ctranslate2 loads."""
+    model_dir, mode = sys.argv[1], sys.argv[2]
+    if "--child" in sys.argv:
+        print("RESULT " + json.dumps(one(model_dir, mode), ensure_ascii=False), flush=True)
         return 0
-    report = {"cpu": cpu(), "modes": {}}
-    for mode, env in MODES.items():
-        p = subprocess.run(
-            [sys.executable, __file__, model_dir, "--one", mode],
-            env={**os.environ, **env},
-            capture_output=True,
-            text=True,
-            check=True,
-        )  # noqa: S603 - this script
-        report["modes"][mode] = json.loads(
-            next(ln for ln in p.stdout.splitlines() if ln.startswith("RESULT "))[7:]
-        )
-    print("XCPU " + json.dumps(report, ensure_ascii=False))
+    cmd = [sys.executable, __file__, model_dir, mode, "--child"]
+    p = subprocess.run(cmd, env={**os.environ, **MODES[mode][1]}, capture_output=True, text=True)  # noqa: S603
+    if p.returncode != 0:
+        print(p.stdout[-2000:], p.stderr[-4000:], file=sys.stderr)
+        return p.returncode
+    res = json.loads(next(ln for ln in p.stdout.splitlines() if ln.startswith("RESULT "))[7:])
+    print("XCPU " + json.dumps({"cpu": cpu(), **res}, ensure_ascii=False))
     return 0
 
 
