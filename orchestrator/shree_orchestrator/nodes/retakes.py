@@ -9,10 +9,11 @@ The model proposes, code decides:
   handling stay (editing policy, Dec 2026). The cut runs from the start of the abandoned take to the
   start of the restart; the plan builder snaps it.
 * **Card drawing** (protect): the stretches where she invokes, shuffles, draws, names or shows cards.
-  The model quotes the first and last words (with sentence numbers); code finds them in the words
+  The model gives each end as a quote of the first / last words (with sentence numbers) or as a numbered
+  pause from the timeline (a card pulled in silence); code finds quotes in the words
   (falling back to the sentence's own boundary when a quote is not found, noted), keeps the span
-  inside the reading, takes the pause right after it, requires a real pause inside (card handling is
-  mostly silent) and merges overlaps.
+  inside the reading, takes the pause right after it and merges overlaps. (A required pause inside was
+  tried: 4 of the 38 reviewed spans on the dev set have none, a card pulled while she talks.)
 
 Silence removal stays off; nothing outside the reading is ever proposed.
 """
@@ -38,8 +39,7 @@ MIN_ABANDONED_WORDS = 3  # shorter = a self-correction inside a sentence, never 
 MIN_FIRST_WORD_SIM = 0.85  # the restart starts with the abandoned take's first word
 MIN_RESTART_SHARED = 0.4  # and repeats its words (share of the restart's first 6 words found in it)
 MIN_CUT_PAUSE_S = 0.25  # the cut sits in a pause
-CARD_MIN_S, CARD_MAX_S = 2.0, 240.0
-CARD_MIN_PAUSE_S = 0.6  # a card-handling stretch holds at least one pause this long
+CARD_MIN_S, CARD_MAX_S = 1.0, 240.0  # reviewed spans run from 1.7 s (a card pulled) to 40 s (a spread)
 
 SYSTEM = """You assist the editor of the YouTube channel TAROT WITH SHREE 111. Shree (the presenter) records
 a yearly tarot reading for one zodiac sign in Hindi/Hinglish, with her hands over a cloth, shuffling,
@@ -58,10 +58,12 @@ seconds and the pauses between them. You make two judgements; code checks and co
 
 2. CARD_DRAWING: every stretch where she handles the cards: the invocation/prayer before a draw,
    shuffling, selecting, pulling, naming or showing the cards and lucky numbers drawn from them. These
-   stretches are protected (no B-roll over them, the camera stays wide). For each stretch quote its
-   first 3-6 words (start_text, with its sentence number) and its last 3-6 words (end_text, with its
-   sentence number): include the invocation and the naming of the cards drawn, not the interpretation
-   that follows. Long pauses inside are usually her handling cards. Give a short reason.
+   stretches are protected (no B-roll over them, the camera stays wide). For each stretch give where it
+   starts and ends: either a quote of its first / last 3-6 words with the sentence number (start_text,
+   end_text), or, when the stretch starts or ends in silence, the pause number (start_pause / end_pause,
+   P<n> in the transcript; use -1 when you quote instead). Include the invocation and the naming of the
+   cards drawn, not the interpretation that follows. Pauses are usually her handling the cards; a card
+   pulled in silence is a stretch of just that pause. Give a short reason.
 
 Answer only with JSON matching the schema."""
 
@@ -86,13 +88,23 @@ SCHEMA: dict[str, Any] = {
             "items": {
                 "type": "object",
                 "properties": {
+                    "start_pause": {"type": "integer"},
                     "start_sentence": {"type": "integer"},
                     "start_text": {"type": "string"},
+                    "end_pause": {"type": "integer"},
                     "end_sentence": {"type": "integer"},
                     "end_text": {"type": "string"},
                     "reason": {"type": "string"},
                 },
-                "required": ["start_sentence", "start_text", "end_sentence", "end_text", "reason"],
+                "required": [
+                    "start_pause",
+                    "start_sentence",
+                    "start_text",
+                    "end_pause",
+                    "end_sentence",
+                    "end_text",
+                    "reason",
+                ],
             },
         },
     },
@@ -212,26 +224,41 @@ def validate_card_drawing(
     spans: list[TimeSpan] = []
     rejected: list[dict[str, Any]] = []
     ws = inp.words.words
+    tp = inp.timeline_pauses()
+
+    def pause(n: object) -> tuple[float, float] | None:
+        return tp[n] if isinstance(n, int) and 0 <= n < len(tp) else None
+
     for it in items:
+        notes: list[str] = []
+        p_start, p_end = pause(it.get("start_pause")), pause(it.get("end_pause"))
         a, b = it.get("start_sentence"), it.get("end_sentence")
-        if not isinstance(a, int) or not isinstance(b, int) or not (0 <= a <= b < len(ss)):
-            rejected.append(
-                {"kind": "card_drawing", "item": it, "why": "sentence numbers out of range or reversed"}
-            )
-            continue
-        first = inp.find_quote(str(it.get("start_text", "")), a, window=1)
-        last = inp.find_quote(
-            str(it.get("end_text", "")), b, window=1, after_word=(first[0] - 1) if first else -1
-        )
-        notes = []
-        if first is None:
-            notes.append("start quote not found: sentence start used")
-        if last is None:
-            notes.append("end quote not found: sentence end used")
-        start = ws[first[0]].start if first else ss[a].start
-        last_end = ws[last[1]].end if last else ss[b].end
+        start: float | None = p_start[0] if p_start else None
+        last_end: float | None = p_end[1] if p_end else None
+        first = None
+        if start is None:
+            if not isinstance(a, int) or not 0 <= a < len(ss):
+                rejected.append(
+                    {"kind": "card_drawing", "item": it, "why": "no valid start (pause or sentence)"}
+                )
+                continue
+            first = inp.find_quote(str(it.get("start_text", "")), a, window=1)
+            if first is None:
+                notes.append("start quote not found: sentence start used")
+            start = ws[first[0]].start if first else ss[a].start
+        if last_end is None:
+            if not isinstance(b, int) or not 0 <= b < len(ss):
+                rejected.append(
+                    {"kind": "card_drawing", "item": it, "why": "no valid end (pause or sentence)"}
+                )
+                continue
+            last = inp.find_quote(str(it.get("end_text", "")), b, window=1,
+                                 after_word=(first[0] - 1) if first else -1)  # fmt: skip
+            if last is None:
+                notes.append("end quote not found: sentence end used")
+            last_end = ws[last[1]].end if last else ss[b].end
         if last_end <= start:
-            rejected.append({"kind": "card_drawing", "item": it, "why": "end quote before start quote"})
+            rejected.append({"kind": "card_drawing", "item": it, "why": "ends before it starts"})
             continue
         start, end = max(start, inp.reading[0]), min(last_end, inp.reading[1])
         # the handling usually continues in the pause after the last named card: take that pause too
@@ -244,15 +271,6 @@ def validate_card_drawing(
                     "kind": "card_drawing",
                     "item": it,
                     "why": f"{end - start:.1f} s long (allowed {CARD_MIN_S}-{CARD_MAX_S})",
-                }
-            )
-            continue
-        if not any(q - p >= CARD_MIN_PAUSE_S for p, q in inp.pauses_between(start, end)):
-            rejected.append(
-                {
-                    "kind": "card_drawing",
-                    "item": it,
-                    "why": f"no pause >= {CARD_MIN_PAUSE_S} s inside (card handling is mostly silent)",
                 }
             )
             continue

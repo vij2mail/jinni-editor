@@ -112,28 +112,70 @@ def test_nothing_outside_the_reading_is_proposed() -> None:
     assert p.retakes == [] and "outside the reading" in p.rejected[0]["why"]
 
 
-def test_card_drawing_spans_come_from_quotes_include_the_following_pause_and_need_silence() -> None:
+def _card(**kw: Any) -> dict[str, Any]:
+    base = {
+        "start_pause": -1,
+        "start_sentence": -1,
+        "start_text": "",
+        "end_pause": -1,
+        "end_sentence": -1,
+        "end_text": "",
+        "reason": "x",
+    }
+    return {**base, **kw}
+
+
+def test_card_drawing_spans_come_from_quotes_and_include_the_following_pause() -> None:
     inp = node_input()
-    ans = {"retakes": [], "card_drawing": [
-        {"start_sentence": 4, "start_text": "चलिए कार्ड निकालते हैं", "end_sentence": 5, "end_text": "स्टार कार्ड आया है",
-         "reason": "shuffle + Star"},
-        {"start_sentence": 6, "start_text": "इसका मतलब है", "end_sentence": 6, "end_text": "उम्मीद रखनी है",
-         "reason": "interpretation, no handling"},
-    ]}  # fmt: skip
-    p = retakes.propose(inp, llm_for(inp, ans))
+    ans = {
+        "retakes": [],
+        "card_drawing": [
+            _card(
+                start_sentence=4, start_text="चलिए कार्ड निकालते हैं", end_sentence=5, end_text="स्टार कार्ड आया है"
+            )
+        ],
+    }
+    (span,) = retakes.propose(inp, llm_for(inp, ans)).card_drawing
     ws, s4, s5 = inp.words.words, inp.sentences.sentences[4], inp.sentences.sentences[5]
-    (span,) = p.card_drawing
     after = next(x for x in inp.pauses.pauses if abs(x.start - s5.end) < 0.01)
     assert span.start == ws[s4.first_word].start and span.end == after.end
-    assert any("no pause" in r["why"] for r in p.rejected)
+
+
+def test_a_card_pulled_in_silence_is_given_as_a_numbered_pause() -> None:
+    inp = node_input()
+    (p0,) = [p for p in inp.timeline_pauses() if p[1] - p[0] > 5]  # the 6 s shuffle
+    n = inp.timeline_pauses().index(p0)
+    assert f"P{n} pause 6.0 s" in inp.timeline()
+    ans = {"retakes": [], "card_drawing": [_card(start_pause=n, end_pause=n)]}
+    (span,) = retakes.propose(inp, llm_for(inp, ans)).card_drawing
+    assert (span.start, span.end) == (round(p0[0], 3), round(p0[1], 3))
 
 
 def test_a_card_quote_not_found_falls_back_to_the_sentence_and_says_so() -> None:
     inp = node_input()
-    ans = {"retakes": [], "card_drawing": [{"start_sentence": 4, "start_text": "कुछ और शब्द", "end_sentence": 5,
-                                            "end_text": "स्टार कार्ड आया है", "reason": "draw"}]}  # fmt: skip
+    ans = {
+        "retakes": [],
+        "card_drawing": [
+            _card(start_sentence=4, start_text="कुछ और शब्द", end_sentence=5, end_text="स्टार कार्ड आया है")
+        ],
+    }
     (span,) = retakes.propose(inp, llm_for(inp, ans)).card_drawing
     assert span.start == inp.sentences.sentences[4].start and "start quote not found" in span.reason
+
+
+def test_card_spans_outside_the_length_bounds_or_without_a_start_are_rejected() -> None:
+    inp = node_input()
+    ans = {
+        "retakes": [],
+        "card_drawing": [
+            _card(
+                start_sentence=5, start_text="द", end_sentence=5, end_text="द"
+            ),  # a single short word, 0.3 s
+            _card(end_sentence=5, end_text="स्टार कार्ड आया है"),
+        ],
+    }  # no start at all
+    p = retakes.propose(inp, llm_for(inp, ans))
+    assert p.card_drawing == [] and {r["why"].split(" (")[0] for r in p.rejected} >= {"no valid start"}
 
 
 def test_scores() -> None:

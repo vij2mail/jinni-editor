@@ -62,9 +62,10 @@ class VertexGemini:
     """Gemini on Vertex AI (paid: every call is billed to the project)."""
 
     project: str
-    location: str = "global"
-    temperature: float = 0.0
-    seed: int = 2026
+    location: str = "global"  # Gemini 3.x Pro previews are served on the global endpoint only
+    temperature: float | None = None  # None = the model's default (Gemini 3: keep 1.0, lower can loop)
+    thinking_level: str | None = None  # e.g. "MEDIUM" / "HIGH" (Gemini 3); None = the model's default
+    max_output_tokens: int = 16384  # response + reasoning: bounds the worst-case cost of one call
 
     def generate_json(self, *, tier: str, system: str, prompt: str, schema: dict[str, Any]) -> LlmAnswer:
         from google import genai
@@ -72,12 +73,17 @@ class VertexGemini:
 
         model = model_for(tier)
         client = genai.Client(vertexai=True, project=self.project, location=self.location)
+        extra: dict[str, Any] = {}
+        if self.temperature is not None:
+            extra["temperature"] = self.temperature
+        if self.thinking_level:
+            extra["thinking_config"] = types.ThinkingConfig(thinking_level=self.thinking_level)
         cfg = types.GenerateContentConfig(
             system_instruction=system,
-            temperature=self.temperature,
-            seed=self.seed,
+            max_output_tokens=self.max_output_tokens,
             response_mime_type="application/json",
             response_schema=schema,
+            **extra,
         )
         r = client.models.generate_content(model=model, contents=prompt, config=cfg)
         try:

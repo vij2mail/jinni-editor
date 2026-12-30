@@ -1,0 +1,46 @@
+{
+ "_about": "Acceptance criteria for the #30 node (retakes + card drawing), fixed BEFORE the first paid evaluation (Dec 30, 2026). Scored separately on the dev set (prompt/threshold tuning allowed) and the held-out set (run once, with the frozen node version; no tuning on it). The node stays in shadow mode until the owner approves results that pass on BOTH sets.",
+ "node_version": "retakes-v1",
+ "sets": {
+  "dev": [
+   "gemini-x1",
+   "cancer",
+   "dev-leo-7836eb1b",
+   "dev-taurus-0e16025f",
+   "dev-virgo-50438455"
+  ],
+  "held-out": [
+   "auto-0d39838f-0d39838f",
+   "auto-51c48aa8-51c48aa8",
+   "auto-61033a0a-61033a0a",
+   "auto-63ef1f3e-63ef1f3e",
+   "auto-d3e0e15e-d3e0e15e",
+   "auto-db245d22-db245d22"
+  ]
+ },
+ "retakes": {
+  "false_cuts_max": 0,
+  "_false_cuts": "any proposed cut on a recording reviewed as having no retake (every recording except Cancer) fails the set: a wrong cut removes her speech",
+  "must_match": {
+   "cancer": [
+    [
+     94.75,
+     99.65
+    ]
+   ]
+  },
+  "_must_match": "IoU >= 0.5 with the approved v3 retake"
+ },
+ "card_drawing": {
+  "recall_min": 0.85,
+  "recall_min_per_recording": 0.7,
+  "precision_min": 0.8,
+  "iou_min": 0.6,
+  "_measures": "recall = share of reviewed spans at least 50% covered; precision = share of proposed spans at least 50% inside reviewed spans; iou = intersection/union of all span seconds; set values pool the set's spans and seconds",
+  "_ceiling": "what the validation pipeline itself allows with perfect answers (each reviewed span quoted or given as pauses): recall 0.92, precision 0.98, IoU 0.90 over all 11 recordings (Dec 30)"
+ },
+ "operational": {
+  "valid_json_all": true,
+  "max_usd_total": 3.0
+ }
+}

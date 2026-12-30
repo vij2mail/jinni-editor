@@ -51,19 +51,32 @@ class NodeInput:
         a, b = self.reading
         return [(k, s) for k, s in enumerate(self.sentences.sentences) if a - 0.5 <= s.start < b]
 
+    def timeline_pauses(self) -> list[tuple[float, float]]:
+        """The pauses >= TIMELINE_PAUSE_S inside the reading, in order: the timeline's P<n>."""
+        a, b = self.reading
+        return [
+            p for p in sorted(self.pause_spans) if a <= p[0] and p[1] <= b and p[1] - p[0] >= TIMELINE_PAUSE_S
+        ]
+
     def timeline(self) -> str:
-        """Numbered sentences with times, and the pauses >= TIMELINE_PAUSE_S between them."""
+        """Numbered sentences with times, and the numbered pauses >= TIMELINE_PAUSE_S where they fall."""
         lines = [f"READING {self.reading[0]:.1f}-{self.reading[1]:.1f} s (outside it: protected, never cut)"]
-        pauses = sorted(self.pause_spans)
-        prev_end: float | None = None
+        pauses = list(enumerate(self.timeline_pauses()))
+        k_p = 0
         for k, s in self.reading_sentences():
-            if prev_end is not None:
-                gap = [p for p in pauses if prev_end - 0.05 <= p[0] and p[1] <= s.start + 0.05]  # type: ignore[attr-defined]
-                total = sum(q - p for p, q in gap)
-                if total >= TIMELINE_PAUSE_S:
-                    lines.append(f"   ... pause {total:.1f} s ...")
-            lines.append(f"S{k} [{s.start:.1f}-{s.end:.1f}] {s.text}")  # type: ignore[attr-defined]
-            prev_end = s.end  # type: ignore[attr-defined]
+            while k_p < len(pauses) and pauses[k_p][1][0] < s.start - 0.05:  # type: ignore[attr-defined]
+                n, (p0, p1) = pauses[k_p]
+                lines.append(f"   P{n} pause {p1 - p0:.1f} s [{p0:.1f}-{p1:.1f}]")
+                k_p += 1
+            inside = []
+            while k_p < len(pauses) and pauses[k_p][1][1] <= s.end + 0.05:  # type: ignore[attr-defined]
+                n, (p0, p1) = pauses[k_p]
+                inside.append(f"P{n} {p1 - p0:.1f} s at {p0:.1f}")
+                k_p += 1
+            extra = f"  (pauses inside: {', '.join(inside)})" if inside else ""
+            lines.append(f"S{k} [{s.start:.1f}-{s.end:.1f}] {s.text}{extra}")  # type: ignore[attr-defined]
+        for n, (p0, p1) in pauses[k_p:]:
+            lines.append(f"   P{n} pause {p1 - p0:.1f} s [{p0:.1f}-{p1:.1f}]")
         return "\n".join(lines)
 
     def find_quote(self, quote: str, near_sentence: int | None = None, after_word: int = -1,
