@@ -10,13 +10,14 @@ env:
   UV_VERSION: "0.11.32"
 jobs:
   decode:
-    name: decode ${{ matrix.n }}
+    name: ${{ matrix.mode }} ${{ matrix.n }}
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        n: [1, 2, 3, 4, 5, 6]
+        mode: [int8, int8-pinned, float32, float32-pinned]
+        n: [1, 2, 3]
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
@@ -45,4 +46,4 @@ jobs:
           print("medium verified")
           PY
       - run: lscpu | grep -E "Model name|Vendor|^CPU\(s\)|Flags" | cut -c1-200
-      - run: uv run --no-sync python scripts/diag/whisper_xcpu.py "$RUNNER_TEMP/medium"
+      - run: uv run --no-sync python scripts/diag/whisper_xcpu.py "$RUNNER_TEMP/medium" ${{ matrix.mode }}

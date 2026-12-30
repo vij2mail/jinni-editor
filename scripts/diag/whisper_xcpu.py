@@ -7,8 +7,7 @@ proves every machine decodes the same samples), fixed pauses (no ffmpeg), the SH
 medium and the production code path (shree_media.whisper: settings, per-chunk seed, retry). Each mode runs
 in a fresh process.
 
-    python scripts/diag/whisper_xcpu.py MODEL_DIR            # all modes, prints one JSON line
-    python scripts/diag/whisper_xcpu.py MODEL_DIR --one MODE  # internal
+    python scripts/diag/whisper_xcpu.py MODEL_DIR MODE   # int8 | int8-pinned | float32 | float32-pinned
 """
 
 from __future__ import annotations
@@ -84,16 +83,26 @@ def cpu() -> dict:
     }
 
 
-def one(model_dir: str) -> dict:
+def one(model_dir: str, mode: str) -> dict:
+    import resource
+    import time
+
     import ctranslate2
     import shree_media.whisper as wh
 
+    compute_type = MODES[mode][0]
     q = signal()
     x = q.astype(np.float32) / 32768
-    model = wh.load_model(wh.WhisperSettings(), model_dir, verify=False)
+    settings = wh.WhisperSettings(compute_type=compute_type)  # everything else: production defaults
+    t0 = time.monotonic()
+    model = wh.load_model(settings, model_dir, verify=False)
+    load_s = time.monotonic() - t0
     timings: list[dict] = []
+    t1 = time.monotonic()
     with tempfile.TemporaryDirectory() as d:
-        words = wh.decode_chunks(x, PAUSES, cache_dir=d, model_factory=lambda s: model, timings=timings)
+        words = wh.decode_chunks(
+            x, PAUSES, cache_dir=d, settings=settings, model_factory=lambda s: model, timings=timings
+        )
         files = {
             f.name: hashlib.sha256(f.read_bytes()).hexdigest()[:12]
             for f in sorted(Path(d).glob("whisper_*.json"))
