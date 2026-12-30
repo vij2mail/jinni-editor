@@ -75,5 +75,5 @@ COPY --from=models /models /opt/models
 RUN python -c "from PIL import features; assert features.check_feature('raqm'), 'Pillow Raqm text layout unavailable (libfribidi0)'" \
     && useradd --create-home --uid 10001 runner
 
-USER runner
+USER 10001:10001
 ENTRYPOINT ["python", "-m", "shree_jobs"]
