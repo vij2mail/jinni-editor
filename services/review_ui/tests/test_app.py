@@ -277,7 +277,7 @@ def test_every_page_needs_a_valid_iap_assertion() -> None:
     assert r.status_code == 401
     r = w.client.post(
         f"/runs/{RUN}/review",
-        data={"action": "reprocess", "notes": "x", "reprocess_from": "4-decisions"},
+        data={"action": "reprocess", "notes": "x", "reprocess_from": "4-decisions", "confirm_new_run": "yes"},
         headers=ORIGIN,
     )
     assert r.status_code == 401 and not w.reviews()
@@ -540,7 +540,12 @@ def test_create_only_review_never_replaces_a_record() -> None:
     w.db.collection("reviews").document(f"{RUN}.20261230T120000000000Z.reprocess").set({"keep": "me"})
     r = w.post(
         f"/runs/{RUN}/review",
-        {"action": "reprocess", "notes": "redo the B-roll", "reprocess_from": "4-decisions"},
+        {
+            "action": "reprocess",
+            "notes": "redo the B-roll",
+            "reprocess_from": "4-decisions",
+            "confirm_new_run": "yes",
+        },
     )
     assert r.status_code == 409
     assert w.reviews()[f"{RUN}.20261230T120000000000Z.reprocess"] == {"keep": "me"}
@@ -603,7 +608,7 @@ def test_reject_and_reprocess_need_notes_and_are_recorded() -> None:
                                            "reprocess_from": "7-qc"}).status_code == 400  # fmt: skip
     assert not w2.reviews()
     r = w2.post(f"/runs/{RUN}/review", {"action": "reprocess", "notes": "timing fixed in words.json",
-                                        "reprocess_from": "5-assets"})  # fmt: skip
+                                        "reprocess_from": "5-assets", "confirm_new_run": "yes"})  # fmt: skip
     assert r.status_code == 303
     rej = ReviewDoc.model_validate(next(iter(w.reviews().values())))
     rep = ReviewDoc.model_validate(next(iter(w2.reviews().values())))
@@ -613,6 +618,9 @@ def test_reject_and_reprocess_need_notes_and_are_recorded() -> None:
         and rep.render_sha256 is None
         and rep.notes == "timing fixed in words.json"
         and rep.reprocess_from == "5-assets"
+        and rep.reprocess_confirmed is True
+        and rep.reprocess_estimate_usd is not None
+        and rep.reprocess_estimate_usd > 0
     )
     assert not w.store.writes and not w2.store.writes
     page = w.get(f"/runs/{RUN}?done=reject")
@@ -624,7 +632,7 @@ def test_reject_and_reprocess_need_notes_and_are_recorded() -> None:
 
 def test_forms_from_another_site_are_refused() -> None:
     w = World()
-    data = {"action": "reprocess", "notes": "x", "reprocess_from": "6-render"}
+    data = {"action": "reprocess", "notes": "x", "reprocess_from": "6-render", "confirm_new_run": "yes"}
     assert w.post(f"/runs/{RUN}/review", data, headers={"origin": "https://evil.example"}).status_code == 403
     assert (
         w.post(
@@ -734,3 +742,65 @@ def test_reprocess_offers_the_start_phases() -> None:
     for value in ("2-analysis", "4-decisions", "5-assets", "6-render"):
         assert f'value="{value}"' in page
     assert 'value="1-intake"' not in page and 'value="7-qc"' not in page
+
+
+# ---- owner decisions Dec 30 (16:13): reprocess of stopped runs, rejected runs closed --------------------
+def set_state(w: World, state: str) -> None:
+    w.db.collection("orchestrations").document(RUN).update({"state": state})
+
+
+def test_a_rejected_run_is_closed_no_approve_offered_or_accepted() -> None:
+    w = World()
+    r = w.post(
+        f"/runs/{RUN}/review", {"action": "reject", "render_sha256": sha(RENDER), "notes": "wrong card"}
+    )
+    assert r.status_code == 303
+    page = w.get(f"/runs/{RUN}").text
+    assert 'value="approve"' not in page and 'value="reject"' not in page and "closed" in page
+    assert 'value="reprocess"' in page  # only a NEW run moves on
+    late = w.post(
+        f"/runs/{RUN}/review", {"action": "approve", "render_sha256": sha(RENDER), "confirm": "watched"}
+    )
+    assert late.status_code == 409 and "rejected" in late.text
+    assert len(w.reviews()) == 1
+
+
+@pytest.mark.parametrize("state", ["failed", "rejected", "awaiting_approval"])
+def test_stopped_runs_can_be_reprocessed_with_confirmation_and_an_estimate(state: str) -> None:
+    w = World(render=False, qc=None)
+    set_state(w, state)
+    page = w.get(f"/runs/{RUN}").text
+    assert 'value="reprocess"' in page and "about $" in page and 'name="confirm_new_run"' in page
+    data = {"action": "reprocess", "notes": "retimed the words", "reprocess_from": "4-decisions"}
+    assert w.post(f"/runs/{RUN}/review", data).status_code == 400  # not confirmed
+    assert w.post(f"/runs/{RUN}/review", {**data, "notes": " ", "confirm_new_run": "yes"}).status_code == 400
+    assert not w.reviews()
+    assert w.post(f"/runs/{RUN}/review", {**data, "confirm_new_run": "yes"}).status_code == 303
+    (doc,) = w.reviews().values()
+    assert doc["reprocess_confirmed"] is True and doc["reprocess_estimate_usd"] > 0
+
+
+def test_a_running_run_offers_no_reprocess() -> None:
+    w = World(render=False, qc=None)
+    set_state(w, "running")
+    assert 'value="reprocess"' not in w.get(f"/runs/{RUN}").text
+    data = {"action": "reprocess", "notes": "x", "reprocess_from": "6-render", "confirm_new_run": "yes"}
+    assert w.post(f"/runs/{RUN}/review", data).status_code == 409
+
+
+def test_a_reprocess_over_the_cap_is_refused_before_it_is_recorded() -> None:
+    w = World()
+    w.app = create_app(Settings(project=PROJECT, iap_audience=AUD, max_cost_usd=1.0), db=w.db, storage=w.store,
+                       signer=w.signer, verifier=IapVerifier(AUD, certs=lambda: {"k1": w.key[1]}), now=lambda: NOW)  # fmt: skip
+    w.client = TestClient(w.app)
+    assert "Per-run cap: $1.00" in w.get(f"/runs/{RUN}").text
+    data = {"action": "reprocess", "notes": "x", "reprocess_from": "6-render", "confirm_new_run": "yes"}
+    r = w.post(f"/runs/{RUN}/review", data)
+    assert r.status_code == 409 and "over budget" in r.text and "per-run cap of $1.00" in r.text
+    assert not w.reviews()
+
+
+def test_settings_read_the_cap() -> None:
+    s = Settings.from_env({"SHREE_PROJECT": "p", "SHREE_IAP_AUDIENCE": AUD, "SHREE_MAX_COST_USD": "5"})
+    assert s.max_cost_usd == 5.0
+    assert Settings.from_env({"SHREE_PROJECT": "p", "SHREE_IAP_AUDIENCE": AUD}).max_cost_usd is None

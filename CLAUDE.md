@@ -80,8 +80,11 @@ Approval + delivery (M5-03/05, `shree_orchestrator.approval`, `.delivery`): afte
 the newest `reviews/` record of ITS current render (other render hashes ignored). Approve only with final QC PASS/WARN
 (never ACCEPTED) and no unresolved hold (re-checked in the node) -> create-only, SHA-256-verified copy to
 `<project>-shree-output/<video>/completed/` + delivery report -> `delivered` (`DeliveryRecord` on videos/orchestrations);
-other bytes there = permanent refusal. Reject stops with the notes. Reprocess forks a NEW run at `reprocess_from`
-(`fork.py`, earlier phases reused). review-ui downloads the output copy once delivered. No publish, no delete path.
+other bytes there = permanent refusal. Rejected runs are CLOSED for good (later approves refused + recorded, even
+after a resume). Reprocess (failed, held, rejected or awaiting runs; confirmed, notes, budget-checked by
+`shree_orchestrator.budget` vs the per-run cap) always forks a NEW run at `reprocess_from` (`fork.py`); the sweep acts
+on reviews of stopped cloud runs (no laptop). Every review gets ONE outcome, create-only: `approval/reviews/<id>.json`
++ Firestore `review_actions/`. review-ui downloads the output copy once delivered. No publish, no delete path.
 
 CI (`.github/workflows/ci.yml`): path-filtered jobs `lint`, `unit tests`, `contracts`, `media golden checks`,
 `orchestrator evals`, `docker build (shree-media)`, `terraform`, `security`, all gathered in the one required

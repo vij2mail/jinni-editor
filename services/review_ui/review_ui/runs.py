@@ -23,7 +23,17 @@ from datetime import datetime
 from typing import Any
 
 from pydantic import ValidationError
-from shree_contracts import OutputFile, Phase, PhaseManifest, QcReport, QcStatus, ReviewAction, ReviewDoc
+from shree_contracts import (
+    REPROCESS_PHASES,
+    OutputFile,
+    Phase,
+    PhaseManifest,
+    QcReport,
+    QcStatus,
+    ReviewAction,
+    ReviewDoc,
+)
+from shree_orchestrator.budget import Estimate, reprocess_estimate
 from shree_orchestrator.delivery import output_uris
 from shree_orchestrator.layout import Storage, join, manifest_uri
 
@@ -135,6 +145,8 @@ class RunView:
     reviews: list[ReviewDoc]
     other_runs: list[str]
     delivered_uri: str | None = None  # the output bucket copy (M5-05), when delivery made one
+    #: what a NEW run from each start phase is expected to cost (shree_orchestrator.budget)
+    estimates: dict[str, Estimate] = field(default_factory=dict)
 
     @property
     def delivery(self) -> dict[str, Any] | None:
@@ -158,6 +170,19 @@ class RunView:
         )  # fmt: skip
 
     @property
+    def rejected(self) -> ReviewDoc | None:
+        """A reject of the CURRENT render: the run is closed for good (owner decision Dec 30); only a
+        reprocess (a NEW run) moves on from it."""
+        sha = self.render.sha256 if self.render else None
+        return next(
+            (r for r in self.reviews if r.action is ReviewAction.REJECT and r.render_sha256 == sha), None
+        )
+
+    @property
+    def state(self) -> str:
+        return str(self.orchestration.get("state") or "")
+
+    @property
     def can_approve(self) -> bool:
         return (
             self.render is not None
@@ -165,21 +190,38 @@ class RunView:
             and self.qc.passed
             and not self.active_holds
             and self.approved is None
+            and self.rejected is None
+            and self.state not in ("rejected", "failed", "reprocessed")
         )
 
     @property
     def can_reject(self) -> bool:
-        return self.render is not None and self.approved is None
+        return self.render is not None and self.approved is None and self.rejected is None
+
+    @property
+    def stopped(self) -> bool:
+        """Failed, held, rejected or waiting for approval: where a reprocess may start a new run."""
+        return (
+            self.state in ("failed", "rejected", "awaiting_approval")
+            or self.rejected is not None
+            or bool(self.active_holds or self.failures)
+        )
 
     @property
     def can_reprocess(self) -> bool:
-        return self.approved is None
+        return self.approved is None and self.delivered_uri is None and self.stopped
 
     def blocked_reason(self) -> str | None:
         if self.delivered_uri is not None:
             return "This render is approved and delivered. Nothing more to decide."
         if self.approved is not None:
             return "This render is approved. Delivery takes it from here; nothing more to decide."
+        if self.rejected is not None:
+            return (
+                "This run was rejected and is closed: it can never be approved. Reprocess starts a NEW run."
+            )
+        if self.state == "reprocessed":
+            return "This run was reprocessed: a new run continues (see the video's other runs)."
         if self.render is None:
             return "No final render yet: nothing to approve."
         if self.active_holds:
@@ -385,11 +427,12 @@ def load_run(
     others = sorted(str(r.get("run_id")) for r in _where(db, "runs", "video_id", video_id) if r.get("run_id"))
     render = final_render(storage, prefix)
     delivered = delivered_copy(storage, output_bucket, video_id, run, render) if output_bucket else None
+    estimates = {p.value: reprocess_estimate(storage, prefix, p) for p in REPROCESS_PHASES}
     return RunView(
         run_id=run, video_id=video_id, prefix=prefix, video=_doc(db, "videos", video_id) or {},
         orchestration=_doc(db, "orchestrations", run) or {}, phases=phases, holds=holds, failures=failures,
         render=render, qc=_qc(storage, prefix, names), reviews=reviews_for(db, run),
-        other_runs=[r for r in others if r != run], delivered_uri=delivered,
+        other_runs=[r for r in others if r != run], delivered_uri=delivered, estimates=estimates,
     )  # fmt: skip
 
 

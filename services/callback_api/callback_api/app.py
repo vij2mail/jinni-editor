@@ -70,6 +70,11 @@ def build_host() -> Host:
         approval=ApprovalNode(
             FirestoreReviews(project=project, mirror=mirror),
             output_bucket=f"gs://{project}-shree-output",
+            # optional total budget per video over all its runs (reprocess checks it); the per-run cap
+            # is SHREE_MAX_COST_USD (the workflow's spend cap)
+            max_video_usd=float(os.environ["SHREE_MAX_VIDEO_COST_USD"])
+            if os.environ.get("SHREE_MAX_VIDEO_COST_USD")
+            else None,
             log=log.info,
         ),
         log=log.info,

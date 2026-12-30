@@ -19,9 +19,12 @@ stay active, so the sweep reads `reviews/` and acts on the newest review of the 
 (other render hashes are ignored). Approve (final QC PASS/WARN, no unresolved timing/audio hold, checked
 again here) -> delivery (M5-05, `shree_orchestrator.delivery`): create-only, SHA-256-verified copy to
 `<project>-shree-output/<video>/completed/` plus a delivery report; `orchestrations/{run}` and `videos/{id}`
-become `delivered`. Reject -> the run stops with the notes. Reprocess -> a NEW run from the chosen phase
-(earlier phases reused, `runs/` + `orchestrations/` created, `videos/{id}.current_run` moved). Nothing is
-published and nothing is deleted.
+become `delivered`. Reject -> the run is closed for good (a later approve is refused and recorded).
+Reprocess (also of failed, held and rejected runs; the sweep finds reviews without a recorded outcome in
+`review_actions/`) -> confirmed and within budget (`SHREE_MAX_COST_USD` per run, optional
+`SHREE_MAX_VIDEO_COST_USD` per video) -> a NEW run from the chosen phase (earlier phases reused, `runs/` +
+`orchestrations/` created, `videos/{id}.current_run` moved). Every review gets one recorded outcome.
+Nothing is published and nothing is deleted.
 
 Image: `services/callback_api/Dockerfile` (contracts + orchestrator + ADK; no media stack), built by
 `.github/workflows/dev-callback-image.yml`, rolled with `scripts\deploy\roll_dev_callback.cmd SHA`.

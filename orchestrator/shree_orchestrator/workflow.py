@@ -310,6 +310,17 @@ class Workflow:
         retired = read_json(self.storage, f"{prefix}/{RETIRED}")
         if retired is not None:
             return Advance(Outcome.RETIRED, detail=str(retired.get("reason", "")))
+        a = self._advance_steps(video, run, prefix, manual, through)
+        if (
+            self.approval is not None
+            and a.outcome is Outcome.FAILED
+            and a.step not in ("approval", "delivery")
+        ):
+            # a failed or held run: a reviewer's reprocess (a NEW run) may move on from here (#42)
+            return self.approval.after_failure(self, video, run, a)
+        return a
+
+    def _advance_steps(self, video: str, run: str, prefix: str, manual: bool, through: str | None) -> Advance:
         i = 0
         while True:
             steps = self.steps(video, run)  # recomputed: render stages appear once assets exist

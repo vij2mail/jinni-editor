@@ -96,6 +96,33 @@
       "description": "the final render (6-render) the reviewer judged, if there was one",
       "title": "Render Uri"
     },
+    "reprocess_confirmed": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "reprocess only: the reviewer confirmed explicitly that a NEW, paid run starts (the approval node acts only on confirmed reprocess requests)",
+      "title": "Reprocess Confirmed"
+    },
+    "reprocess_estimate_usd": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "reprocess only: the cost estimate the reviewer was shown",
+      "title": "Reprocess Estimate Usd"
+    },
     "reprocess_from": {
       "anyOf": [
         {

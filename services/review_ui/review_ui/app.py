@@ -40,6 +40,7 @@ from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse,
 from jinja2 import Environment, PackageLoader, select_autoescape
 from pydantic import ValidationError
 from shree_contracts import REPROCESS_PHASES, Phase, ReviewAction, ReviewDoc
+from shree_orchestrator.budget import budget_refusal
 from shree_orchestrator.layout import Storage
 
 from review_ui import runs
@@ -225,7 +226,7 @@ def create_app(
         preview = None
         if view.render is not None:
             preview = deps.signer.sign(view.render.uri, deps.settings.preview_ttl_s, content_type="video/mp4")
-        return page(request, "run.html", run=view, preview=preview,
+        return page(request, "run.html", run=view, preview=preview, cap=deps.settings.max_cost_usd,
                     done=done if done in {a.value for a in ReviewAction} else None)  # fmt: skip
 
     @app.get("/runs/{run_id}/qc/{name:path}")
@@ -287,11 +288,17 @@ def create_app(
                 )
         if action is ReviewAction.APPROVE and form.get("confirm") != "watched":
             return error(request, 400, "Tick 'I watched the edit' to approve.")
-        start = None
-        if action is ReviewAction.REPROCESS:  # the new run starts here (approval node, #42)
+        start, estimate = None, None
+        if action is ReviewAction.REPROCESS:  # a NEW run starts here (approval node, #42)
             start = next((p for p in REPROCESS_PHASES if p.value == form.get("reprocess_from")), None)
             if start is None:
                 return error(request, 400, "Choose where the reprocessing starts.")
+            if form.get("confirm_new_run") != "yes":
+                return error(request, 400, "Tick 'Start a NEW run' to confirm the reprocessing and its cost.")
+            estimate = view.estimates[start.value].usd
+            refusal = budget_refusal(view.estimates[start.value], deps.settings.max_cost_usd)
+            if refusal:
+                return error(request, 409, f"Not recorded, over budget: {refusal}.")
         at = clock()
         review_id = f"{run_id}.{at:%Y%m%dT%H%M%S%fZ}.{action.value}"
         try:
@@ -300,6 +307,7 @@ def create_app(
                             render_uri=judged.uri if judged else None,
                             render_sha256=judged.sha256 if judged else None,
                             qc_result=view.qc.result if view.qc else None, reprocess_from=start,
+                            reprocess_confirmed=True if start else None, reprocess_estimate_usd=estimate,
                             at=at)  # fmt: skip
         except ValidationError as e:
             msg = "; ".join(str(x.get("msg", "")) for x in e.errors()[:3])

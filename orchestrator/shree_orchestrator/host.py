@@ -7,7 +7,10 @@ logic stays the same there, only the session service changes.
     on_event(id, data)     one Pub/Sub delivery of a JobEvent: duplicate check, then resume the session
                            (only runs handed to the cloud flow; events of laptop runs are acknowledged)
     sweep()                every active run once (a job killed before it could publish, a decisions
-                           file committed from the laptop); one run's error never stops the others
+                           file committed from the laptop), and every stopped run (failed, held,
+                           rejected, awaiting approval, reprocessed) with a review that has no recorded
+                           outcome yet (M5-03: a reprocess of a failed run needs no laptop); one run's
+                           error never stops the others
 """
 
 from __future__ import annotations
@@ -20,13 +23,25 @@ from typing import Any
 from google.adk.runners import Runner
 from google.adk.sessions import BaseSessionService, InMemorySessionService
 from google.genai import types
-from shree_contracts import JobEvent
+from shree_contracts import JobEvent, OrchestrationState
 
 from shree_orchestrator.adk_app import APP_NAME, PENDING, RESUME, RUN_JOB, build_agent
 from shree_orchestrator.state import EventLedger, RunMirror, event_key
 from shree_orchestrator.workflow import Workflow
 
 log = logging.getLogger(__name__)
+
+#: stopped runs the sweep advances when one of their reviews has no recorded outcome yet: the approval
+#: node records it (refused, rejected, ...) or acts on it (a reprocess forks a NEW run). A running or waiting
+#: run is active already; a retired run is never touched.
+REVIEWABLE = (
+    OrchestrationState.FAILED,
+    OrchestrationState.REJECTED,
+    OrchestrationState.AWAITING_APPROVAL,
+    OrchestrationState.REPROCESSED,
+    OrchestrationState.DELIVERED,
+    OrchestrationState.APPROVED,
+)
 
 
 @dataclass
@@ -100,9 +115,21 @@ class Host:
         self.ledger.mark(key, {**info, "handled": "advanced", "outcome": outcome})
         return Handled("advanced", outcome)
 
+    def _reviewed(self, skip: list[tuple[str, str]]) -> list[tuple[str, str]]:
+        board = getattr(self.workflow.approval, "board", None)
+        if board is None:
+            return []
+        return [
+            (v, r)
+            for v, r in board.unhandled()
+            if (v, r) not in skip and self.mirror.is_cloud(r) and self.mirror.state(r) in REVIEWABLE
+        ]
+
     async def sweep(self) -> dict[str, str]:
         results: dict[str, str] = {}
-        for video, run in await asyncio.to_thread(self.mirror.active):
+        active = await asyncio.to_thread(self.mirror.active)
+        reviewed = await asyncio.to_thread(self._reviewed, active)
+        for video, run in [*active, *reviewed]:
             try:
                 results[run] = str(await self.advance(video, run))
             except Exception as e:  # failure isolation: the other runs still advance

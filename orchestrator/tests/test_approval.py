@@ -19,6 +19,7 @@ from shree_jobs.runtime import LocalStorage
 from shree_orchestrator import approval as approval_mod
 from shree_orchestrator import delivery as delivery_mod
 from shree_orchestrator.approval import ApprovalNode, FirestoreReviews, reprocess_run_id
+from shree_orchestrator.budget import PHASE_ESTIMATE_USD, budget_refusal, reprocess_estimate
 from shree_orchestrator.delivery import output_uris
 from shree_orchestrator.fakes import Client
 from shree_orchestrator.fork import ForkError, fork_run
@@ -75,7 +76,8 @@ class World:
         at = T0 + timedelta(minutes=minutes)
         doc = ReviewDoc(review_id=f"{run}.{at:%Y%m%dT%H%M%S}.{action}", video_id=V, run_id=run,
                         action=ReviewAction(action), reviewer="owner@example.com",
-                        render_uri=f"{WORK}/{V}/{run}/6-render/attempt-1.0/{V}_edited.mp4", render_sha256=sha,
+                        render_uri=f"{WORK}/{V}/{run}/6-render/attempt-1.0/{V}_edited.mp4" if sha else None,
+                        render_sha256=sha,
                         qc_result=kw.pop("qc_result", "PASS"), at=at, **kw)  # fmt: skip
         self.db.collection("reviews").document(doc.review_id).create(doc.model_dump(mode="python"))
         return doc
@@ -85,6 +87,16 @@ class World:
 
     def files(self, prefix: str) -> list[str]:
         return self.storage.list(prefix)
+
+
+def outcome(w: World, review: ReviewDoc, run: str = RUN) -> dict[str, Any]:
+    """The review's one recorded outcome (work bucket), which Firestore review_actions mirrors."""
+    rec: dict[str, Any] = json.loads(
+        w.storage.read_bytes(f"{WORK}/{V}/{run}/approval/reviews/{review.review_id}.json")
+    )
+    fs = w.db.collection("review_actions").document(review.review_id).get().to_dict()
+    assert fs["outcome"] == rec["outcome"] and fs["run_id"] == run
+    return rec
 
 
 # ---- approve -> delivered -----------------------------------------------------------------------------
@@ -223,8 +235,12 @@ def test_reject_records_the_notes_and_stops(tmp_path: Path) -> None:
     review = w.review("reject", notes="B-roll over the card reveal at 4:10")
     a = w.flow.advance(V, RUN)
     assert a.outcome is Outcome.REJECTED and "B-roll over the card reveal at 4:10" in (a.detail or "")
-    rec = json.loads(w.storage.read_bytes(f"{PREFIX}/approval/rejected.{review.review_id}.json"))
-    assert rec["notes"] == "B-roll over the card reveal at 4:10" and rec["reviewer"] == "owner@example.com"
+    rec = outcome(w, review)
+    assert (
+        rec["outcome"] == "rejected"
+        and rec["notes"] == "B-roll over the card reveal at 4:10"
+        and rec["reviewer"] == "owner@example.com"
+    )
     doc = doc_for(V, RUN, a)
     assert doc.state is OrchestrationState.REJECTED and not doc.active  # stopped: the sweep leaves it
     w.mirror.put(doc)
@@ -239,7 +255,9 @@ def test_reject_records_the_notes_and_stops(tmp_path: Path) -> None:
 def test_reprocess_forks_a_new_run_at_the_chosen_phase(tmp_path: Path) -> None:
     w = World(tmp_path)
     w.render_to_approval()
-    review = w.review("reprocess", notes="redo the subtitles", reprocess_from=Phase.ASSETS)
+    review = w.review(
+        "reprocess", notes="redo the subtitles", reprocess_from=Phase.ASSETS, reprocess_confirmed=True
+    )
     a = w.flow.advance(V, RUN)
     new = reprocess_run_id(RUN, review.review_id)
     assert a.outcome is Outcome.REPROCESSED and new in (a.detail or "") and "5-assets" in (a.detail or "")
@@ -260,7 +278,12 @@ def test_reprocess_forks_a_new_run_at_the_chosen_phase(tmp_path: Path) -> None:
     w.mirror.put(doc_for(V, RUN, a))
     assert w.mirror.col.store[RUN]["active"] is False
     assert w.db.collection("videos").document(V).get().to_dict()["current_run"] == new
-    assert w.storage.read_bytes(f"{PREFIX}/approval/reprocess.{review.review_id}.json")
+    rec = outcome(w, review)
+    assert rec["outcome"] == "reprocessed" and rec["new_run"] == new and rec["start"] == "5-assets"
+    assert (
+        w.db.collection("review_actions").document(review.review_id).get().to_dict()["outcome"]
+        == "reprocessed"
+    )
     # idempotent: advancing the old run again forks nothing new
     assert w.flow.advance(V, RUN).outcome is Outcome.REPROCESSED
     assert len([u for u in w.db.collection("runs").store if u.startswith(RUN + "-rp-")]) == 1
@@ -276,13 +299,17 @@ def test_reprocess_forks_a_new_run_at_the_chosen_phase(tmp_path: Path) -> None:
     assert report.api_usd == 0  # transcribe.so is not paid again
 
 
-def test_reprocess_without_a_start_phase_waits_for_a_person(tmp_path: Path) -> None:
+def test_reprocess_without_a_start_phase_or_confirmation_is_refused_and_recorded(tmp_path: Path) -> None:
     w = World(tmp_path)
     w.render_to_approval()
-    w.review("reprocess", notes="something is off")
+    first = w.review("reprocess", notes="something is off")
     a = w.flow.advance(V, RUN)
-    assert a.outcome is Outcome.AWAITING_APPROVAL and "without a start phase" in (a.detail or "")
-    assert list(w.db.collection("runs").store) == [RUN]
+    assert a.outcome is Outcome.AWAITING_APPROVAL and "no start phase" in (a.detail or "")
+    assert outcome(w, first)["outcome"] == "refused"
+    second = w.review("reprocess", minutes=1, notes="redo B-roll", reprocess_from=Phase.DECISIONS)
+    a = w.flow.advance(V, RUN)
+    assert "not confirmed" in (a.detail or "") and outcome(w, second)["outcome"] == "refused"
+    assert list(w.db.collection("runs").store) == [RUN]  # no new run
 
 
 def test_fork_rules(tmp_path: Path) -> None:
@@ -324,7 +351,9 @@ def test_a_failed_or_accepted_qc_blocks_an_approve_review(tmp_path: Path, result
     a = w.flow.advance(V, RUN)
     assert a.outcome is Outcome.AWAITING_APPROVAL and f"final QC is {result}" in (a.detail or "")
     assert w.storage.stat(f"{PREFIX}/approval/approved.json") is None and not w.files(OUT)
-    assert json.loads(w.storage.read_bytes(f"{PREFIX}/approval/refused.{review.review_id}.json"))["why"]
+    assert (
+        outcome(w, review)["outcome"] == "refused" and f"final QC is {result}" in outcome(w, review)["detail"]
+    )
 
 
 def test_warn_qc_may_be_approved(tmp_path: Path) -> None:
@@ -447,3 +476,168 @@ def test_gcs_copy_is_server_side_and_create_only() -> None:
     assert all(c["if_generation_match"] == 0 for c in calls)
     with pytest.raises(FileExistsError):
         store.copy("gs://w/a.mp4", "gs://o/exists.mp4")
+
+
+# ==== owner decisions of Dec 30 (16:13) ===============================================================
+# reprocess of failed, held and rejected runs (confirmed, with notes, budget-checked, always a NEW run,
+# acted on by the sweep without a laptop), rejected runs closed for good, one recorded outcome per review
+def failed_world(tmp: Path, held: bool = False) -> World:
+    """A run stopped by a deterministic assets failure (a timing hold when ``held``), before any render."""
+    w = World(tmp, permanent={(JobName.ASSETS, None)})
+    report = w.flow.run(V, RUN, sleep=lambda s: None)
+    assert report.outcome is Outcome.FAILED and report.failed_step == "assets"
+    if held:
+        w.put(
+            f"{PREFIX}/5-assets/attempt-1.timing-held-task-000.json", {"held": [{"start": 70.1, "end": 70.2}]}
+        )
+    return w
+
+
+# ---- reprocess of failed / held / rejected runs -------------------------------------------------------
+@pytest.mark.parametrize("held", [False, True])
+def test_a_failed_or_held_run_can_be_reprocessed_into_a_new_run(tmp_path: Path, held: bool) -> None:
+    w = failed_world(tmp_path, held)
+    approve = w.review(
+        "reprocess", sha=None, notes="x", reprocess_from=Phase.DECISIONS, reprocess_confirmed=True
+    )
+    a = w.flow.advance(V, RUN)
+    new = reprocess_run_id(RUN, approve.review_id)
+    assert a.outcome is Outcome.REPROCESSED and new in (a.detail or "")
+    assert w.storage.stat(f"{w.flow.work_bucket}/{V}/{new}/2-analysis/manifest.json") is not None
+    assert w.storage.stat(f"{w.flow.work_bucket}/{V}/{new}/4-decisions/manifest.json") is None
+    assert w.db.collection("videos").document(V).get().to_dict()["current_run"] == new
+    # the old run's failure records are untouched
+    assert any(".failed-task-" in u for u in w.files(f"{PREFIX}/5-assets/"))
+
+
+def test_an_approve_on_a_failed_run_is_refused_and_recorded(tmp_path: Path) -> None:
+    w = failed_world(tmp_path, held=True)
+    review = w.review("approve", sha="c" * 64)  # stale (no render) -> ignored
+    a = w.flow.advance(V, RUN)
+    assert a.outcome is Outcome.FAILED and outcome(w, review)["outcome"] == "ignored"
+    assert w.storage.stat(f"{PREFIX}/approval/approved.json") is None and not w.files(OUT)
+
+
+def test_the_sweep_acts_on_a_reprocess_of_a_failed_run_without_a_laptop(tmp_path: Path) -> None:
+    w = World(tmp_path, permanent={(JobName.ASSETS, None)})
+    host = Host(w.flow, w.mirror, FirestoreLedger(w.db))
+
+    async def scenario() -> None:
+        await host.start(V, RUN)
+        while w.mirror.state(RUN) is OrchestrationState.RUNNING:
+            await host.sweep()
+        assert w.mirror.state(RUN) is OrchestrationState.FAILED and (V, RUN) not in w.mirror.active()
+        assert await host.sweep() == {}  # a failed run without reviews is left alone
+        review = w.review("reprocess", sha=None, notes="retimed words.json", reprocess_from=Phase.ASSETS,
+                          reprocess_confirmed=True)  # fmt: skip
+        assert (await host.sweep())[RUN] == "reprocessed"
+        new = reprocess_run_id(RUN, review.review_id)
+        assert w.mirror.state(RUN) is OrchestrationState.REPROCESSED and (V, new) in w.mirror.active()
+        assert RUN not in await host.sweep()  # handled: not looked at again
+        assert outcome(w, review)["outcome"] == "reprocessed"
+
+    asyncio.run(scenario())
+
+
+def test_a_laptop_run_is_never_touched_by_the_review_sweep(tmp_path: Path) -> None:
+    w = failed_world(tmp_path)  # run on the laptop: never handed to the cloud flow
+    host = Host(w.flow, w.mirror, FirestoreLedger(w.db))
+    w.review("reprocess", sha=None, notes="x", reprocess_from=Phase.ASSETS, reprocess_confirmed=True)
+    assert asyncio.run(host.sweep()) == {}
+    assert list(w.db.collection("runs").store) == [RUN]
+
+
+# ---- rejected runs stay closed ------------------------------------------------------------------------
+def test_a_rejected_run_is_never_approved_even_after_a_resume(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    w.render_to_approval()
+    reject = w.review("reject", notes="wrong card text at 3:02")
+    late = w.review("approve", minutes=10, notes="looks fine now")  # newer than the reject
+    a = w.flow.advance(V, RUN)
+    assert a.outcome is Outcome.REJECTED and "wrong card text" in (a.detail or "")
+    assert outcome(w, reject)["outcome"] == "rejected"
+    rec = outcome(w, late)
+    assert rec["outcome"] == "refused" and "closed" in rec["detail"]
+    for manual in (False, True):  # the sweep and a person's resume alike
+        assert w.flow.advance(V, RUN, manual=manual).outcome is Outcome.REJECTED
+    assert w.storage.stat(f"{PREFIX}/approval/approved.json") is None and not w.files(OUT)
+
+
+def test_a_late_approve_on_a_rejected_cloud_run_is_recorded_by_the_sweep(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    w.render_to_approval()
+    host = Host(w.flow, w.mirror, FirestoreLedger(w.db))
+
+    async def scenario() -> None:
+        await host.start(V, RUN)
+        w.review("reject", notes="music too loud")
+        assert (await host.sweep())[RUN] == "rejected"
+        assert w.mirror.state(RUN) is OrchestrationState.REJECTED and (V, RUN) not in w.mirror.active()
+        late = w.review("approve", minutes=30)
+        assert (await host.sweep())[RUN] == "rejected"
+        assert outcome(w, late)["outcome"] == "refused"
+        assert await host.sweep() == {}
+
+    asyncio.run(scenario())
+    assert not w.files(OUT)
+
+
+def test_only_a_reprocess_moves_on_from_a_reject(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    w.render_to_approval()
+    w.review("reject", notes="redo the B-roll")
+    rp = w.review("reprocess", minutes=2, notes="B-roll from the new library", reprocess_from=Phase.DECISIONS,
+                  reprocess_confirmed=True)  # fmt: skip
+    a = w.flow.advance(V, RUN)
+    assert a.outcome is Outcome.REPROCESSED and reprocess_run_id(RUN, rp.review_id) in (a.detail or "")
+    assert not w.files(OUT)
+
+
+# ---- budget -------------------------------------------------------------------------------------------
+def test_the_estimate_is_the_old_runs_cost_or_the_dev_figure_whichever_is_larger(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    w.render_to_approval()
+    est = reprocess_estimate(w.storage, PREFIX, Phase.ANALYSIS)
+    assert list(est.phases) == ["2-analysis", "4-decisions", "5-assets", "6-render", "7-qc"]
+    assert est.phases["6-render"] == PHASE_ESTIMATE_USD[Phase.RENDER]  # the stub render cost ~nothing
+    assert est.usd == pytest.approx(sum(est.phases.values()), abs=0.01)
+    assert reprocess_estimate(w.storage, PREFIX, Phase.RENDER).usd < est.usd
+
+
+def test_a_reprocess_over_the_per_run_cap_is_refused_with_the_estimate(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    w.render_to_approval()
+    w.flow.max_cost_usd = 1.0
+    review = w.review("reprocess", notes="x", reprocess_from=Phase.RENDER, reprocess_confirmed=True)
+    a = w.flow.advance(V, RUN)
+    assert a.outcome is Outcome.AWAITING_APPROVAL and "per-run cap of $1.00" in (a.detail or "")
+    rec = outcome(w, review)
+    assert rec["outcome"] == "refused" and rec["estimate_usd"] == pytest.approx(3.25)
+    assert list(w.db.collection("runs").store) == [RUN]  # nothing forked
+
+
+def test_a_reprocess_over_the_videos_remaining_budget_is_refused(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    w.render_to_approval()
+    w.node.max_video_usd = 3.3  # $0.15+ already spent by this run: $3.25 does not fit
+    review = w.review("reprocess", notes="x", reprocess_from=Phase.RENDER, reprocess_confirmed=True)
+    a = w.flow.advance(V, RUN)
+    assert "budget left" in (a.detail or "") and outcome(w, review)["outcome"] == "refused"
+    assert budget_refusal(reprocess_estimate(w.storage, PREFIX, Phase.RENDER), 10.0, 0.0, 10.0) is None
+
+
+# ---- audit history ------------------------------------------------------------------------------------
+def test_every_review_gets_one_outcome_that_never_changes(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    w.render_to_approval()
+    stale = w.review("approve", sha="d" * 64)
+    old = w.review("approve", minutes=1)
+    new = w.review("reject", minutes=2, notes="no")
+    w.flow.advance(V, RUN)
+    uris = sorted(w.files(f"{PREFIX}/approval/reviews/"))
+    before = {u: w.storage.read_bytes(u) for u in uris}
+    assert [outcome(w, r)["outcome"] for r in (stale, old, new)] == ["ignored", "refused", "rejected"]
+    for _ in range(3):
+        w.flow.advance(V, RUN, manual=True)
+    assert {u: w.storage.read_bytes(u) for u in sorted(w.files(f"{PREFIX}/approval/reviews/"))} == before
+    assert json.loads(before[uris[0]])["reviewer"] == "owner@example.com"

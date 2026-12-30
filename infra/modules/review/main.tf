@@ -93,6 +93,13 @@ resource "google_cloud_run_v2_service" "review" {
         name  = "SHREE_REVIEWERS"
         value = join(",", var.reviewers)
       }
+      dynamic "env" {
+        for_each = var.max_cost_usd == null ? [] : [var.max_cost_usd]
+        content {
+          name  = "SHREE_MAX_COST_USD" # a reprocess estimated over the per-run cap is refused before it is recorded
+          value = tostring(env.value)
+        }
+      }
 
       startup_probe {
         http_get {

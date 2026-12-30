@@ -50,3 +50,14 @@ def test_reprocess_names_where_the_new_run_starts() -> None:
 def test_approve_never_takes_a_blanket_accepted_qc() -> None:
     with pytest.raises(ValidationError, match="passed final QC"):
         ReviewDoc(**BASE, action="approve", **RENDER, qc_result="ACCEPTED")
+
+
+def test_reprocess_confirmation_and_estimate_belong_to_a_reprocess() -> None:
+    doc = ReviewDoc(**BASE, action="reprocess", notes="x", reprocess_from="6-render",
+                    reprocess_confirmed=True,
+                    reprocess_estimate_usd=3.25)  # fmt: skip
+    assert doc.reprocess_confirmed is True and doc.reprocess_estimate_usd == 3.25
+    with pytest.raises(ValidationError, match="belong to a reprocess"):
+        ReviewDoc(**BASE, action="reject", **RENDER, notes="x", reprocess_confirmed=True)
+    with pytest.raises(ValidationError):
+        ReviewDoc(**BASE, action="reprocess", notes="x", reprocess_estimate_usd=-1)

@@ -136,12 +136,15 @@
     <label>Start again from (required)
       <select name="reprocess_from" required>
         <option value="" selected disabled>choose a phase</option>
-        {% for value, label in reprocess_phases %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+        {% for value, label in reprocess_phases %}<option value="{{ value }}">{{ label }} (about ${{ '%.2f' % run.estimates[value].usd }})</option>{% endfor %}
       </select>
     </label>
+    <p class="small muted">Estimated cost of the new run: {% for value, label in reprocess_phases %}{{ value }} ${{ '%.2f' % run.estimates[value].usd }}{% if not loop.last %} · {% endif %}{% endfor %}.
+      {% if cap is not none %}Per-run cap: ${{ '%.2f' % cap }} (a start over it is refused).{% endif %}</p>
+    <label class="check"><input type="checkbox" name="confirm_new_run" value="yes" required> Start a NEW run (paid; this run and its outputs stay as they are)</label>
     <button class="button" type="submit">Request reprocessing</button>
-    <p class="small muted">A recorded request: the orchestrator starts a NEW run from that phase at its next look
-      (this run and its render are kept). Nothing starts from this page.</p>
+    <p class="small muted">A recorded request: the orchestrator starts the NEW run within one sweep (10 min),
+      after checking the budget again. Nothing starts from this page.</p>
   </form>
   {% endif %}
 </section>

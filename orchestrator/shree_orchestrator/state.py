@@ -96,6 +96,10 @@ class RunMirror(Protocol):
 
     def is_cloud(self, run: str) -> bool: ...
 
+    def state(self, run: str) -> OrchestrationState | None:
+        """Where the run stands (None: no document)."""
+        ...
+
     def active(self) -> list[tuple[str, str]]:
         """Runs the sweep advances: handed to the cloud flow and active."""
         ...
@@ -135,6 +139,10 @@ class MemoryMirror:
 
     def is_cloud(self, run: str) -> bool:
         return bool(self.docs.get(run) and self.docs[run].cloud)
+
+    def state(self, run: str) -> OrchestrationState | None:
+        doc = self.docs.get(run)
+        return doc.state if doc else None
 
     def active(self) -> list[tuple[str, str]]:
         return [(d.video_id, d.run_id) for d in self.docs.values() if d.active and d.cloud]
@@ -183,6 +191,11 @@ class FirestoreMirror:
     def is_cloud(self, run: str) -> bool:
         snap = self.col.document(run).get()
         return bool(snap.exists and (snap.to_dict() or {}).get("cloud") is True)
+
+    def state(self, run: str) -> OrchestrationState | None:
+        snap = self.col.document(run).get()
+        value = (snap.to_dict() or {}).get("state") if snap.exists else None
+        return OrchestrationState(value) if value else None
 
     def active(self) -> list[tuple[str, str]]:
         from google.cloud.firestore_v1.base_query import FieldFilter

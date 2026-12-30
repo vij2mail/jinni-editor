@@ -36,6 +36,8 @@ from shree_contracts import DeliveryRecord, OutputFile
 
 from shree_orchestrator.layout import Storage, join, read_json
 
+#: bytes per read when hashing: a render is GBs and is never read into memory whole
+CHUNK = 8 * 1024 * 1024
 DELIVERED = "delivery/delivered.json"
 REPORT = "delivery/delivery_report.json"
 
@@ -56,20 +58,34 @@ def output_uris(output_bucket: str, video: str, run: str) -> tuple[str, str]:
     return f"{base}_edited.mp4", f"{base}_delivery_report.json"
 
 
-def sha256_of(storage: Storage, uri: str) -> str:
-    """Streamed where the storage can (GcsStore.sha256: a render is GBs), else from its bytes."""
+def sha256_of(storage: Storage, uri: str, chunk: int | None = None) -> str:
+    """SHA-256 of an object, streamed in ``chunk``-byte reads (never the whole file in memory):
+    GcsStore.sha256 (blob reader) or a local file (LocalStorage.path). Small stores without either
+    (test fakes) are hashed from their bytes."""
+    size = chunk or CHUNK
     fn = getattr(storage, "sha256", None)
     if callable(fn):
-        return str(fn(uri))
+        return str(fn(uri, chunk=size))
+    path = getattr(storage, "path", None)
+    if callable(path):
+        h = hashlib.sha256()
+        with path(uri).open("rb") as fh:
+            while data := fh.read(size):
+                h.update(data)
+        return h.hexdigest()
     return hashlib.sha256(storage.read_bytes(uri)).hexdigest()
 
 
 def _copy(storage: Storage, src: str, dst: str, content_type: str) -> None:
     fn = getattr(storage, "copy", None)
-    if callable(fn):  # server-side, create-only (GcsStore.copy)
+    if callable(fn):  # server-side, create-only (GcsStore.copy): nothing passes through this process
         fn(src, dst)
-    else:  # LocalStorage and other test stores: the same create-only rule through write_bytes
-        storage.write_bytes(dst, storage.read_bytes(src), content_type)
+        return
+    path, from_file = getattr(storage, "path", None), getattr(storage, "upload_file", None)
+    if callable(path) and callable(from_file):  # LocalStorage: streamed, create-only, atomic
+        from_file(path(src), dst, content_type)
+        return
+    storage.write_bytes(dst, storage.read_bytes(src), content_type)  # small test fakes
 
 
 def copy_verified(storage: Storage, src: str, dst: str, sha256: str, content_type: str) -> bool:
