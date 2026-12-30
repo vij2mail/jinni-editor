@@ -138,6 +138,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--thinking-level", default=None, help="Gemini 3 thinking level, e.g. MEDIUM (default: model's)"
     )
+    ap.add_argument("--max-output-tokens", type=int, default=16384,
+                    help="response + reasoning budget per call (bounds the worst-case cost)")  # fmt: skip
     ap.add_argument("--only", nargs="*", help="case names to run")
     ap.add_argument("--out", type=Path)
     a = ap.parse_args(argv)
@@ -166,7 +168,7 @@ def main(argv: list[str] | None = None) -> int:
             print("set SHREE_LLM_PRICE_PRO='<input>,<output>' (USD per 1M tokens) so the budget can be enforced",
                   file=sys.stderr)  # fmt: skip
             return 2
-        gem = VertexGemini(a.project, thinking_level=a.thinking_level)
+        gem = VertexGemini(a.project, thinking_level=a.thinking_level, max_output_tokens=a.max_output_tokens)
         for name, inp in cases:
             n_in = (
                 len(retakes.SYSTEM) + len(retakes.prompt(inp)) + len(json.dumps(retakes.SCHEMA))
