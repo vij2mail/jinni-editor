@@ -5,13 +5,19 @@ enabled node reads the run's analysis (2-analysis words/sentences/pauses, 1-inta
 and its proposal is written create-only to ``4-decisions/shadow/<node>.json``. A node failure never blocks
 the run (it is recorded instead), and its spend is added to the decisions phase's cost so the spend cap
 sees it. Nodes are off unless listed in ``SHREE_SHADOW_NODES`` (each call is paid: owner approval first).
+
+Nodes see what the reviewed decisions already fix (card-drawing spans, B-roll, info cards, the sun-sign
+panel) so card text and B-roll keep clear of it, and read the library (``SHREE_LIBRARY_PREFIX`` or
+``gs://<GOOGLE_CLOUD_PROJECT>-shree-library``): ``channel/reference.md``, the only source of contact
+details, and the ``broll/`` listing (the clips the B-roll node may pick).
 """
 
 from __future__ import annotations
 
 import json
 import os
-from dataclasses import dataclass, field
+from collections.abc import Callable
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -20,11 +26,16 @@ from shree_contracts.analysis import SectionKind
 
 from shree_orchestrator.decisions import Decided, DecisionContext, DecisionSource
 from shree_orchestrator.layout import join, manifest_uri, phase_dir, read_manifest
-from shree_orchestrator.nodes import chapters, retakes
+from shree_orchestrator.nodes import broll, card_text, chapters, retakes
 from shree_orchestrator.nodes.llm import Llm
-from shree_orchestrator.nodes.timeline import NodeInput
+from shree_orchestrator.nodes.timeline import NodeInput, with_decided
 
-NODES = {retakes.NODE: retakes.propose, chapters.NODE: chapters.propose}
+NODES: dict[str, Callable[[NodeInput, Llm], Any]] = {
+    retakes.NODE: retakes.propose,
+    chapters.NODE: chapters.propose,
+    card_text.NODE: card_text.propose,
+    broll.NODE: broll.propose,
+}
 ENV = "SHREE_SHADOW_NODES"
 
 
@@ -57,6 +68,37 @@ def load_input(ctx: DecisionContext) -> NodeInput:
     )
 
 
+def library_prefix() -> str | None:
+    if p := os.environ.get("SHREE_LIBRARY_PREFIX"):
+        return p.rstrip("/")
+    project = os.environ.get("GOOGLE_CLOUD_PROJECT")
+    return f"gs://{project}-shree-library" if project else None
+
+
+def library_context(
+    ctx: DecisionContext, prefix: str | None, notes: list[str]
+) -> tuple[str, tuple[broll.Clip, ...]]:
+    """The channel reference text and the B-roll clips (empty, noted, when the library cannot be read)."""
+    if not prefix:
+        notes.append("shadow: no library prefix: no contact details allowed, B-roll by emotion only")
+        return "", ()
+    try:
+        ref = ctx.storage.read_bytes(join(prefix, "channel/reference.md")).decode("utf-8")
+    except Exception as e:
+        notes.append(f"shadow: channel reference unavailable ({e}): no contact details allowed")
+        ref = ""
+    try:
+        names = [
+            u[len(prefix) + 1 :] if u.startswith(prefix) else u
+            for u in ctx.storage.list(join(prefix, "broll/"))
+        ]
+        clips = tuple(broll.catalogue(names))
+    except Exception as e:
+        notes.append(f"shadow: B-roll listing unavailable ({e}): B-roll by emotion only")
+        clips = ()
+    return ref, clips
+
+
 def shadow_uri(ctx: DecisionContext, node: str) -> str:
     return join(phase_dir(ctx.work_prefix, Phase.DECISIONS), "shadow", f"{node}.json")
 
@@ -66,6 +108,7 @@ class ShadowDecisions:
     authority: DecisionSource
     llm: Llm
     nodes: list[str] = field(default_factory=enabled_nodes)
+    library: str | None = field(default_factory=library_prefix)
 
     def decide(self, ctx: DecisionContext) -> Decided | None:
         decided = self.authority.decide(ctx)
@@ -76,6 +119,9 @@ class ShadowDecisions:
         except Exception as e:
             decided.notes.append(f"shadow: inputs unavailable ({e})")
             return decided
+        if {card_text.NODE, broll.NODE} & set(self.nodes):
+            ref, clips = library_context(ctx, self.library, decided.notes)
+            inp = replace(with_decided(inp, decided.decisions, ref), broll_clips=clips)
         for node in self.nodes:
             uri = shadow_uri(ctx, node)
             if ctx.storage.stat(uri) is not None:  # already proposed for this run (resume)
@@ -86,8 +132,14 @@ class ShadowDecisions:
                 record |= p.as_dict()
                 if p.usage.cost_usd is not None:
                     decided.cost_usd = round(decided.cost_usd + p.usage.cost_usd, 6)
+                summary = getattr(p, "summary", None)
                 decided.notes.append(
-                    f"shadow {node}: {len(p.retakes)} retakes, {len(p.card_drawing)} card spans"
+                    f"shadow {node}: "
+                    + (
+                        summary()
+                        if summary
+                        else f"{len(p.retakes)} retakes, {len(p.card_drawing)} card spans"
+                    )
                 )
             except Exception as e:
                 record["error"] = f"{type(e).__name__}: {e}"[:500]
