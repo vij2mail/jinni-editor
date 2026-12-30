@@ -61,3 +61,6 @@ quality-*/
 
 # word-timing regression package (private transcripts, fetched in CI)
 .golden-timing/
+
+# shadow evaluations of LLM nodes (saved model answers quote private transcripts)
+.shadow/
