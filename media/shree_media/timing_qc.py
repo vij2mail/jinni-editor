@@ -141,8 +141,10 @@ def report(findings: Sequence[Finding]) -> dict[str, object]:
     """What validation.json and a hold file carry: every finding, and whether the run must be held."""
     held = [f for f in findings if not f.accepted]
     return {
-        "thresholds": {"squeeze": f"{SQUEEZE_WORDS} words in < {SQUEEZE_SPAN_S} s",
-                       "subtitle_max_cps": SUBTITLE_MAX_CPS},  # fmt: skip
+        "thresholds": {
+            "squeeze": f"{SQUEEZE_WORDS} words in < {SQUEEZE_SPAN_S} s",
+            "subtitle_max_cps": SUBTITLE_MAX_CPS,
+        },
         "passed": not held,
         "held": [f.as_dict() for f in held],
         "accepted": [f.as_dict() for f in findings if f.accepted],
