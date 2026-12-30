@@ -29,6 +29,10 @@ MODES = {
     "int8-pinned": ("int8", PIN),
     "float32": ("float32", {}),
     "float32-pinned": ("float32", PIN),
+    # int16: exact integer accumulation on every ISA (no int16 saturation as in AVX2 int8 kernels); MKL only,
+    # so AMD hosts are told to use MKL too (CTranslate2's default there is oneDNN, which has no int16)
+    "int16": ("int16", {"CT2_USE_MKL": "1"}),
+    "int8-mkl": ("int8", {"CT2_USE_MKL": "1"}),
 }
 PAUSES = [(14.0, 14.7), (29.3, 30.0), (44.6, 45.4)]
 VOWELS = [
