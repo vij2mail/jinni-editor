@@ -30,6 +30,6 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 COPY --from=build /app/.venv /app/.venv
 RUN useradd --create-home --uid 10001 runner
-USER runner
+USER 10001:10001
 EXPOSE 8080
 CMD ["sh", "-c", "exec uvicorn intake_api.app:app --host 0.0.0.0 --port ${PORT:-8080} --no-access-log"]
