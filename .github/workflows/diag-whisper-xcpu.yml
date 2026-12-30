@@ -16,13 +16,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [int16]
+        mode: [int8-onednn, int8-onednn-avx2]
         n: [1, 2, 3, 4]
-        include:
-          - mode: int8-mkl
-            n: 1
-          - mode: int8-mkl
-            n: 2
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7

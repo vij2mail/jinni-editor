@@ -33,6 +33,9 @@ MODES = {
     # so AMD hosts are told to use MKL too (CTranslate2's default there is oneDNN, which has no int16)
     "int16": ("int16", {"CT2_USE_MKL": "1"}),
     "int8-mkl": ("int8", {"CT2_USE_MKL": "1"}),
+    # one GEMM library on every vendor: oneDNN (CTranslate2's default on AMD), also on Intel
+    "int8-onednn": ("int8", {"CT2_USE_MKL": "0"}),
+    "int8-onednn-avx2": ("int8", {"CT2_USE_MKL": "0", "ONEDNN_MAX_CPU_ISA": "AVX2", "CT2_FORCE_CPU_ISA": "AVX2"}),
 }
 PAUSES = [(14.0, 14.7), (29.3, 30.0), (44.6, 45.4)]
 VOWELS = [
