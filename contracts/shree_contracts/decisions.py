@@ -105,6 +105,16 @@ class AudioAccept(TimeSpan):
         return self
 
 
+class TimingAccept(TimeSpan):
+    """An owner-approved word-timing moment: the per-run subtitle check (``shree_media.timing_qc``) held
+    the run because words there were squeezed or a subtitle read too fast; a person checked it and
+    accepted it as delivered (or found the transcript, not the timing, wrong). Findings inside the span
+    are reported as accepted instead of holding the run."""
+
+    approved_by: str = Field(min_length=1, description="who checked and accepted it")
+    note: str = ""
+
+
 class EditDecisions(_Model):
     schemaVersion: int = Field(default=1, ge=1, le=1)  # noqa: N815
     videoId: VideoId  # noqa: N815
@@ -118,6 +128,7 @@ class EditDecisions(_Model):
     reading: str = Field(default="", description="e.g. 'Mithun (Gemini) 2027', for the notes")
     audio_rides: list[AudioRide] = []  # owner-approved only (see AudioRide)
     audio_accepts: list[AudioAccept] = []  # owner-approved only (see AudioAccept)
+    timing_accepts: list[TimingAccept] = []  # owner-approved only (see TimingAccept)
 
     @model_validator(mode="after")
     def _rides_apart(self) -> Self:

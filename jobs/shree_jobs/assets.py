@@ -49,9 +49,11 @@ from shree_media.plan import cut
 from shree_media.plan.build import Edit, Inputs, build
 from shree_media.probe import count_frames
 from shree_media.render.profile import framing
+from shree_media.timing_qc import check as timing_check
 
 from shree_jobs import library
 from shree_jobs.runtime import JobContext
+from shree_jobs.runtime.runner import failure_uri
 from shree_jobs.runtime.storage import join
 
 BEAUTY_PRESET = "Shimmer"
@@ -59,6 +61,23 @@ BEAUTY_PRESET = "Shimmer"
 
 class AssetsError(RuntimeError):
     pass
+
+
+class TimingHeldError(AssetsError):
+    """The per-run word-timing / subtitle check found squeezed words or unreadable subtitles (shree_media.
+    timing_qc): deterministic, so not retried; the run stops until a person checks the listed moments and
+    retimes them or adds ``timing_accepts`` to the decisions, then resumes."""
+
+    permanent = True
+
+
+def timing_held_uri(ctx: JobContext) -> str:
+    """``5-assets/attempt-<n>.timing-held-task-<i>.json``: the held run's timing report."""
+    return failure_uri(ctx.args, ctx.task.index).replace(".failed-task-", ".timing-held-task-")
+
+
+def _reading_span(sections: Sections) -> tuple[float, float]:
+    return sections.seconds(SectionKind.READING)[0], sections.seconds(SectionKind.END_CARD)[0]
 
 
 SILENCE_REMOVAL_ENV = "SHREE_SILENCE_REMOVAL"
@@ -211,6 +230,19 @@ def work(ctx: JobContext) -> None:
         )
     )  # fmt: skip
     del x16
+    # per-run word-timing / subtitle check (Dec 30, 2026): hold rather than ship flashing subtitles
+    keeps = [(k.start, k.end) for k in edit.plan.keepRanges]
+    timing = timing_check(words, edit.srt, keeps, _reading_span(sections),
+                          [(a.start, a.end) for a in decisions.timing_accepts])  # fmt: skip
+    if not timing["passed"]:
+        uri = timing_held_uri(ctx)
+        ctx.storage.write_bytes(
+            uri, json.dumps(timing, indent=2, ensure_ascii=False).encode(), "application/json"
+        )
+        held = timing["held"]
+        assert isinstance(held, list)
+        moments = "; ".join(f"{h['start']:.2f}-{h['end']:.2f} s {h['kind']}: {h['reason']}" for h in held)
+        raise TimingHeldError(f"word-timing check held the run (report: {uri}): {moments[:1200]}")
     out = ctx.out_dir
     (out / "assets").mkdir()
     fps_frac = Fraction(probe.fps_num, probe.fps_den)
@@ -246,6 +278,7 @@ def work(ctx: JobContext) -> None:
 
     report = validate(edit, out, probe.fps, frames)
     report["framing"] = framing_note
+    report["timing"] = timing
     report["silence_removal"] = "on" if silence_removal() else "off"
     (out / "plan.json").write_text(edit.plan.model_dump_json(indent=2), encoding="utf-8")
     (out / "effects-plan.json").write_text(

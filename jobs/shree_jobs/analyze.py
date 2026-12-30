@@ -35,7 +35,7 @@ from pathlib import Path
 from typing import Any
 
 from shree_contracts import AsrTranscript, MediaProbe, Phase
-from shree_media.align import align
+from shree_media.align import CLOUD, align
 from shree_media.asr import AsrProvider, AsrRequest
 from shree_media.audio import ANALYSIS_RATE, load_wav
 from shree_media.pauses import detect_pauses
@@ -241,7 +241,7 @@ def make_work(
         print(f"asr: {asr.provider}:{asr.provider_id}, {len(asr.words)} words ({how})", flush=True)
 
         with t.step("align"):
-            words = align(asr, whisper, pauses, duration=duration)
+            words = align(asr, whisper, pauses, duration=duration, profile=CLOUD)  # timing guards (Dec 30)
             _write(out / "words.json", words)
             _write(out / "sentences.json", build_sentences(words, pauses))
         print(f"aligned: {words.aligner}", flush=True)

@@ -231,6 +231,45 @@
       ],
       "title": "TimeSpan",
       "type": "object"
+    },
+    "TimingAccept": {
+      "additionalProperties": false,
+      "description": "An owner-approved word-timing moment: the per-run subtitle check (``shree_media.timing_qc``) held\nthe run because words there were squeezed or a subtitle read too fast; a person checked it and\naccepted it as delivered (or found the transcript, not the timing, wrong). Findings inside the span\nare reported as accepted instead of holding the run.",
+      "properties": {
+        "approved_by": {
+          "description": "who checked and accepted it",
+          "minLength": 1,
+          "title": "Approved By",
+          "type": "string"
+        },
+        "end": {
+          "minimum": 0,
+          "title": "End",
+          "type": "number"
+        },
+        "note": {
+          "default": "",
+          "title": "Note",
+          "type": "string"
+        },
+        "reason": {
+          "default": "",
+          "title": "Reason",
+          "type": "string"
+        },
+        "start": {
+          "minimum": 0,
+          "title": "Start",
+          "type": "number"
+        }
+      },
+      "required": [
+        "start",
+        "end",
+        "approved_by"
+      ],
+      "title": "TimingAccept",
+      "type": "object"
     }
   },
   "additionalProperties": false,
@@ -324,6 +363,14 @@
       ],
       "default": null,
       "title": "Subscribe At"
+    },
+    "timing_accepts": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/TimingAccept"
+      },
+      "title": "Timing Accepts",
+      "type": "array"
     },
     "videoId": {
       "pattern": "^[0-9a-f]{32}$",

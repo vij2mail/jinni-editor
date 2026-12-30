@@ -21,6 +21,24 @@ transcribe.so has the better words but its times drift locally (on the Gemini re
    last anchor keep the transcript's spacing, shifted by that anchor's offset.
 
 The result is monotonic and non-overlapping by construction (``Words`` validates it).
+
+**Profiles.** ``LAPTOP`` is the behaviour above, kept bit-for-bit for the golden references.
+``CLOUD`` (analyze-job) adds two guards against a Whisper failure seen in DEV runs: the decoder
+sometimes skips a stretch of speech and stretches one word over it (Gemini single-task run: "बहुत"
+515.6-523.7 s, 8.2 s, over ~40 spoken words). As an anchor such a word pushes the words it hides
+past its end, where pauses leave no room, and they are squeezed into near-zero slots (subtitles
+flash by). The guards:
+
+- a Whisper word longer than ``max_anchor_word_s`` never anchors. The transcript word itself is
+  kept and spread over the speech around it, so a genuinely long word still gets its place;
+- when the speech between two anchors cannot hold the words between them at ``MAX_WPS`` (the
+  detected "pauses" there are quiet speech), they are spread over the whole gap instead of being
+  squeezed into the speech slivers. (Measuring ``MAX_WPS`` on speech only and dropping anchors
+  instead was tried and made the Gemini timeline worse against the independent forced aligner.)
+  Two placement fixes go with it: words between anchors are laid on the "speech clock" (each takes
+  its share of the speech time, a word straddling a pause keeps its larger side), so they always fit
+  instead of piling up at the next anchor; and words before the first / after the last anchor are
+  spread at a speakable rate when transcribe.so's cue-level times stack them on one instant.
 """
 
 import bisect
@@ -39,6 +57,21 @@ FINE_WINDOW_S = 8.0
 MIN_SIM = 0.75
 MAX_WPS = 9.0  # faster than this between two anchors means one anchor is wrong
 MIN_WORD_S = 0.04
+TAIL_WPS = 4.0  # her median speaking rate (Gemini, independent forced aligner: 4.1-4.8 words/s)
+
+
+@dataclass(frozen=True)
+class AlignProfile:
+    """Which guards ``align`` applies (see the module docstring)."""
+
+    max_anchor_word_s: float | None = None  # Whisper words longer than this never anchor
+    spill_into_pauses: bool = False  # too little speech for the words: spread over the whole gap
+
+
+LAPTOP = AlignProfile()  # golden references: unchanged behaviour
+# 2.0 s: on the Gemini reading the independent forced aligner (MMS) found no spoken word over
+# 1.6 s, while every one of the 11 DEV Whisper outputs checked had 9-18 words over 2 s (up to 19 s).
+CLOUD = AlignProfile(max_anchor_word_s=2.0, spill_into_pauses=True)
 _PUNCT = re.compile(r"[\s\u0964\u0965.,!?;:'\"()\[\]{}\-\u2013\u2014\u2026]+")
 
 
@@ -200,7 +233,12 @@ def _speech(a: float, b: float, pauses: Sequence[tuple[float, float]]) -> list[t
 
 
 def spread(
-    texts: Sequence[str], a: float, b: float, pauses: Sequence[tuple[float, float]]
+    texts: Sequence[str],
+    a: float,
+    b: float,
+    pauses: Sequence[tuple[float, float]],
+    *,
+    spill: bool = False,
 ) -> list[tuple[float, float]]:
     """Place words in order over the speech in [a, b], by length, never inside a pause. (Using the
     transcript's own spacing instead was measured worse on the Gemini reading: p90 1.01 vs 0.90 s.)"""
@@ -211,8 +249,55 @@ def spread(
         return [(a + k * step, a + (k + 1) * step) for k in range(len(texts))]
     parts = _speech(a, b, pauses)
     total = sum(q - p for p, q in parts)
+    if spill and len(texts) > MAX_WPS * total + 1 and b - a > total:
+        # the speech between the anchors cannot hold these words at a speakable rate: a detected
+        # "pause" there is quiet speech, so use the whole gap rather than squeeze them unreadably
+        parts, total = [(a, b)], b - a
     weights = [len(normalise(t)) + 1 for t in texts]
     scale = total / sum(weights)
+    # Laptop: a word that does not fit the rest of a speech part starts after the pause, so the unused
+    # remainder is lost and the last words can run past b, where the clamp below piles them up (seen on
+    # a DEV run: six words in 0.04 s before the next anchor). Cloud: the speech clock, which always fits.
+    out = _place_clock(weights, scale, parts) if spill else _place(weights, scale, parts)
+    # keep inside [a, b] (rounding, or a squeezed last part)
+    return [(min(max(s, a), b), min(max(e, a), b)) for s, e in out]
+
+
+def _place_clock(
+    weights: Sequence[int], scale: float, parts: Sequence[tuple[float, float]]
+) -> list[tuple[float, float]]:
+    """Words on the speech clock: word k covers its share of the speech time, mapped to real time; a word
+    that would straddle a pause keeps the side holding most of it. Never runs past the last part."""
+    bounds = []  # speech-time start of each part
+    acc = 0.0
+    for p, q in parts:
+        bounds.append(acc)
+        acc += q - p
+
+    def real(x: float) -> tuple[int, float]:
+        k = max(0, bisect.bisect_right(bounds, x) - 1)
+        p, q = parts[k]
+        return k, min(q, p + (x - bounds[k]))
+
+    out: list[tuple[float, float]] = []
+    pos = 0.0
+    for wgt in weights:
+        need = wgt * scale
+        (k0, s), (k1, e) = real(pos), real(min(pos + need, acc - 1e-9))
+        if k1 != k0:  # straddles a pause: keep the larger side
+            before = parts[k0][1] - s
+            if before >= need / 2:
+                e = parts[k0][1]
+            else:
+                s = parts[k1][0]
+        out.append((s, max(e, s + 1e-3)))
+        pos += need
+    return out
+
+
+def _place(
+    weights: Sequence[int], scale: float, parts: Sequence[tuple[float, float]]
+) -> list[tuple[float, float]]:
     out: list[tuple[float, float]] = []
     seg, used = 0, 0.0  # current speech part, seconds used in it
     for wgt in weights:
@@ -225,8 +310,7 @@ def spread(
         e = min(q, s + need) if seg + 1 < len(parts) else s + need
         out.append((s, max(e, s + 1e-3)))
         used += e - s
-    # keep inside [a, b] (rounding, or a squeezed last part)
-    return [(min(max(s, a), b), min(max(e, a), b)) for s, e in out]
+    return out
 
 
 def align(
@@ -236,11 +320,15 @@ def align(
     *,
     duration: float,
     forced: Sequence[tuple[int, float, float]] = (),
+    profile: AlignProfile = LAPTOP,
 ) -> Words:
     """``forced``: (transcript word index, start, end) known for certain."""
     if asr.sourceSha256 != whisper.sourceSha256:
         raise ValueError("ASR and Whisper are from different recordings")
     pauses = sorted(pauses)
+    if profile.max_anchor_word_s is not None:
+        limit = profile.max_anchor_word_s
+        whisper = whisper.model_copy(update={"words": [w for w in whisper.words if w.end - w.start <= limit]})
     forced_a = [Anchor(i, -1, s, e, float("inf")) for i, s, e in forced]
     coarse = clean_anchors(
         best_chain(candidate_pairs(asr, whisper, window=COARSE_WINDOW_S, confident_only=True))
@@ -279,8 +367,24 @@ def align(
                 times[k] = (s0, min(max(s0, w.end + off), duration))
                 if rt is not None:
                     times[k] = (min(times[k][0], rt), min(times[k][1], rt))
+            if profile.spill_into_pauses and len(idx) > 1:
+                # transcribe.so often gives a whole cue one time, so its spacing can stack many
+                # words on one instant: spread them over the span at no more than TAIL_WPS
+                first = times[idx[0]]
+                last = times[idx[-1]]
+                assert first is not None and last is not None
+                lo, hi = first[0], last[1]
+                if rt is None:
+                    hi = min(duration, max(hi, lo + len(idx) / TAIL_WPS))
+                else:
+                    lo = max(0.0, min(lo, hi - len(idx) / TAIL_WPS))
+                for k, (s, e) in zip(
+                    idx, spread([asr.words[k].text for k in idx], lo, hi, pauses), strict=True
+                ):
+                    times[k] = (s, e)
             continue
-        for k, (s, e) in zip(idx, spread([asr.words[k].text for k in idx], lt, rt, pauses), strict=True):
+        placed = spread([asr.words[k].text for k in idx], lt, rt, pauses, spill=profile.spill_into_pauses)
+        for k, (s, e) in zip(idx, placed, strict=True):
             times[k] = (s, e)
 
     # final pass: monotonic, non-overlapping, inside the recording
@@ -300,7 +404,8 @@ def align(
         videoId=asr.videoId,
         sourceSha256=asr.sourceSha256,
         asr=f"{asr.provider}:{asr.provider_id}",
-        aligner=f"{whisper.provider_id}; monotonic weighted chain, {matched}/{n} anchored, pause-aware",
+        aligner=f"{whisper.provider_id}; monotonic weighted chain, {matched}/{n} anchored, pause-aware"
+        + ("" if profile == LAPTOP else "; cloud timing guards"),
         language=asr.language,
         words=words,
     )

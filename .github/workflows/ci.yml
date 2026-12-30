@@ -208,6 +208,13 @@ jobs:
           uv run python -m shree_evals.golden_audio fetch --bucket jinni-editor-dev-shree-golden --dest .golden-audio
           echo "SHREE_GOLDEN_AUDIO_ROOT=$GITHUB_WORKSPACE/.golden-audio" >> "$GITHUB_ENV"
           echo "SHREE_REQUIRE_GOLDEN_AUDIO=1" >> "$GITHUB_ENV"
+      - name: fetch the word-timing regression package (timing-v1, SHA-256 checked; required)
+        # Dec 30, 2026: the cloud profile's timing guards + per-run subtitle check on the 9 DEV
+        # recordings and the Gemini parity pair. No media, but private transcripts: bucket only.
+        run: |
+          uv run python -m shree_evals.golden_timing fetch --bucket jinni-editor-dev-shree-golden --dest .golden-timing
+          echo "SHREE_GOLDEN_TIMING_ROOT=$GITHUB_WORKSPACE/.golden-timing" >> "$GITHUB_ENV"
+          echo "SHREE_REQUIRE_GOLDEN_TIMING=1" >> "$GITHUB_ENV"
       - run: uv run pytest -m golden -p no:cacheprovider
       # Root cause of the Dec 2026 narration attenuation (M2-14): where the OLD predicted voice gain lands
       # on the path the render applies, on a real recording (Gemini golden, reading from 15.833 s).
