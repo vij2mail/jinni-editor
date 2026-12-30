@@ -1,0 +1,48 @@
+# DIAGNOSTIC ONLY, branch diag/whisper-xcpu (never merged, deleted after): Whisper decoding across real CPUs.
+# No secrets, no GCP, no media: a synthetic signal and the public, SHA-256-pinned faster-whisper medium.
+name: diag whisper xcpu
+on:
+  push:
+    branches: [diag/whisper-xcpu]
+permissions:
+  contents: read
+env:
+  UV_VERSION: "0.11.32"
+jobs:
+  decode:
+    name: decode ${{ matrix.n }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      - run: uv sync --all-packages --frozen
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/medium
+          key: whisper-medium-${{ hashFiles('media/shree_media/data/models.json') }}
+      - name: pinned faster-whisper medium (SHA-256 checked)
+        run: |
+          python3 - "$RUNNER_TEMP/medium" <<'PY'
+          import hashlib, json, sys, urllib.request
+          from pathlib import Path
+          d = Path(sys.argv[1]); d.mkdir(exist_ok=True)
+          pin = json.load(open("media/shree_media/data/models.json"))["whisper-medium"]
+          for name, sha in pin["files"].items():
+              f = d / name
+              if not f.exists() or hashlib.sha256(f.read_bytes()).hexdigest() != sha:
+                  with urllib.request.urlopen(f"{pin['source']}/{name}", timeout=900) as r, open(f, "wb") as o:
+                      while b := r.read(1 << 22):
+                          o.write(b)
+              assert hashlib.sha256(f.read_bytes()).hexdigest() == sha, name
+          print("medium verified")
+          PY
+      - run: lscpu | grep -E "Model name|Vendor|^CPU\(s\)|Flags" | cut -c1-200
+      - run: uv run --no-sync python scripts/diag/whisper_xcpu.py "$RUNNER_TEMP/medium"

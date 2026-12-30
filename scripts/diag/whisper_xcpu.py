@@ -1,0 +1,135 @@
+# ruff: noqa: E501
+"""Diagnostic only (branch diag/whisper-xcpu, never merged): is Whisper decoding byte-identical across real
+CPUs (AMD / Intel GitHub runners vs a local Intel Sapphire Rapids), unpinned vs pinned maths libraries?
+
+A deterministic speech-like signal (no media, no private data: numpy PCG64, quantised to int16; its SHA-256
+proves every machine decodes the same samples), fixed pauses (no ffmpeg), the SHA-pinned faster-whisper
+medium and the production code path (shree_media.whisper: settings, per-chunk seed, retry). Each mode runs
+in a fresh process.
+
+    python scripts/diag/whisper_xcpu.py MODEL_DIR            # all modes, prints one JSON line
+    python scripts/diag/whisper_xcpu.py MODEL_DIR --one MODE  # internal
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import numpy as np
+
+MODES = {
+    "unpinned": {},
+    "pinned": {"CT2_USE_MKL": "1", "CT2_FORCE_CPU_ISA": "AVX2", "MKL_CBWR": "AVX2,STRICT"},
+    "strict": {
+        "CT2_USE_MKL": "1",
+        "CT2_FORCE_CPU_ISA": "AVX2",
+        "MKL_CBWR": "AVX2,STRICT",
+        "MKL_ENABLE_INSTRUCTIONS": "AVX2",
+    },
+}
+PAUSES = [(14.0, 14.7), (29.3, 30.0), (44.6, 45.4)]
+VOWELS = [
+    (730, 1090, 2440),
+    (270, 2290, 3010),
+    (300, 870, 2240),
+    (530, 1840, 2480),
+    (570, 840, 2410),
+    (440, 1020, 2240),
+]
+
+
+def signal(seconds: float = 60.0, sr: int = 16_000) -> np.ndarray:
+    rng = np.random.default_rng(2026)
+    out = np.zeros(int(seconds * sr))
+    t0 = 0.0
+    while t0 < seconds - 0.4:
+        if any(a <= t0 < b for a, b in PAUSES):
+            t0 = next(b for a, b in PAUSES if a <= t0 < b)
+            continue
+        n = int(rng.uniform(0.07, 0.28) * sr)
+        f0 = rng.uniform(110, 210)
+        f1, f2, f3 = VOWELS[int(rng.integers(len(VOWELS)))]
+        t = np.arange(n) / sr
+        seg = sum(
+            np.exp(-((((k * f0) - f) / 120.0) ** 2)) * np.sin(2 * np.pi * k * f0 * t)
+            for k in range(1, 30)
+            for f in (f1, f2, f3)
+        )
+        seg *= np.hanning(n)
+        i = int(t0 * sr)
+        if not any(a * sr <= i + n and i <= b * sr for a, b in PAUSES):
+            out[i : i + n] += seg[: len(out) - i]
+        t0 += n / sr + (rng.uniform(0.15, 0.45) if rng.random() < 0.15 else 0.0)
+    out += rng.normal(0, 0.003, out.size)
+    q = np.round(np.clip(out / (np.max(np.abs(out)) * 1.25), -1, 1) * 32767).astype(np.int16)
+    return q
+
+
+def cpu() -> dict:
+    info = Path("/proc/cpuinfo").read_text() if Path("/proc/cpuinfo").exists() else ""
+    model = next(
+        (ln.split(":", 1)[1].strip() for ln in info.splitlines() if ln.startswith("model name")), "?"
+    )
+    flags = set(next((ln.split(":", 1)[1].split() for ln in info.splitlines() if ln.startswith("flags")), []))
+    return {
+        "model": model,
+        "cores": os.cpu_count(),
+        "isa": [f for f in ("avx2", "avx512f", "avx512_vnni", "avx512_bf16", "amx_int8") if f in flags],
+    }
+
+
+def one(model_dir: str) -> dict:
+    import ctranslate2
+    import shree_media.whisper as wh
+
+    q = signal()
+    x = q.astype(np.float32) / 32768
+    model = wh.load_model(wh.WhisperSettings(), model_dir, verify=False)
+    timings: list[dict] = []
+    with tempfile.TemporaryDirectory() as d:
+        words = wh.decode_chunks(x, PAUSES, cache_dir=d, model_factory=lambda s: model, timings=timings)
+        files = {
+            f.name: hashlib.sha256(f.read_bytes()).hexdigest()[:12]
+            for f in sorted(Path(d).glob("whisper_*.json"))
+        }
+    allw = [w.model_dump() for i in sorted(words) for w in words[i]]
+    return {
+        "pcm_sha": hashlib.sha256(q.tobytes()).hexdigest()[:16],
+        "ct2": ctranslate2.__version__,
+        "chunks": files,
+        "all_words_sha": hashlib.sha256(json.dumps(allw, ensure_ascii=False).encode()).hexdigest()[:16],
+        "words": len(allw),
+        "sampled": sum(t.get("fallback_segments", 0) for t in timings if t.get("step") == "chunk"),
+        "retried": [t["index"] for t in timings if t.get("step") == "chunk" and t.get("retried")],
+    }
+
+
+def main() -> int:
+    model_dir = sys.argv[1]
+    if "--one" in sys.argv:
+        print("RESULT " + json.dumps(one(model_dir), ensure_ascii=False), flush=True)
+        return 0
+    report = {"cpu": cpu(), "modes": {}}
+    for mode, env in MODES.items():
+        p = subprocess.run(
+            [sys.executable, __file__, model_dir, "--one", mode],
+            env={**os.environ, **env},
+            capture_output=True,
+            text=True,
+            check=True,
+        )  # noqa: S603 - this script
+        report["modes"][mode] = json.loads(
+            next(ln for ln in p.stdout.splitlines() if ln.startswith("RESULT "))[7:]
+        )
+    print("XCPU " + json.dumps(report, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
