@@ -20,11 +20,11 @@ from shree_contracts.analysis import SectionKind
 
 from shree_orchestrator.decisions import Decided, DecisionContext, DecisionSource
 from shree_orchestrator.layout import join, manifest_uri, phase_dir, read_manifest
-from shree_orchestrator.nodes import retakes
+from shree_orchestrator.nodes import chapters, retakes
 from shree_orchestrator.nodes.llm import Llm
 from shree_orchestrator.nodes.timeline import NodeInput
 
-NODES = {retakes.NODE: retakes.propose}
+NODES = {retakes.NODE: retakes.propose, chapters.NODE: chapters.propose}
 ENV = "SHREE_SHADOW_NODES"
 
 
