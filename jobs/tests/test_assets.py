@@ -72,7 +72,8 @@ def write(path: Path, model: Any) -> Path:
 
 
 @pytest.fixture
-def storage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> LocalStorage:
+def storage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> LocalStorage:
+    timing = getattr(request, "param", "")  # "squeezed" / "squeezed+accepted": a Whisper-hole passage
     monkeypatch.setenv(library.PREFIX_ENV, LIB)
     s = LocalStorage(tmp_path / "gcs")
     d = tmp_path / "files"
@@ -104,6 +105,11 @@ def storage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> LocalStorage:
                 Word(text=f"w{len(ws)}", start=round(t, 3), end=round(t + 0.4, 3), source=WordSource.WHISPER)
             )
         t += 0.5
+    if timing:  # 6 words squeezed into 0.18 s at 12.1 s (the Dec 2026 DEV defect, in miniature)
+        ws = [w for w in ws if not 12.0 <= w.start < 13.0]
+        ws += [Word(text=f"s{k}", start=round(12.1 + 0.03 * k, 3), end=round(12.13 + 0.03 * k, 3),
+                    source=WordSource.REDISTRIBUTED) for k in range(6)]  # fmt: skip
+        ws.sort(key=lambda w: w.start)
     words = Words(**IDS, asr="fake:1", aligner="test", words=ws)
     commit(s, Phase.ANALYSIS, {"pauses.json": write(d / "pauses.json", pauses),
                                "words.json": write(d / "words.json", words)})  # fmt: skip
@@ -115,6 +121,7 @@ def storage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> LocalStorage:
         sign_panel={"start": 11.0, "title": "MITHUN • GEMINI", "subtitle": "2027", "sign": "gemini"},
         broll=[{"phrase_start": 21.0, "sentence_end": 25.9, "phrase": "w", "emotion": "Love", "moment": "m",
                 "clip": "broll/Love/clip1.mp4", "clip_duration": 8.0}],
+        timing_accepts=[{"start": 12.0, "end": 12.5, "approved_by": "Vijay"}] if "accepted" in timing else [],
     )  # fmt: skip
     commit(s, Phase.DECISIONS, {"decisions.json": write(d / "decisions.json", dec)})
 
@@ -207,8 +214,38 @@ def test_assets_builds_a_complete_validated_package(storage: LocalStorage) -> No
     assert read_edl_csv(files["EDL.csv"].read_text()).rows
     report = json.loads(files["validation.json"].read_text())
     assert report["skipped_broll"] == [] and br.file in report["files"]
+    assert report["timing"]["passed"] is True and report["timing"]["held"] == []
     lib_inputs = [i.uri for i in m.inputs if i.uri.startswith(LIB)]
     assert f"{LIB}/channel/reference.md" in lib_inputs and f"{LIB}/broll/Love/clip1.mp4" in lib_inputs
+
+
+@pytest.mark.parametrize("storage", ["squeezed"], indirect=True)
+def test_squeezed_words_hold_the_run_with_timestamps_reason_and_action(storage: LocalStorage) -> None:
+    status = run_task(args(), assets.work, storage=storage, status=MemoryStatus([RUN]), events=MemoryEvents())
+    assert status is not JobStatus.SUCCEEDED
+    assert storage.stat(f"{WORK}/5-assets/manifest.json") is None  # nothing published
+    held_files = [u for u in storage.list(f"{WORK}/5-assets/") if ".timing-held-task-" in u]
+    assert len(held_files) == 1
+    rep = json.loads(storage.read_bytes(held_files[0]))
+    assert rep["passed"] is False
+    kinds = {h["kind"] for h in rep["held"]}
+    assert "squeezed_words" in kinds
+    sq = next(h for h in rep["held"] if h["kind"] == "squeezed_words")
+    assert sq["start"] == 12.1 and sq["end"] == 12.28  # original-recording seconds
+    assert sq["words"].split()[:2] == ["s0", "s1"]
+    assert "6 words placed in 0.18 s" in sq["reason"]
+    assert "0:12.1-0:12.3" in sq["action"] and "timing_accepts" in sq["action"]
+
+
+@pytest.mark.parametrize("storage", ["squeezed+accepted"], indirect=True)
+def test_an_accepted_timing_moment_lets_the_run_through_and_is_reported(storage: LocalStorage) -> None:
+    status = run_task(args(), assets.work, storage=storage, status=MemoryStatus([RUN]), events=MemoryEvents())
+    assert status is JobStatus.SUCCEEDED
+    m = PhaseManifest.model_validate_json(storage.read_bytes(f"{WORK}/5-assets/manifest.json"))
+    files = {o.uri.split("/attempt-1.0/", 1)[1]: storage.path(o.uri) for o in m.outputs}
+    timing = json.loads(files["validation.json"].read_text())["timing"]
+    assert timing["passed"] is True and timing["held"] == []
+    assert [a["kind"] for a in timing["accepted"]] and all(a["accepted"] for a in timing["accepted"])
 
 
 def test_instagram_handle_comes_only_from_the_reference_file() -> None:

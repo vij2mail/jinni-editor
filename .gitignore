@@ -58,3 +58,6 @@ quality-*/
 
 # audio regression package (private media, fetched in CI)
 .golden-audio/
+
+# word-timing regression package (private transcripts, fetched in CI)
+.golden-timing/

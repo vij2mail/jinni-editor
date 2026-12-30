@@ -77,4 +77,9 @@ jobs:
           uv run python -m shree_evals.golden_audio fetch --bucket jinni-editor-dev-shree-golden --dest .golden-audio
           echo "SHREE_GOLDEN_AUDIO_ROOT=$GITHUB_WORKSPACE/.golden-audio" >> "$GITHUB_ENV"
           echo "SHREE_REQUIRE_GOLDEN_AUDIO=1" >> "$GITHUB_ENV"
+      - name: fetch the word-timing regression package (timing-v1, SHA-256 checked; required)
+        run: |
+          uv run python -m shree_evals.golden_timing fetch --bucket jinni-editor-dev-shree-golden --dest .golden-timing
+          echo "SHREE_GOLDEN_TIMING_ROOT=$GITHUB_WORKSPACE/.golden-timing" >> "$GITHUB_ENV"
+          echo "SHREE_REQUIRE_GOLDEN_TIMING=1" >> "$GITHUB_ENV"
       - run: uv run pytest -m golden -p no:cacheprovider -v

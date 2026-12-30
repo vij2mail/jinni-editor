@@ -18,7 +18,7 @@ from pathlib import Path
 import pytest
 from shree_contracts import AsrTranscript
 from shree_evals import golden as gold
-from shree_media.align import align, normalise
+from shree_media.align import CLOUD, LAPTOP, AlignProfile, align, normalise
 
 pytestmark = [pytest.mark.golden, pytest.mark.skipif(gold.root() is None, reason="SHREE_GOLDEN_ROOT not set")]
 ROOT = Path(__file__).parents[2]
@@ -35,13 +35,18 @@ def _tc(s: str) -> float:
     return int(h) * 3600 + int(m) * 60 + int(sec) + int(ms) / 1000
 
 
-@pytest.mark.parametrize("vid", VIDEOS)
-def test_alignment_matches_approved_subtitles(vid: str) -> None:
-    pauses_file, duration, (skip_a, skip_b), (max_median, max_p90, max_far) = VIDEOS[vid]
+# the cloud profile (analyze-job, Dec 30 2026 timing guards) must be at least as close to the approved
+# subtitles; measured when written: Gemini median 0.081 s, p90 0.84 s, 9 cues off by > 2 s; Cancer
+# median 0.163 s, p90 1.94 s, 28 off by > 2 s (the laptop numbers are in the module docstring)
+CLOUD_LIMITS = {gold.GEMINI: (0.1, 0.9, 9), gold.CANCER: (0.2, 2.1, 30)}
+
+
+def _errors(vid: str, profile: AlignProfile) -> list[float]:
+    pauses_file, duration, (skip_a, skip_b), _ = VIDEOS[vid]
     asr = AsrTranscript.model_validate_json(gold.golden_file(vid, "asr.json").read_text(encoding="utf-8"))
     wh = AsrTranscript.model_validate_json(gold.golden_file(vid, "whisper.json").read_text(encoding="utf-8"))
     p = json.loads((ROOT / "media/tests/fixtures" / pauses_file).read_text(encoding="utf-8"))["pauses"]
-    words = align(asr, wh, [(x["start"], x["end"]) for x in p], duration=duration)
+    words = align(asr, wh, [(x["start"], x["end"]) for x in p], duration=duration, profile=profile)
 
     plan = json.loads((ROOT / f"contracts/tests/fixtures/{vid}/plan_v3.json").read_text(encoding="utf-8"))
     keep = [(k["start"], k["end"]) for k in plan["keepRanges"]]
@@ -68,7 +73,24 @@ def test_alignment_matches_approved_subtitles(vid: str) -> None:
             if cue is not None and not skip_a <= cue < skip_b:
                 err.append(abs(words.words[m.b + d].start - cue))
     err.sort()
+    return err
+
+
+@pytest.mark.parametrize("vid", VIDEOS)
+def test_alignment_matches_approved_subtitles(vid: str) -> None:
+    max_median, max_p90, max_far = VIDEOS[vid][3]
+    err = _errors(vid, LAPTOP)
     assert len(err) >= 290
     assert statistics.median(err) < max_median
     assert err[int(0.9 * len(err))] < max_p90
+    assert sum(e > 2.0 for e in err) <= max_far
+
+
+@pytest.mark.parametrize("vid", VIDEOS)
+def test_cloud_profile_is_at_least_as_close_to_the_approved_subtitles(vid: str) -> None:
+    max_median, max_p90, max_far = CLOUD_LIMITS[vid]
+    err, base = _errors(vid, CLOUD), _errors(vid, LAPTOP)
+    assert len(err) == len(base) >= 290
+    assert statistics.median(err) < max_median and statistics.median(err) <= statistics.median(base)
+    assert err[int(0.9 * len(err))] < max_p90 and err[int(0.9 * len(err))] <= base[int(0.9 * len(base))]
     assert sum(e > 2.0 for e in err) <= max_far

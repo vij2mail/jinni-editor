@@ -1,0 +1,106 @@
+{
+ "_about": "Expected numbers for media/tests/test_timing_golden.py (timing-v1 package; no transcripts here). Measured Dec 30, 2026. laptop_held: findings the per-run check raises on the LAPTOP profile's timeline (the defects the cloud guards fix); cloud_held is 0 for every case. reference: start-time error against an independent MMS forced alignment of the same words. min_anchor_kept: share of normal-length Whisper anchors whose times the cloud profile leaves untouched (lowest case 0.990, less a 0.005 margin).",
+ "min_anchor_kept": 0.985,
+ "cases": {
+  "auto-0d39838f-0d39838f": {
+   "laptop_held": 0,
+   "cloud_held": 0
+  },
+  "auto-51c48aa8-51c48aa8": {
+   "laptop_held": 2,
+   "cloud_held": 0
+  },
+  "auto-61033a0a-61033a0a": {
+   "laptop_held": 2,
+   "cloud_held": 0
+  },
+  "auto-63ef1f3e-63ef1f3e": {
+   "laptop_held": 4,
+   "cloud_held": 0
+  },
+  "auto-d3e0e15e-d3e0e15e": {
+   "laptop_held": 1,
+   "cloud_held": 0
+  },
+  "auto-db245d22-db245d22": {
+   "laptop_held": 1,
+   "cloud_held": 0
+  },
+  "dev-leo-7836eb1b": {
+   "laptop_held": 0,
+   "cloud_held": 0,
+   "reference": {
+    "words_scored": 2276,
+    "laptop": {
+     "within_0_25": 0.8761,
+     "p90_s": 0.319,
+     "over_1s": 83
+    },
+    "cloud": {
+     "within_0_25": 0.877,
+     "p90_s": 0.314,
+     "over_1s": 99
+    },
+    "cloud_over_1s_max": 99
+   }
+  },
+  "dev-taurus-0e16025f": {
+   "laptop_held": 0,
+   "cloud_held": 0
+  },
+  "dev-virgo-50438455": {
+   "laptop_held": 1,
+   "cloud_held": 0,
+   "reference": {
+    "words_scored": 2439,
+    "laptop": {
+     "within_0_25": 0.7839,
+     "p90_s": 1.675,
+     "over_1s": 313
+    },
+    "cloud": {
+     "within_0_25": 0.8089,
+     "p90_s": 0.775,
+     "over_1s": 213
+    },
+    "cloud_over_1s_max": 213
+   }
+  },
+  "gemini-x1": {
+   "laptop_held": 4,
+   "cloud_held": 0,
+   "reference": {
+    "words_scored": 2407,
+    "laptop": {
+     "within_0_25": 0.8857,
+     "p90_s": 0.311,
+     "over_1s": 119
+    },
+    "cloud": {
+     "within_0_25": 0.914,
+     "p90_s": 0.211,
+     "over_1s": 70
+    },
+    "cloud_over_1s_max": 70
+   }
+  },
+  "gemini-x4": {
+   "laptop_held": 1,
+   "cloud_held": 0,
+   "reference": {
+    "words_scored": 2407,
+    "laptop": {
+     "within_0_25": 0.8783,
+     "p90_s": 0.354,
+     "over_1s": 129
+    },
+    "cloud": {
+     "within_0_25": 0.8936,
+     "p90_s": 0.275,
+     "over_1s": 99
+    },
+    "cloud_over_1s_max": 99
+   }
+  }
+ }
+}

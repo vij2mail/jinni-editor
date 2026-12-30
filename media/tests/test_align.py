@@ -125,3 +125,82 @@ def test_rejects_other_recording() -> None:
     other = transcript(truth(), "faster-whisper").model_copy(update={"sourceSha256": "c" * 64})
     with pytest.raises(ValueError, match="different recordings"):
         align(transcript(truth()), other, [], duration=60)
+
+
+# ---- cloud timing guards (Dec 30, 2026): a Whisper word stretched over speech it skipped ----
+
+_C = "कखगघचछजझटठडढतथदधनपफबभमयरलवशसह"
+_V = "ािीुूेैोौ"
+LONG_TEXT = [f"{_C[k % len(_C)]}{_V[k % len(_V)]}{_C[(k * 7 + 3) % len(_C)]}न" for k in range(40)]
+
+
+def long_truth() -> list[tuple[str, float, float]]:
+    """40 words, 0.4 s each from 10 s; a 3 s card-drawing pause after word 32."""
+    out, t = [], 10.0
+    for k, w in enumerate(LONG_TEXT):
+        out.append((w, round(t, 3), round(t + 0.35, 3)))
+        t += 0.4 + (3.0 if k == 32 else 0.0)
+    return out
+
+
+LONG_PAUSES = [(23.15, 26.0)]  # the detector leaves a sliver of "speech" before word 33 (as at 526.47 s)
+
+
+def stretched_whisper() -> AsrTranscript:
+    """Whisper skipped words 13-32 and stretched word 12 over them (as on the Gemini single-task run)."""
+    t = long_truth()
+    heard = [x for k, x in enumerate(t) if k <= 12 or k >= 33]
+    w12 = heard[12]
+    heard[12] = (w12[0], w12[1], t[32][2])  # 8.2 s
+    return transcript(heard, "faster-whisper")
+
+
+def test_laptop_profile_lets_a_stretched_word_squeeze_the_words_it_hid() -> None:
+    """The defect the cloud guards fix, kept as is on the laptop profile (golden references)."""
+    from shree_media.timing_qc import squeezed
+
+    words = align(transcript(long_truth()), stretched_whisper(), LONG_PAUSES, duration=60)
+    found = squeezed(words)
+    assert found and found[0].start > 25.0  # the hidden words pile up after the card-drawing pause
+
+
+def test_cloud_profile_places_the_hidden_words_where_she_says_them() -> None:
+    from shree_media.align import CLOUD
+    from shree_media.timing_qc import squeezed
+
+    t = long_truth()
+    words = align(transcript(t), stretched_whisper(), LONG_PAUSES, duration=60, profile=CLOUD)
+    assert squeezed(words) == []
+    for k, w in enumerate(words.words):
+        assert abs(w.start - t[k][1]) < 1.0, (k, w, t[k])
+    assert words.words[12].source is WordSource.REDISTRIBUTED  # the stretched word no longer anchors
+    assert "cloud timing guards" in words.aligner
+
+
+def test_cloud_profile_keeps_a_long_but_real_word_anchored() -> None:
+    """A held word (1.6 s, longer than any she says on the Gemini reading) keeps its own anchored times."""
+    from shree_media.align import CLOUD
+
+    t = long_truth()
+    held = [*t[:20], (t[20][0], t[20][1], t[20][1] + 1.6), *t[21:]]
+    shifted = [
+        (w, s + (1.2 if k > 20 else 0), e + (1.2 if k > 20 else 0)) for k, (w, s, e) in enumerate(held)
+    ]
+    words = align(transcript(t), transcript(shifted, "faster-whisper"), [], duration=60, profile=CLOUD)
+    w20 = words.words[20]
+    assert (w20.source, w20.start, w20.end) == (WordSource.WHISPER, t[20][1], round(t[20][1] + 1.6, 3))
+
+
+def test_cloud_profile_spreads_words_after_the_last_anchor_at_a_speakable_rate() -> None:
+    """transcribe.so gives a whole cue one time; after the last anchor the laptop profile stacks them."""
+    from shree_media.align import CLOUD, TAIL_WPS
+    from shree_media.timing_qc import squeezed
+
+    t = long_truth()[:30]
+    asr = transcript([*t[:20], *[(w, t[20][1], t[20][1]) for w, _, _ in t[20:]]])  # 10 words, one instant
+    heard = transcript(t[:20], "faster-whisper")
+    assert squeezed(align(asr, heard, [], duration=60))
+    words = align(asr, heard, [], duration=60, profile=CLOUD)
+    tail = words.words[20:]
+    assert squeezed(words) == []
+    assert (tail[-1].end - tail[0].start) >= len(tail) / TAIL_WPS - 1e-6

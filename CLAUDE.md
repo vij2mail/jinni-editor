@@ -57,7 +57,7 @@ callback-api uses them when `cloud_checks` is on, otherwise they wait for the la
 Smoke test: `scripts\dev\cloud_smoke.cmd` (`--run RUN --check-only` / `--resume`). Full validation (checks on,
 HQ_1080 render, final QC, ledger, cost/time, awaiting approval; budget-capped): `scripts\dev\cloud_validate.cmd`.
 Cost = compute estimate + paid APIs (`shree_orchestrator.cost`), the same in the orchestrator and the delivery report.
-Parallel Whisper (#90): `analyze_tasks` > 1 (callback-api `SHREE_ANALYZE_TASKS`, `orchestrate.py --analyze-tasks`; default 1)
+Parallel Whisper (#90, parked Dec 30: production stays single-task): `analyze_tasks` > 1 (callback-api `SHREE_ANALYZE_TASKS`, `orchestrate.py --analyze-tasks`; default 1)
 runs stage `2-analysis/whisper` first: task i decodes chunks i, i+N, ... into the shared `whisper-cache/`, task 0 also gets the
 transcript; the analyze run then decodes nothing and reuses it (byte-identical files). `timings.json` per run. Check:
 `scripts\dev\whisper_parity.cmd VIDEO`; explain a difference: `scripts\dev\whisper_diff.cmd VIDEO RUN_A RUN_B` (read-only).
@@ -165,6 +165,13 @@ check **`ci-ok`**. Any change under `.github/workflows/` runs every job.
 
 ## Hard-won technical lessons (keep them in the port)
 
+- Word timing on the cloud profile (Dec 30, 2026; `shree_media.align.CLOUD`, analyze-job): Whisper sometimes
+  skips speech and stretches one word over it (Gemini single-task run: 8.2 s); such words (> 2 s) never anchor,
+  words between anchors go on the speech clock, cue-stacked transcript words are spread at 4 words/s. `LAPTOP`
+  keeps the old behaviour for the golden references. assets-job then runs `shree_media.timing_qc`: >= 5 words
+  in < 0.25 s or a subtitle > 75 chars/s holds the run (permanent; `5-assets/attempt-<n>.timing-held-task-<i>.json`
+  lists start/end, reason, action); a person retimes or adds `timing_accepts` to decisions.json and resumes.
+  Regression: timing-v1 package (9 DEV recordings + Gemini pair) in the golden bucket.
 - transcribe.so word/cue timestamps drift up to ~25 s. Build an audio-anchored timeline: unprompted
   Whisper medium word times + silencedetect pauses (-35 dB, >= 0.18 s) + transcript text aligned onto it
   (monotonic DP over matched words, forced anchors, pause-aware redistribution). Prompted Whisper copies
