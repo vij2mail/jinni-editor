@@ -1,0 +1,168 @@
+{% extends "base.html" %}
+{% block title %}{{ (run.video.source_uri or run.video_id).split('/')[-1] | truncate(40) }}{% endblock %}
+{% block main %}
+<p class="small"><a href="/">&larr; Videos</a></p>
+<h1 class="title">{{ (run.video.source_uri or run.video_id).split('/')[-1] }}</h1>
+<p class="muted small mono">video {{ run.video_id }} · run {{ run.run_id }}</p>
+
+{% if done %}
+<p class="notice ok">Recorded: <strong>{{ done }}</strong>. Nothing was published or started; the record waits for the next step.</p>
+{% endif %}
+
+<section class="card">
+  <div class="row">
+    <span class="badge s-{{ run.video.status or run.orchestration.state or 'unknown' }}">{{ status_label(run.video.status or run.orchestration.state) }}</span>
+    {% if run.orchestration.cost_usd %}<span class="muted small">cost so far ${{ '%.2f' % run.orchestration.cost_usd }}</span>{% endif %}
+  </div>
+  {% set step = run.orchestration.step or run.video.step %}
+  {% if step %}<div class="small">Step: <strong>{{ step }}</strong></div>{% endif %}
+  {% set detail = run.orchestration.detail or run.video.status_detail %}
+  {% if detail %}<div class="small detail">{{ detail }}</div>{% endif %}
+  {% if run.orchestration.updated_at %}<div class="muted small">updated {{ run.orchestration.updated_at | when }}</div>{% endif %}
+</section>
+
+{% if run.active_holds %}
+<section class="card hold">
+  <h2>Held: a person must act</h2>
+  {% for h in run.active_holds %}
+  <div class="holdbox">
+    <h3>{{ h.title }} <span class="muted small">({{ h.phase }}{% if h.stage %}/{{ h.stage }}{% endif %}, attempt {{ h.attempt }})</span></h3>
+    <p class="small"><strong>Next step:</strong> {{ h.next_step }}</p>
+    {% if h.problems %}
+    <ul class="small problems">{% for p in h.problems %}<li>{{ p }}</li>{% endfor %}</ul>
+    {% endif %}
+    {% if h.items %}
+    <ol class="moments">
+      {% for i in h.items %}
+      <li>
+        <div><strong class="mono">{{ i.span }}</strong> <span class="muted small">({{ '%.2f' % i.start }}–{{ '%.2f' % i.end }} s in the original) · {{ i.kind }}</span></div>
+        <div class="small">{{ i.reason }}</div>
+        {% if i.words %}<div class="small quote">“{{ i.words }}”</div>{% endif %}
+        <details class="small"><summary>Recommended action</summary><p>{{ i.action }}</p></details>
+      </li>
+      {% endfor %}
+    </ol>
+    {% elif not h.problems %}
+    <p class="small muted">The hold report lists no moments; open it in the work bucket: <span class="mono">{{ h.uri }}</span></p>
+    {% endif %}
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
+
+{% if run.failures %}
+<section class="card fail">
+  <h2>Stopped: permanent failure</h2>
+  {% for f in run.failures %}
+  <p class="small"><strong>{{ f.phase }}{% if f.stage %}/{{ f.stage }}{% endif %}</strong> (attempt {{ f.attempt }}, task {{ f.task }}): {{ f.error }}</p>
+  {% endfor %}
+  <p class="small muted">Not retried automatically: fix the cause, then resume the run.</p>
+</section>
+{% endif %}
+
+<section class="card">
+  <h2>Edit</h2>
+  {% if run.render and preview %}
+  <video class="player" controls preload="metadata" playsinline src="{{ preview }}"></video>
+  <p class="muted small mono">{{ run.render.uri.split('/')[-1] }} · {{ '%.1f' % (run.render.bytes / 1048576) }} MB · sha256 {{ run.render.sha256[:12] }}…</p>
+  <p class="muted small">The preview link works for a limited time; reload the page for a new one.</p>
+  {% else %}
+  <p class="muted">No final render yet.</p>
+  {% endif %}
+  {% if run.approved %}
+  <p class="notice ok">Approved by {{ run.approved.reviewer }} on {{ run.approved.at | when }}.</p>
+  <p><a class="button" href="/runs/{{ run.run_id }}/download">Download the approved edit</a></p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Quality check</h2>
+  {% if run.qc %}
+    <p><span class="badge q-{{ run.qc.result or 'none' }}">{{ run.qc.result or 'unknown' }}</span>
+       <span class="muted small">{{ 'qc-job report' if run.qc.source == 'qc-job' else 'laptop QC gate' }}</span></p>
+    {% if run.qc.problem %}<p class="notice bad small">{{ run.qc.problem }}</p>{% endif %}
+    {% if run.qc.checks %}
+    <ul class="checks">
+      {% for c in run.qc.checks %}
+      <li><span class="badge q-{{ c.status }}">{{ c.status }}</span> <strong>{{ c.name }}</strong> <span class="small">{{ c.detail }}</span></li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+    {% for img in run.qc.images %}
+    <figure class="still">
+      <a href="/runs/{{ run.run_id }}/qc/{{ img.name }}"><img loading="lazy" src="/runs/{{ run.run_id }}/qc/{{ img.name }}" alt="{{ img.label }}"></a>
+      <figcaption class="small muted">{{ img.label }}</figcaption>
+    </figure>
+    {% endfor %}
+  {% else %}
+    <p class="muted">The final QC has not run yet.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Decide</h2>
+  {% set why = run.blocked_reason() %}
+  {% if why %}<p class="small muted">{{ why }}</p>{% endif %}
+
+  {% if run.can_approve %}
+  <form method="post" action="/runs/{{ run.run_id }}/review" class="act">
+    <input type="hidden" name="action" value="approve">
+    <input type="hidden" name="render_sha256" value="{{ run.render.sha256 }}">
+    <label class="check"><input type="checkbox" name="confirm" value="watched" required> I watched the edit</label>
+    <label>Notes (optional)<textarea name="notes" rows="2" maxlength="4000"></textarea></label>
+    <button class="button ok" type="submit">Approve this edit</button>
+    <p class="small muted">Records your approval of this exact file. Nothing is published.</p>
+  </form>
+  {% endif %}
+
+  {% if run.can_reject %}
+  <form method="post" action="/runs/{{ run.run_id }}/review" class="act">
+    <input type="hidden" name="action" value="reject">
+    <input type="hidden" name="render_sha256" value="{{ run.render.sha256 }}">
+    <label>What is wrong (required)<textarea name="notes" rows="3" maxlength="4000" required></textarea></label>
+    <button class="button bad" type="submit">Reject</button>
+  </form>
+  {% endif %}
+
+  {% if run.can_reprocess %}
+  <form method="post" action="/runs/{{ run.run_id }}/review" class="act">
+    <input type="hidden" name="action" value="reprocess">
+    <label>What should change (required)<textarea name="notes" rows="3" maxlength="4000" required></textarea></label>
+    <button class="button" type="submit">Request reprocessing</button>
+    <p class="small muted">A recorded request only: no job starts from here.</p>
+  </form>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Phases</h2>
+  <ul class="phases">
+    {% for p in run.phases %}
+    <li><span class="mono">{{ p.phase }}</span> <span class="badge p-{{ p.status | replace(' ', '-') }}">{{ p.status }}</span>{% if p.attempts > 1 %} <span class="muted small">{{ p.attempts }} attempts</span>{% endif %}</li>
+    {% endfor %}
+  </ul>
+  {% set old = run.holds | rejectattr('active') | list %}
+  {% if old %}
+  <details class="small"><summary>Earlier holds ({{ old | length }}), resolved by a later attempt</summary>
+    <ul>{% for h in old %}<li>{{ h.title }} · {{ h.phase }}{% if h.stage %}/{{ h.stage }}{% endif %} attempt {{ h.attempt }} · {{ h.items | length }} moment(s)</li>{% endfor %}</ul>
+  </details>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>History</h2>
+  {% if run.reviews %}
+  <ul class="history">
+    {% for r in run.reviews %}
+    <li><strong>{{ r.action.value }}</strong> by {{ r.reviewer }} · {{ r.at | when }}{% if r.render_sha256 %} · <span class="mono">{{ r.render_sha256[:12] }}…</span>{% endif %}
+      {% if r.notes %}<div class="small quote">{{ r.notes }}</div>{% endif %}</li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="muted small">No decisions recorded for this run.</p>
+  {% endif %}
+  {% if run.other_runs %}
+  <p class="small">Other runs of this video: {% for o in run.other_runs %}<a class="mono" href="/runs/{{ o }}">{{ o }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>
+  {% endif %}
+</section>
+{% endblock %}

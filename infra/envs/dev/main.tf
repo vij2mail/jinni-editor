@@ -93,3 +93,17 @@ module "ingest" {
 
   depends_on = [module.project_base, module.orchestration]
 }
+
+# Review (M5-02), DEV only: review-ui, the owner's approval page behind IAP. Read-only on the work bucket;
+# records reviewer actions in Firestore reviews/ (create-only). Never publishes, delivers or deletes.
+module "review" {
+  source                 = "../../modules/review"
+  project_id             = var.project_id
+  region                 = var.region
+  review_service_account = module.core.service_account_emails["review-ui"]
+  review_image           = var.review_image
+  work_bucket            = module.storage.bucket_names["work"]
+  reviewers              = var.reviewers
+
+  depends_on = [module.project_base]
+}

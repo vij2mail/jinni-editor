@@ -44,6 +44,8 @@ jobs:
               - '**/*.py'
               - '**/pyproject.toml'
               - 'uv.lock'
+              # services ship templates and static files with their Python (review-ui)
+              - 'services/**'
             contracts:
               - *workflow
               - 'contracts/**'

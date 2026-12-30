@@ -3,7 +3,17 @@ name = "review-ui"
 version = "0.1.0"
 description = "Approve or reject finished videos, behind IAP (M5)."
 requires-python = ">=3.12"
-dependencies = ["shree-contracts"]
+dependencies = [
+    "shree-contracts",
+    "shree-orchestrator",
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+    "jinja2>=3.1.6",
+    "google-auth>=2.30",
+    "cryptography>=44",
+    "google-cloud-firestore>=2.19",
+    "google-cloud-storage>=3.0",
+]
 
 [build-system]
 requires = ["hatchling>=1.25"]
