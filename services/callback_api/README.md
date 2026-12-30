@@ -14,5 +14,14 @@ No public access: only the two invoker accounts reach it. A 5xx makes Pub/Sub re
 10 min backoff), then the dead-letter topic after 10 attempts (kept 7 days in
 `job-events-dead-letter-hold`). One instance, one request at a time.
 
+After final QC the run waits for a review (M5-03, `shree_orchestrator.approval`): awaiting-approval runs
+stay active, so the sweep reads `reviews/` and acts on the newest review of the run's current render
+(other render hashes are ignored). Approve (final QC PASS/WARN, no unresolved timing/audio hold, checked
+again here) -> delivery (M5-05, `shree_orchestrator.delivery`): create-only, SHA-256-verified copy to
+`<project>-shree-output/<video>/completed/` plus a delivery report; `orchestrations/{run}` and `videos/{id}`
+become `delivered`. Reject -> the run stops with the notes. Reprocess -> a NEW run from the chosen phase
+(earlier phases reused, `runs/` + `orchestrations/` created, `videos/{id}.current_run` moved). Nothing is
+published and nothing is deleted.
+
 Image: `services/callback_api/Dockerfile` (contracts + orchestrator + ADK; no media stack), built by
 `.github/workflows/dev-callback-image.yml`, rolled with `scripts\deploy\roll_dev_callback.cmd SHA`.

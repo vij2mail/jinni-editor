@@ -81,6 +81,7 @@ def test_errors_make_pubsub_redeliver(tmp_path: Path) -> None:
 def test_build_host_reads_cloud_checks_from_the_environment(monkeypatch) -> None:  # type: ignore[no-untyped-def]
     """Regression: SHREE_CLOUD_CHECKS=on was set by Terraform but build_host never read it, so the
     validation run waited at preflight for the laptop."""
+    import shree_orchestrator.approval as approval
     import shree_orchestrator.gcs as gcs
     import shree_orchestrator.jobs as jobs_mod
     import shree_orchestrator.state as state
@@ -90,6 +91,7 @@ def test_build_host_reads_cloud_checks_from_the_environment(monkeypatch) -> None
     monkeypatch.setattr(jobs_mod, "CloudRunJobs", lambda project, region: object())
     monkeypatch.setattr(state, "FirestoreMirror", lambda project=None: object())
     monkeypatch.setattr(state, "FirestoreLedger", lambda project=None: object())
+    monkeypatch.setattr(approval, "FirestoreReviews", lambda project=None, mirror=None: object())
     monkeypatch.setattr("callback_api.app.Host", lambda flow, mirror, ledger: flow)
     monkeypatch.setenv("SHREE_PROJECT", "jinni-editor-dev")
     monkeypatch.setenv("SHREE_REGION", "us-central1")
@@ -100,3 +102,5 @@ def test_build_host_reads_cloud_checks_from_the_environment(monkeypatch) -> None
         assert flow.cloud_checks is expected and flow.work_bucket == "gs://jinni-editor-dev-shree-work"  # type: ignore[attr-defined]
     monkeypatch.delenv("SHREE_CLOUD_CHECKS")
     assert build_host().cloud_checks is False  # type: ignore[attr-defined]
+    # M5-03/05: the approval node delivers to the output bucket of the same project, nowhere else
+    assert build_host().approval.output_bucket == "gs://jinni-editor-dev-shree-output"  # type: ignore[attr-defined]

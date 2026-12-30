@@ -76,6 +76,13 @@ A missing `runs/{run}` document is permanent too (`RunDocMissingError`): create 
 before starting jobs (whisper_parity and cloud_validate do). Every failed task attempt writes
 `attempt-<n>.spent-task-<i>.<a>.json` (its seconds): the cost model and the spend cap count it (no manifest).
 
+Approval + delivery (M5-03/05, `shree_orchestrator.approval`, `.delivery`): after final QC the run waits (active) for
+the newest `reviews/` record of ITS current render (other render hashes ignored). Approve only with final QC PASS/WARN
+(never ACCEPTED) and no unresolved hold (re-checked in the node) -> create-only, SHA-256-verified copy to
+`<project>-shree-output/<video>/completed/` + delivery report -> `delivered` (`DeliveryRecord` on videos/orchestrations);
+other bytes there = permanent refusal. Reject stops with the notes. Reprocess forks a NEW run at `reprocess_from`
+(`fork.py`, earlier phases reused). review-ui downloads the output copy once delivered. No publish, no delete path.
+
 CI (`.github/workflows/ci.yml`): path-filtered jobs `lint`, `unit tests`, `contracts`, `media golden checks`,
 `orchestrator evals`, `docker build (shree-media)`, `terraform`, `security`, all gathered in the one required
 check **`ci-ok`**. Any change under `.github/workflows/` runs every job.

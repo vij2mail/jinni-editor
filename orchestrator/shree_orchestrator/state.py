@@ -31,6 +31,10 @@ STATES = {
     Outcome.FAILED: OrchestrationState.FAILED,
     Outcome.SPEND_CAP: OrchestrationState.SPEND_CAP,
     Outcome.RETIRED: OrchestrationState.RETIRED,
+    Outcome.APPROVED: OrchestrationState.APPROVED,
+    Outcome.DELIVERED: OrchestrationState.DELIVERED,
+    Outcome.REJECTED: OrchestrationState.REJECTED,
+    Outcome.REPROCESSED: OrchestrationState.REPROCESSED,
 }
 #: what people see per video (videos/{id}), from where its current run stands
 VIDEO_STATUS = {
@@ -40,30 +44,45 @@ VIDEO_STATUS = {
     OrchestrationState.FAILED: VideoStatus.FAILED,
     OrchestrationState.SPEND_CAP: VideoStatus.FAILED,
     OrchestrationState.RETIRED: VideoStatus.RETIRED,
+    OrchestrationState.APPROVED: VideoStatus.APPROVED,
+    OrchestrationState.DELIVERED: VideoStatus.DELIVERED,
+    OrchestrationState.REJECTED: VideoStatus.REJECTED,
+    # the video's current run is already the new run by then (approval.py), so this rarely shows
+    OrchestrationState.REPROCESSED: VideoStatus.QUEUED,
 }
 
 
 def video_update(doc: OrchestrationDoc) -> dict[str, Any]:
     """The videos/{id} fields a run state sets (status, step, why), so the review app shows a failure even
     when the job's event was delayed or lost: the next sweep reads the run and lands here."""
-    return {"status": VIDEO_STATUS[doc.state].value, "step": doc.step, "status_detail": doc.detail,
-            "updated_at": doc.updated_at}  # fmt: skip
+    update: dict[str, Any] = {"status": VIDEO_STATUS[doc.state].value, "step": doc.step, "status_detail": doc.detail,
+              "updated_at": doc.updated_at}  # fmt: skip
+    if doc.delivery is not None:  # set once delivered; never cleared by a later write
+        update["delivery"] = doc.delivery.model_dump(mode="python")
+    return update
 
 
 #: the sweep keeps looking at runs that wait on decisions (committed from the laptop or, later, the LLM
 #: nodes), but not at runs that wait on laptop checks: those continue when the laptop resumes them
 ACTIVE_WAITS = ("decisions",)
+#: the approval node's step: a run waiting for a review (or an approved run whose delivery is retried)
+#: stays active, so the sweep picks up a review recorded in review-ui within one sweep interval
+APPROVAL_STEPS = ("approval", "delivery")
 EVENT_TTL = timedelta(days=30)
 
 
 def doc_for(video: str, run: str, a: Advance, at: datetime | None = None) -> OrchestrationDoc:
     state = STATES[a.outcome]
-    active = state is OrchestrationState.RUNNING or (
-        state is OrchestrationState.WAITING and a.step in ACTIVE_WAITS
+    active = (
+        state is OrchestrationState.RUNNING
+        or (state is OrchestrationState.WAITING and a.step in ACTIVE_WAITS)
+        or (state is OrchestrationState.AWAITING_APPROVAL and a.step in APPROVAL_STEPS)
+        or state is OrchestrationState.APPROVED
     )
     return OrchestrationDoc(run_id=run, video_id=video, state=state, active=active, step=a.step, attempt=a.attempt,
                             execution=a.execution, detail=(a.detail or None) and a.detail[:2000],
-                            cost_usd=a.cost_usd, updated_at=at or datetime.now(UTC))  # fmt: skip
+                            cost_usd=a.cost_usd, delivery=a.delivery,
+                            updated_at=at or datetime.now(UTC))  # fmt: skip
 
 
 class RunMirror(Protocol):

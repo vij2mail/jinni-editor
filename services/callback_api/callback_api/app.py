@@ -2,7 +2,8 @@
 
     POST /pubsub/job-events   Pub/Sub push of ``job-events`` (OIDC as jinni-events-push)
     POST /sweep               Cloud Scheduler every 10 min (OIDC as jinni-sweep): advance active runs
-    POST /runs                {"video_id", "run_id", "resume": bool}: start or resume a run
+    POST /runs                {"video_id", "run_id", "resume": bool}: start or resume a run (also: act on a
+                              review now instead of at the next sweep)
     GET  /healthz
 
 Cloud Run checks the caller's identity before a request reaches this code: only the push and
@@ -40,6 +41,7 @@ def cloud_checks_enabled() -> bool:
 
 def build_host() -> Host:
     """The cloud wiring, from the service's environment (set by Terraform)."""
+    from shree_orchestrator.approval import ApprovalNode, FirestoreReviews
     from shree_orchestrator.decisions import NoDecisions
     from shree_orchestrator.gcs import GcsStore
     from shree_orchestrator.jobs import CloudRunJobs
@@ -47,6 +49,7 @@ def build_host() -> Host:
     from shree_orchestrator.workflow import Workflow
 
     project, region = os.environ["SHREE_PROJECT"], os.environ["SHREE_REGION"]
+    mirror = FirestoreMirror(project=project)
     flow = Workflow(
         storage=GcsStore(),
         jobs=CloudRunJobs(project, region),
@@ -61,9 +64,17 @@ def build_host() -> Host:
         # SHREE_CLOUD_CHECKS=on (Terraform cloud_checks): preflight + final QC run as qc-job (#25);
         # anything else: the checks wait for the laptop
         cloud_checks=cloud_checks_enabled(),
+        # M5-03/M5-05: after final QC the run waits for a person's review in review-ui (reviews/); only an
+        # approve of this exact render (QC PASS/WARN, no unresolved hold) delivers it, create-only, to the
+        # output bucket. Nothing is published.
+        approval=ApprovalNode(
+            FirestoreReviews(project=project, mirror=mirror),
+            output_bucket=f"gs://{project}-shree-output",
+            log=log.info,
+        ),
         log=log.info,
     )
-    return Host(flow, FirestoreMirror(project=project), FirestoreLedger(project=project))
+    return Host(flow, mirror, FirestoreLedger(project=project))
 
 
 def create_app(host: Host | None = None) -> FastAPI:

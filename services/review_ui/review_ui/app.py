@@ -4,16 +4,20 @@
     GET  /videos/{video_id}         -> the video's current run
     GET  /runs/{run_id}             the run: status, phases, holds to act on, preview, QC + stills, history
     GET  /runs/{run_id}/qc/{name}   a QC image the run's 7-qc manifest lists (streamed, private)
-    GET  /runs/{run_id}/download    -> a short-lived signed URL of the APPROVED render (attachment)
-    POST /runs/{run_id}/review      approve | reject (notes) | reprocess (notes): one create-only record
+    GET  /runs/{run_id}/download    -> a short-lived signed URL of the APPROVED render (attachment): the
+                                    DELIVERED copy in the output bucket once delivery made one (owner
+                                    decision Dec 30), the work bucket's render only before that
+    POST /runs/{run_id}/review      approve | reject (notes) | reprocess (notes + start phase): one
+                                    create-only record
     GET  /healthz                   (the only route without IAP: Cloud Run's startup probe)
 
 Rules:
 
 - Every request (but /healthz) must carry a valid IAP assertion (``iap.py``); its ``email`` claim is the
   reviewer. ``SHREE_REVIEW_DEV_USER`` skips IAP for local development only (refused on Cloud Run).
-- Read-only on Cloud Storage: review-ui never writes, copies, publishes or deletes an object. The preview
-  and the download are V4 signed GET URLs, minutes long; objects are never made public.
+- Read-only on Cloud Storage (work and output buckets): review-ui never writes, copies, publishes or
+  deletes an object. The preview and the download are V4 signed GET URLs, minutes long; objects are
+  never made public. Delivery itself is the orchestrator's (``shree_orchestrator.delivery``).
 - An action is a ``reviews/{review_id}`` document (``ReviewDoc``), created once (Firestore ``create``),
   never changed. Nothing else happens: no publishing, no delivery, no job is started. The final approval
   node (#42) and delivery (#44) read these records; a reprocess is a request a person acts on.
@@ -35,7 +39,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
 from jinja2 import Environment, PackageLoader, select_autoescape
 from pydantic import ValidationError
-from shree_contracts import ReviewAction, ReviewDoc
+from shree_contracts import REPROCESS_PHASES, Phase, ReviewAction, ReviewDoc
 from shree_orchestrator.layout import Storage
 
 from review_ui import runs
@@ -60,7 +64,15 @@ SECURITY_HEADERS = {
 STATUS_LABELS = {
     "queued": "Queued", "running": "Processing", "waiting": "Waiting", "awaiting_approval": "Ready to review",
     "approved": "Approved", "rejected": "Rejected", "failed": "Failed", "retired": "Retired",
+    "delivered": "Delivered",
 }  # fmt: skip
+#: what a reviewer picks as the start of a reprocess (the earlier phases are reused by the new run)
+REPROCESS_LABELS = {
+    Phase.ANALYSIS: "Analysis (transcript, words, pauses) and everything after",
+    Phase.DECISIONS: "Editing decisions (retakes, cards, B-roll) and everything after",
+    Phase.ASSETS: "Assets (plan, graphics, subtitles) and the render",
+    Phase.RENDER: "Render only",
+}
 
 
 class Deps:
@@ -120,6 +132,7 @@ def _env() -> Environment:
     env.filters["mmss"] = runs.mmss
     env.filters["when"] = runs.fmt_time
     env.globals["status_label"] = lambda s: STATUS_LABELS.get(str(s or ""), str(s or "unknown"))
+    env.globals["reprocess_phases"] = [(p.value, REPROCESS_LABELS[p]) for p in REPROCESS_PHASES]
     return env
 
 
@@ -201,7 +214,8 @@ def create_app(
     def load(run_id: str) -> runs.RunView | None:
         if not runs.RUN_ID.match(run_id):
             return None
-        return runs.load_run(deps.db, deps.storage, deps.settings.work_bucket, run_id)
+        s = deps.settings
+        return runs.load_run(deps.db, deps.storage, s.work_bucket, run_id, s.output_bucket)
 
     @app.get("/runs/{run_id}", response_class=HTMLResponse)
     def run_page(request: Request, run_id: str, done: str | None = None) -> HTMLResponse:
@@ -235,12 +249,13 @@ def create_app(
         view = load(run_id)
         if view is None:
             return error(request, 404, "No such run.")
-        if view.render is None or view.approved is None:
+        if view.render is None or (view.approved is None and view.delivered_uri is None):
             return error(request, 409, "Only an approved render can be downloaded.")
         name = f"{view.video_id}_{view.render.sha256[:8]}_approved.mp4"
-        url = deps.signer.sign(view.render.uri, deps.settings.download_ttl_s, filename=name,
-                               content_type="video/mp4")  # fmt: skip
-        log.info("download of approved render %s by %s", view.render.uri, request.state.user)
+        # once delivered, the copy in the output bucket (kept; the work bucket forgets after 30 days)
+        uri = view.delivered_uri or view.render.uri
+        url = deps.signer.sign(uri, deps.settings.download_ttl_s, filename=name, content_type="video/mp4")
+        log.info("download of approved render %s by %s", uri, request.state.user)
         return RedirectResponse(url, status_code=303)
 
     @app.post("/runs/{run_id}/review")
@@ -272,6 +287,11 @@ def create_app(
                 )
         if action is ReviewAction.APPROVE and form.get("confirm") != "watched":
             return error(request, 400, "Tick 'I watched the edit' to approve.")
+        start = None
+        if action is ReviewAction.REPROCESS:  # the new run starts here (approval node, #42)
+            start = next((p for p in REPROCESS_PHASES if p.value == form.get("reprocess_from")), None)
+            if start is None:
+                return error(request, 400, "Choose where the reprocessing starts.")
         at = clock()
         review_id = f"{run_id}.{at:%Y%m%dT%H%M%S%fZ}.{action.value}"
         try:
@@ -279,7 +299,8 @@ def create_app(
                             reviewer=request.state.user, notes=notes,
                             render_uri=judged.uri if judged else None,
                             render_sha256=judged.sha256 if judged else None,
-                            qc_result=view.qc.result if view.qc else None, at=at)  # fmt: skip
+                            qc_result=view.qc.result if view.qc else None, reprocess_from=start,
+                            at=at)  # fmt: skip
         except ValidationError as e:
             msg = "; ".join(str(x.get("msg", "")) for x in e.errors()[:3])
             return error(request, 400, f"Not recorded: {msg}")

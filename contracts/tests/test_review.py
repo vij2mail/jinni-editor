@@ -33,3 +33,20 @@ def test_reject_and_reprocess_need_notes() -> None:
         ReviewDoc(**BASE, action="publish", notes="x")
     with pytest.raises(ValidationError):
         ReviewDoc(**BASE, action="reprocess", notes="x", extra_field=1)
+
+
+def test_reprocess_names_where_the_new_run_starts() -> None:
+    """#42: a reprocess starts a NEW run at one of the workflow's phases; older records stay valid."""
+    doc = ReviewDoc(**BASE, action="reprocess", notes="redo B-roll", reprocess_from="4-decisions")
+    assert doc.reprocess_from == "4-decisions"
+    assert ReviewDoc(**BASE, action="reprocess", notes="x").reprocess_from is None
+    for bad in ("1-intake", "3-understand", "7-qc"):
+        with pytest.raises(ValidationError, match="starts at one of"):
+            ReviewDoc(**BASE, action="reprocess", notes="x", reprocess_from=bad)
+    with pytest.raises(ValidationError, match="belongs to a reprocess"):
+        ReviewDoc(**BASE, action="reject", **RENDER, notes="x", reprocess_from="5-assets")
+
+
+def test_approve_never_takes_a_blanket_accepted_qc() -> None:
+    with pytest.raises(ValidationError, match="passed final QC"):
+        ReviewDoc(**BASE, action="approve", **RENDER, qc_result="ACCEPTED")

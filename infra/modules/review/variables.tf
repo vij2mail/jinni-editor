@@ -28,6 +28,11 @@ variable "work_bucket" {
   type        = string
 }
 
+variable "output_bucket" {
+  description = "Output bucket: review-ui signs GET URLs for delivered renders there (read-only, M5-05)"
+  type        = string
+}
+
 variable "reviewers" {
   description = "Emails allowed through IAP (roles/iap.httpsResourceAccessor on review-ui); also the app's own allowlist"
   type        = list(string)

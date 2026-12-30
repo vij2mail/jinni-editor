@@ -58,6 +58,26 @@ class GcsStore:
             raise FileExistsError(uri) from e
         return Stat(uri, len(data))
 
+    def copy(self, src: str, dst: str) -> Stat:
+        """Server-side copy, create-only (``if_generation_match=0`` on the destination): an existing object
+        is never replaced (FileExistsError). Large objects take several rewrite calls; nothing passes
+        through this process. The destination gets the bucket's own access rules (no ACLs are set)."""
+        from google.api_core.exceptions import PreconditionFailed
+
+        sb, sn = _split(src)
+        db, dn = _split(dst)
+        source = self.client.bucket(sb).blob(sn)
+        dest = self.client.bucket(db).blob(dn)
+        token, total = None, 0
+        try:
+            while True:
+                token, _, total = dest.rewrite(source, token=token, if_generation_match=0)
+                if token is None:
+                    break
+        except PreconditionFailed as e:
+            raise FileExistsError(dst) from e
+        return Stat(dst, int(total or 0))
+
     def sha256(self, uri: str, chunk: int = 8 * 1024 * 1024) -> str:
         """SHA-256 of an object, streamed (an original is up to ~2 GB; nothing is kept in memory)."""
         import hashlib

@@ -1,5 +1,68 @@
 {
   "$defs": {
+    "DeliveryRecord": {
+      "additionalProperties": false,
+      "description": "One delivered render (M5-05): the approved file, copied create-only into\n``<project>-shree-output/<video_id>/completed/`` and verified by SHA-256 after the copy.\n\nWritten once to the run's work folder (``delivery/delivered.json``) and mirrored on\n``orchestrations/{run}`` and ``videos/{id}`` (the work bucket forgets after 30 days, these do not).",
+      "properties": {
+        "approved_by": {
+          "title": "Approved By",
+          "type": "string"
+        },
+        "at": {
+          "format": "date-time",
+          "title": "At",
+          "type": "string"
+        },
+        "bytes": {
+          "minimum": 0,
+          "title": "Bytes",
+          "type": "integer"
+        },
+        "report_uri": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "the delivery report next to it",
+          "title": "Report Uri"
+        },
+        "review_id": {
+          "description": "the approve record (reviews/{review_id}) this delivery follows",
+          "title": "Review Id",
+          "type": "string"
+        },
+        "run_id": {
+          "title": "Run Id",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "uri": {
+          "description": "gs:// URI of the delivered render in the output bucket",
+          "title": "Uri",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id",
+        "review_id",
+        "approved_by",
+        "uri",
+        "sha256",
+        "bytes",
+        "at"
+      ],
+      "title": "DeliveryRecord",
+      "type": "object"
+    },
     "VideoStatus": {
       "enum": [
         "queued",
@@ -9,7 +72,8 @@
         "approved",
         "rejected",
         "failed",
-        "retired"
+        "retired",
+        "delivered"
       ],
       "title": "VideoStatus",
       "type": "string"
@@ -33,6 +97,18 @@
       ],
       "default": null,
       "title": "Current Run"
+    },
+    "delivery": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DeliveryRecord"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "the delivered render of the current run, once delivered (M5-05)"
     },
     "source_sha256": {
       "pattern": "^[0-9a-f]{64}$",

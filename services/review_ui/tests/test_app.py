@@ -275,7 +275,11 @@ def test_every_page_needs_a_valid_iap_assertion() -> None:
         "/", headers={"x-goog-authenticated-user-email": "accounts.google.com:owner@example.com"}
     )
     assert r.status_code == 401
-    r = w.client.post(f"/runs/{RUN}/review", data={"action": "reprocess", "notes": "x"}, headers=ORIGIN)
+    r = w.client.post(
+        f"/runs/{RUN}/review",
+        data={"action": "reprocess", "notes": "x", "reprocess_from": "4-decisions"},
+        headers=ORIGIN,
+    )
     assert r.status_code == 401 and not w.reviews()
     assert w.client.get("/healthz").json() == {"status": "ok"}  # the startup probe only
 
@@ -534,7 +538,10 @@ def test_approve_records_one_create_only_document_and_publishes_nothing() -> Non
 def test_create_only_review_never_replaces_a_record() -> None:
     w = World()
     w.db.collection("reviews").document(f"{RUN}.20261230T120000000000Z.reprocess").set({"keep": "me"})
-    r = w.post(f"/runs/{RUN}/review", {"action": "reprocess", "notes": "redo the B-roll"})
+    r = w.post(
+        f"/runs/{RUN}/review",
+        {"action": "reprocess", "notes": "redo the B-roll", "reprocess_from": "4-decisions"},
+    )
     assert r.status_code == 409
     assert w.reviews()[f"{RUN}.20261230T120000000000Z.reprocess"] == {"keep": "me"}
 
@@ -589,7 +596,14 @@ def test_reject_and_reprocess_need_notes_and_are_recorded() -> None:
     )
     assert r.status_code == 303
     w2 = World(render=False, qc=None)
-    r = w2.post(f"/runs/{RUN}/review", {"action": "reprocess", "notes": "timing fixed in words.json"})
+    assert w2.post(f"/runs/{RUN}/review", {"action": "reprocess", "notes": "timing fixed"}).status_code == 400
+    assert w2.post(f"/runs/{RUN}/review", {"action": "reprocess", "notes": "timing fixed",
+                                           "reprocess_from": "1-intake"}).status_code == 400  # fmt: skip
+    assert w2.post(f"/runs/{RUN}/review", {"action": "reprocess", "notes": "timing fixed",
+                                           "reprocess_from": "7-qc"}).status_code == 400  # fmt: skip
+    assert not w2.reviews()
+    r = w2.post(f"/runs/{RUN}/review", {"action": "reprocess", "notes": "timing fixed in words.json",
+                                        "reprocess_from": "5-assets"})  # fmt: skip
     assert r.status_code == 303
     rej = ReviewDoc.model_validate(next(iter(w.reviews().values())))
     rep = ReviewDoc.model_validate(next(iter(w2.reviews().values())))
@@ -598,6 +612,7 @@ def test_reject_and_reprocess_need_notes_and_are_recorded() -> None:
         rep.action is ReviewAction.REPROCESS
         and rep.render_sha256 is None
         and rep.notes == "timing fixed in words.json"
+        and rep.reprocess_from == "5-assets"
     )
     assert not w.store.writes and not w2.store.writes
     page = w.get(f"/runs/{RUN}?done=reject")
@@ -609,7 +624,7 @@ def test_reject_and_reprocess_need_notes_and_are_recorded() -> None:
 
 def test_forms_from_another_site_are_refused() -> None:
     w = World()
-    data = {"action": "reprocess", "notes": "x"}
+    data = {"action": "reprocess", "notes": "x", "reprocess_from": "6-render"}
     assert w.post(f"/runs/{RUN}/review", data, headers={"origin": "https://evil.example"}).status_code == 403
     assert (
         w.post(
@@ -665,4 +680,57 @@ def test_no_publish_or_delete_routes_exist() -> None:
     import review_ui.app as app_module
 
     source = Path(app_module.__file__).read_text(encoding="utf-8")
-    assert "write_bytes" not in source and "output" not in source.replace("outputs", "")
+    # read-only on every bucket: it signs GET URLs (work bucket, and the delivered copy in the output
+    # bucket, M5-05) but never writes, copies or rewrites an object
+    assert not any(word in source for word in ("write_bytes", ".copy(", "rewrite", "upload", "delete_blob"))
+
+
+# ---- delivery (M5-05) ----------------------------------------------------------------------------------
+OUTPUT = f"gs://{PROJECT}-shree-output"
+DELIVERED = f"{OUTPUT}/{V}/completed/{V}_{RUN}_edited.mp4"
+
+
+def approve(w: World) -> None:
+    r = w.post(
+        f"/runs/{RUN}/review", {"action": "approve", "render_sha256": sha(RENDER), "confirm": "watched"}
+    )
+    assert r.status_code == 303
+
+
+def test_download_comes_from_the_output_bucket_once_delivered() -> None:
+    """Owner decision Dec 30: once delivery exists, downloads are signed for the OUTPUT bucket copy."""
+    w = World()
+    approve(w)
+    w.get(f"/runs/{RUN}/download")
+    assert w.signer.calls[-1][0] == f"{P}/6-render/attempt-1.0/{V}_edited.mp4"  # approved, not delivered yet
+    w.store.put(DELIVERED, RENDER)  # what delivery writes (create-only, SHA-256 verified)
+    w.db.collection("videos").document(V).update(
+        {
+            "status": "delivered",
+            "delivery": {"run_id": RUN, "uri": DELIVERED, "at": NOW, "sha256": sha(RENDER)},
+        }
+    )
+    d = w.get(f"/runs/{RUN}/download")
+    assert d.status_code == 303 and d.headers["location"].startswith(
+        f"https://storage.googleapis.com/signed/{DELIVERED[5:]}"
+    )
+    assert w.signer.calls[-1] == (DELIVERED, 600, f"{V}_{sha(RENDER)[:8]}_approved.mp4")
+    page = w.get(f"/runs/{RUN}")
+    assert "Delivered on 2026-12-30 12:00 UTC" in page.text and "approved and delivered" in page.text
+    assert "Delivered" in w.get("/").text
+    assert not w.store.writes
+
+
+def test_a_copy_of_another_size_is_not_offered_as_the_delivery() -> None:
+    w = World()
+    approve(w)
+    w.store.put(DELIVERED, b"something else entirely")
+    w.get(f"/runs/{RUN}/download")
+    assert w.signer.calls[-1][0] != DELIVERED
+
+
+def test_reprocess_offers_the_start_phases() -> None:
+    page = World().get(f"/runs/{RUN}").text
+    for value in ("2-analysis", "4-decisions", "5-assets", "6-render"):
+        assert f'value="{value}"' in page
+    assert 'value="1-intake"' not in page and 'value="7-qc"' not in page

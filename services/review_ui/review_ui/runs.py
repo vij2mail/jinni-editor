@@ -8,7 +8,8 @@ Sources (nothing here writes anywhere):
   the final render (6-render manifest), the final QC report and its stills (7-qc manifest), holds a person
   must act on (``5-assets/attempt-<n>.timing-held-task-<i>.json``, ``6-render[/<stage>]/attempt-<n>.
   audio-held-task-<i>.json``) and deterministic failures (``attempt-<n>.failed-task-<i>.json``);
-- ``reviews/`` (``ReviewDoc``): what reviewers decided before.
+- ``reviews/`` (``ReviewDoc``): what reviewers decided before;
+- the output bucket (M5-05, read-only): the delivered copy of this run's render, if delivery made one.
 
 Only files a phase manifest of this run lists are ever offered for viewing (QC stills, the render).
 """
@@ -23,6 +24,7 @@ from typing import Any
 
 from pydantic import ValidationError
 from shree_contracts import OutputFile, Phase, PhaseManifest, QcReport, QcStatus, ReviewAction, ReviewDoc
+from shree_orchestrator.delivery import output_uris
 from shree_orchestrator.layout import Storage, join, manifest_uri
 
 RUN_ID = re.compile(r"^[A-Za-z0-9._-]{6,64}$")
@@ -132,6 +134,13 @@ class RunView:
     qc: QcView | None
     reviews: list[ReviewDoc]
     other_runs: list[str]
+    delivered_uri: str | None = None  # the output bucket copy (M5-05), when delivery made one
+
+    @property
+    def delivery(self) -> dict[str, Any] | None:
+        """videos/{id}.delivery when it is this run's (who approved, when, where)."""
+        d = self.video.get("delivery")
+        return d if isinstance(d, dict) and d.get("run_id") == self.run_id else None
 
     @property
     def active_holds(self) -> list[Hold]:
@@ -167,6 +176,8 @@ class RunView:
         return self.approved is None
 
     def blocked_reason(self) -> str | None:
+        if self.delivered_uri is not None:
+            return "This render is approved and delivered. Nothing more to decide."
         if self.approved is not None:
             return "This render is approved. Delivery takes it from here; nothing more to decide."
         if self.render is None:
@@ -302,7 +313,20 @@ def final_render(storage: Storage, prefix: str) -> OutputFile | None:
     return next((o for o in m.outputs if o.uri.endswith(".mp4")), None)
 
 
-def load_run(db: Any, storage: Storage, work_bucket: str, run: str) -> RunView | None:
+def delivered_copy(storage: Storage, output_bucket: str, video_id: str, run: str,
+                   render: OutputFile | None) -> str | None:  # fmt: skip
+    """The output bucket copy of this run's render (delivery writes it create-only and verifies its SHA-256;
+    nothing else writes there). None until delivered, or when its size is not the render's."""
+    uri = output_uris(f"gs://{output_bucket}", video_id, run)[0]
+    st = storage.stat(uri)
+    if st is None or (render is not None and st.bytes != render.bytes):
+        return None
+    return uri
+
+
+def load_run(
+    db: Any, storage: Storage, work_bucket: str, run: str, output_bucket: str | None = None
+) -> RunView | None:
     """Everything the run page shows. None when there is no ``runs/{run}`` document."""
     doc = _doc(db, "runs", run)
     if doc is None or not VIDEO_ID.match(str(doc.get("video_id", ""))):
@@ -359,11 +383,13 @@ def load_run(db: Any, storage: Storage, work_bucket: str, run: str) -> RunView |
         phases.append(PhaseRow(p.value, status, attempts))
 
     others = sorted(str(r.get("run_id")) for r in _where(db, "runs", "video_id", video_id) if r.get("run_id"))
+    render = final_render(storage, prefix)
+    delivered = delivered_copy(storage, output_bucket, video_id, run, render) if output_bucket else None
     return RunView(
         run_id=run, video_id=video_id, prefix=prefix, video=_doc(db, "videos", video_id) or {},
         orchestration=_doc(db, "orchestrations", run) or {}, phases=phases, holds=holds, failures=failures,
-        render=final_render(storage, prefix), qc=_qc(storage, prefix, names), reviews=reviews_for(db, run),
-        other_runs=[r for r in others if r != run],
+        render=render, qc=_qc(storage, prefix, names), reviews=reviews_for(db, run),
+        other_runs=[r for r in others if r != run], delivered_uri=delivered,
     )  # fmt: skip
 
 

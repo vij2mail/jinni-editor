@@ -46,6 +46,11 @@ class Settings:
     def work_bucket(self) -> str:
         return f"{self.project}-shree-work"
 
+    @property
+    def output_bucket(self) -> str:
+        """Delivered renders (M5-05): once a run is delivered, downloads come from here (read-only)."""
+        return f"{self.project}-shree-output"
+
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
         env = os.environ if env is None else env

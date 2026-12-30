@@ -9,7 +9,10 @@
     preflight     gates                          editing-rule checks + cut check, before any render spend
     6-render      render-job shimmer, [pro,] final   HQ_1080 chunks in parallel, final from the original
     7-qc          gates (qc-job, M2-06)          integrity, framing, colour, detail against the original
-                  -> awaiting approval (M5)
+                  -> awaiting approval
+    approval      ApprovalNode (M5-03, optional) the newest review of THIS render (reviews/): approve ->
+                  delivery (M5-05: create-only copy to the output bucket, SHA-256 verified); reject ->
+                  stops with the notes; reprocess -> a NEW run from the chosen phase (``approval.py``)
 
 ``advance`` never waits. It looks at the run, does the next thing that can be done now (start a job,
 commit decisions, run a check) and returns. A job event, the sweep or the laptop runner calls it again.
@@ -47,9 +50,9 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from shree_contracts import JobArgs, JobName, Phase
+from shree_contracts import DeliveryRecord, JobArgs, JobName, Phase
 
 from shree_orchestrator.cost import failed_cost, total
 from shree_orchestrator.decisions import DecisionContext, DecisionError, DecisionSource, commit
@@ -69,6 +72,9 @@ from shree_orchestrator.layout import (
     spent_records,
     stage_manifests,
 )
+
+if TYPE_CHECKING:
+    from shree_orchestrator.approval import ApprovalNode
 
 #: a claim with no recorded execution after this long is a start that crashed
 STALE_CLAIM_S = 600
@@ -148,6 +154,15 @@ class Outcome(StrEnum):
     FAILED = "failed"
     SPEND_CAP = "spend_cap"
     RETIRED = "retired"  # retired on purpose; nothing is ever started for it again
+    APPROVED = "approved"  # approved; delivery not finished yet (a transient error: the sweep retries)
+    DELIVERED = "delivered"  # the approved render is in the output bucket, SHA-256 verified
+    REJECTED = "rejected"  # the reviewer rejected this render (notes in detail); nothing more happens
+    REPROCESSED = "reprocessed"  # a NEW run continues from the chosen phase (detail names it)
+
+
+#: outcomes that are not a failure of the run
+SETTLED = (Outcome.AWAITING_APPROVAL, Outcome.STOPPED, Outcome.APPROVED, Outcome.DELIVERED,
+           Outcome.REJECTED, Outcome.REPROCESSED)  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -158,6 +173,7 @@ class Advance:
     execution: str | None = None
     detail: str | None = None
     cost_usd: float = 0.0
+    delivery: DeliveryRecord | None = None  # set when delivered
 
     @property
     def in_flight(self) -> bool:
@@ -223,6 +239,8 @@ class Workflow:
     retries: int = 1  # automatic extra attempts per job step
     max_cost_usd: float | None = None
     cloud_checks: bool = False  # run unavailable checks as qc-job (preflight stage, final stage)
+    #: the final approval node (M5-03) + delivery (M5-05); None = stop at awaiting approval (laptop)
+    approval: ApprovalNode | None = None
     log: Callable[[str], None] = print
     now: Callable[[], datetime] = _now
 
@@ -296,7 +314,9 @@ class Workflow:
         while True:
             steps = self.steps(video, run)  # recomputed: render stages appear once assets exist
             if i >= len(steps):
-                return Advance(Outcome.AWAITING_APPROVAL, cost_usd=self.spent(video, run))
+                if self.approval is None:
+                    return Advance(Outcome.AWAITING_APPROVAL, cost_usd=self.spent(video, run))
+                return self.approval.advance(self, video, run)
             step = steps[i]
             i += 1
             if not self.is_done(step, video, run):
@@ -488,7 +508,7 @@ class Workflow:
     def report(self, video: str, run: str, last: Advance) -> RunReport:
         prefix = self.work_prefix(video, run)
         rep = RunReport(video, run, last.outcome)
-        if last.outcome not in (Outcome.AWAITING_APPROVAL, Outcome.STOPPED):
+        if last.outcome not in SETTLED:
             rep.failed_step, rep.error = last.step, last.detail
         for step in self.steps(video, run):
             ms = self._manifests(step, prefix)
