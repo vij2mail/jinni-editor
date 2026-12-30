@@ -4,13 +4,20 @@ chunk and classifies every difference.
 
     scripts\\dev\\whisper_diff.cmd VIDEO RUN_A RUN_B [--out-dir .]
 
-For each run it reads ``2-analysis/{whisper,words,sentences}.json``, ``timings.json`` (and the whisper
-stage's per-task timings) and every ``whisper-cache/whisper_<i>_<start>_<end>.json``. The report says:
+For each run it finds ``whisper.json``, ``words.json``, ``sentences.json`` and ``timings.json`` through
+the analysis phase manifest (``2-analysis/manifest.json``; the files themselves sit in the attempt's own
+folder), the whisper stage's per-task timings through its task manifests
+(``2-analysis/whisper/manifest[.task-NNN].json``), and every
+``2-analysis/whisper-cache/whisper_<i>_<start>_<end>.json``. A file is checked against the SHA-256 its
+manifest lists. A run without a manifest is reported as ``missing``, never read from a guessed path.
+The report says:
 
 - ``chunk_plan``: identical, or which chunk boundaries differ (the cache file names carry them);
 - per chunk: ``identical`` | ``serialization`` (same values, other bytes) | ``probability`` (same words
   and times) | ``timestamps`` (same words) | ``text`` (other words), with counts and the largest change;
-- ``retried``: chunks that took the sparse-output retry at temperature 0, per run;
+- ``retried``: chunks that took the sparse-output retry at temperature 0, per run (from the timings of
+  whichever execution decoded them: the analyze run, or the whisper stage's tasks);
+- ``decoded_by``: ``analyze run`` or ``whisper stage (N tasks)``;
 - downstream: where ``words.json`` / ``sentences.json`` first differ.
 
 Writes ``whisper-diff-<video8>-<A>-vs-<B>.json``. Costs nothing: reads the work bucket only.
@@ -20,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import difflib
+import hashlib
 import json
 import re
 import sys
@@ -37,6 +45,39 @@ def _read(storage: Any, uri: str) -> bytes | None:
         return storage.read_bytes(uri) if storage.stat(uri) is not None else None
     except Exception:
         return None
+
+
+class HashMismatchError(Exception):
+    """A file's bytes do not match the SHA-256 its manifest lists."""
+
+
+def manifest_outputs(storage: Any, uri: str) -> dict[str, dict[str, Any]] | None:
+    """``{file name: output entry}`` of the manifest at ``uri``, or None when there is no manifest."""
+    raw = _read(storage, uri)
+    if raw is None:
+        return None
+    return {o["uri"].rsplit("/", 1)[-1]: o for o in json.loads(raw).get("outputs", [])}
+
+
+def fetch(storage: Any, entry: dict[str, Any] | None) -> bytes | None:
+    """The bytes a manifest entry points to, checked against its SHA-256 (None: not listed)."""
+    if entry is None:
+        return None
+    raw = storage.read_bytes(entry["uri"])
+    if hashlib.sha256(raw).hexdigest() != entry["sha256"]:
+        raise HashMismatchError(entry["uri"])
+    return raw
+
+
+def stage_manifests(storage: Any, prefix: str) -> list[dict[str, dict[str, Any]]]:
+    """Outputs of every task manifest of the whisper stage, in task order (empty: no stage ran)."""
+    base = f"{prefix}/2-analysis/whisper/"
+    uris = sorted(
+        u
+        for u in storage.list(base)
+        if "/" not in u[len(base) :] and u.rsplit("/", 1)[-1].startswith("manifest")
+    )
+    return [m for u in uris if (m := manifest_outputs(storage, u)) is not None]
 
 
 def cache(storage: Any, prefix: str) -> dict[int, tuple[float, float, bytes]]:
@@ -123,16 +164,6 @@ def diff(storage: Any, video: str, run_a: str, run_b: str) -> dict[str, Any]:
     rep["chunks_by_kind"] = kinds
     rep["chunks"] = [c for c in chunks if c["kind"] != "identical"]
 
-    def timings(prefix: str) -> list[dict[str, Any]]:
-        out = []
-        for u in [
-            f"{prefix}/2-analysis/timings.json",
-            *sorted(storage.list(f"{prefix}/2-analysis/whisper/")),
-        ]:
-            if u.endswith("timings.json") and (raw := _read(storage, u)):
-                out.append(json.loads(raw))
-        return out
-
     def retried(ts: list[dict[str, Any]]) -> list[int]:
         return sorted(
             {
@@ -143,14 +174,27 @@ def diff(storage: Any, video: str, run_a: str, run_b: str) -> dict[str, Any]:
             }
         )
 
-    ta, tb = timings(pa), timings(pb)
-    rep["retried"] = {"a": retried(ta), "b": retried(tb)}
-    rep["decoded_by"] = {"a": "analyze run" if any(t.get("whisper_chunks") for t in ta[:1]) else "whisper stage",
-                         "b": "whisper stage" if len(tb) > 1 else "analyze run"}  # fmt: skip
-    for name, key in (("whisper.json", "words"), ("words.json", "words"), ("sentences.json", "sentences")):
-        rep[name] = first_difference(
-            _read(storage, f"{pa}/2-analysis/{name}"), _read(storage, f"{pb}/2-analysis/{name}"), key
+    loaded: dict[str, dict[str, bytes | None]] = {}
+    for side, prefix in (("a", pa), ("b", pb)):
+        analysis = manifest_outputs(storage, f"{prefix}/2-analysis/manifest.json")
+        stage = stage_manifests(storage, prefix)
+        rep.setdefault("manifest", {})[side] = "found" if analysis is not None else "missing"
+        files: dict[str, bytes | None] = {}
+        try:
+            for name in ("whisper.json", "words.json", "sentences.json", "timings.json"):
+                files[name] = fetch(storage, (analysis or {}).get(name))
+            task_timings = [fetch(storage, m.get("timings.json")) for m in stage]
+        except HashMismatchError as e:
+            rep.setdefault("hash_mismatch", []).append(str(e))
+            files, task_timings = {}, []
+        ts = [json.loads(raw) for raw in [files.get("timings.json"), *task_timings] if raw]
+        rep.setdefault("retried", {})[side] = retried(ts)
+        rep.setdefault("decoded_by", {})[side] = (
+            f"whisper stage ({len(stage)} tasks)" if stage else "analyze run"
         )
+        loaded[side] = files
+    for name, key in (("whisper.json", "words"), ("words.json", "words"), ("sentences.json", "sentences")):
+        rep[name] = first_difference(loaded["a"].get(name), loaded["b"].get(name), key)
     return rep
 
 
