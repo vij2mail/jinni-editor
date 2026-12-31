@@ -523,7 +523,14 @@ def test_approve_records_one_create_only_document_and_publishes_nothing() -> Non
     )
     assert again.status_code == 409 and len(w.reviews()) == 1
 
-    # approved: download is offered (short-lived, attachment), no more decisions on this render
+    # recorded but not yet judged by the approval node: no download, no second decision
+    pending = w.get(f"/runs/{RUN}").text
+    assert "approval node is checking it" in pending and "Download the approved edit" not in pending
+    assert 'value="approve"' not in pending and 'value="reprocess"' not in pending
+    assert w.get(f"/runs/{RUN}/download").status_code == 409
+
+    # the approval node accepted it: download is offered (short-lived, attachment), no more decisions
+    node_outcome(w, rid, "approved")
     page = w.get(f"/runs/{RUN}")
     assert (
         "Download the approved edit" in page.text
@@ -698,11 +705,29 @@ OUTPUT = f"gs://{PROJECT}-shree-output"
 DELIVERED = f"{OUTPUT}/{V}/completed/{V}_{RUN}_edited.mp4"
 
 
-def approve(w: World) -> None:
+def node_outcome(w: World, review_id: str, outcome: str) -> None:
+    """What the approval node records (review_actions/{review_id}, create-only)."""
+    w.db.collection("review_actions").document(review_id).create({"review_id": review_id, "outcome": outcome})
+
+
+def approve(w: World, outcome: str | None = "approved") -> str:
     r = w.post(
         f"/runs/{RUN}/review", {"action": "approve", "render_sha256": sha(RENDER), "confirm": "watched"}
     )
     assert r.status_code == 303
+    (rid,) = [k for k, v in w.reviews().items() if v["action"] == "approve"]
+    if outcome:
+        node_outcome(w, rid, outcome)
+    return rid
+
+
+def test_a_refused_approve_unlocks_nothing_and_reprocess_stays_open() -> None:
+    """GAP found by the e2e test (#168): only the approval node's 'approved' outcome counts."""
+    w = World()
+    approve(w, outcome="refused")
+    page = w.get(f"/runs/{RUN}").text
+    assert "Download the approved edit" not in page and "Approved by" not in page
+    assert w.get(f"/runs/{RUN}/download").status_code == 409
 
 
 def test_download_comes_from_the_output_bucket_once_delivered() -> None:

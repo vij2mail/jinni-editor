@@ -86,6 +86,11 @@ after a resume). Reprocess (failed, held, rejected or awaiting runs; confirmed, 
 on reviews of stopped cloud runs (no laptop). Every review gets ONE outcome, create-only: `approval/reviews/<id>.json`
 + Firestore `review_actions/`. review-ui downloads the output copy once delivered. No publish, no delete path.
 
+End-to-end (M5): offline in CI `orchestrator/tests/test_e2e_flow.py` (uploader -> intake-api -> callback-api -> stub jobs
+-> reviewed decisions + 4 shadow nodes on a fake model -> review-ui with IAP -> approval -> delivery; holds, QC FAIL,
+reject, reprocess, idempotent delivery, create-only). On DEV (person-run, capped, stops at awaiting approval):
+`scripts\dev\e2e_dev.cmd` (+ `--check-only`, `--after-approval --signed-url`); prerequisites in `docs/e2e-dev.md`.
+
 LLM nodes (M3-03..06) run in SHADOW mode first (owner decision, Dec 25): `shree_orchestrator.nodes` (model answers
 quotes, code converts them to times and validates); `ShadowDecisions` writes `4-decisions/shadow/<node>.json` next
 to the reviewed decisions, which stay the authority. Off unless `SHREE_SHADOW_NODES` lists a node (paid calls;

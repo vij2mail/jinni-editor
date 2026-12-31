@@ -69,6 +69,9 @@
   {% else %}
   <p class="muted">No final render yet.</p>
   {% endif %}
+  {% if run.pending_approval and not run.approved %}
+  <p class="notice">Approval recorded by {{ run.pending_approval.reviewer }} on {{ run.pending_approval.at | when }}: the approval node is checking it (QC, holds) before delivery.</p>
+  {% endif %}
   {% if run.approved %}
   <p class="notice ok">Approved by {{ run.approved.reviewer }} on {{ run.approved.at | when }}.</p>
   {% endif %}

@@ -157,6 +157,8 @@ class RunView:
     delivered_uri: str | None = None  # the output bucket copy (M5-05), when delivery made one
     #: what a NEW run from each start phase is expected to cost (shree_orchestrator.budget)
     estimates: dict[str, Estimate] = field(default_factory=dict)
+    #: review_id -> the approval node's ONE recorded outcome (review_actions/): approved, refused, ...
+    outcomes: dict[str, str] = field(default_factory=dict)
 
     @property
     def delivery(self) -> dict[str, Any] | None:
@@ -168,16 +170,25 @@ class RunView:
     def active_holds(self) -> list[Hold]:
         return [h for h in self.holds if h.active]
 
+    def _approve_of_render(self) -> list[ReviewDoc]:
+        if self.render is None:
+            return []
+        sha = self.render.sha256
+        return [r for r in self.reviews if r.action is ReviewAction.APPROVE and r.render_sha256 == sha]
+
     @property
     def approved(self) -> ReviewDoc | None:
-        """The approval of the CURRENT render, if any (an approval of another render does not count)."""
-        if self.render is None:
-            return None
+        """The approval of the CURRENT render that the approval node ACCEPTED (review_actions outcome
+        "approved"). An approve record the node refused, or has not judged yet, never counts: it must not
+        unlock a download or hide reprocess (owner rule: approval only with QC PASS/WARN, no holds)."""
         return next(
-            (r for r in self.reviews
-             if r.action is ReviewAction.APPROVE and r.render_sha256 == self.render.sha256),
-            None,
-        )  # fmt: skip
+            (r for r in self._approve_of_render() if self.outcomes.get(r.review_id) == "approved"), None
+        )
+
+    @property
+    def pending_approval(self) -> ReviewDoc | None:
+        """An approve of the current render the approval node has not judged yet."""
+        return next((r for r in self._approve_of_render() if r.review_id not in self.outcomes), None)
 
     @property
     def rejected(self) -> ReviewDoc | None:
@@ -200,13 +211,19 @@ class RunView:
             and self.qc.passed
             and not self.active_holds
             and self.approved is None
+            and self.pending_approval is None
             and self.rejected is None
             and self.state not in ("rejected", "failed", "reprocessed")
         )
 
     @property
     def can_reject(self) -> bool:
-        return self.render is not None and self.approved is None and self.rejected is None
+        return (
+            self.render is not None
+            and self.approved is None
+            and self.pending_approval is None
+            and self.rejected is None
+        )
 
     @property
     def stopped(self) -> bool:
@@ -219,13 +236,20 @@ class RunView:
 
     @property
     def can_reprocess(self) -> bool:
-        return self.approved is None and self.delivered_uri is None and self.stopped
+        return (
+            self.approved is None
+            and self.pending_approval is None
+            and self.delivered_uri is None
+            and self.stopped
+        )
 
     def blocked_reason(self) -> str | None:
         if self.delivered_uri is not None:
             return "This render is approved and delivered. Nothing more to decide."
         if self.approved is not None:
             return "This render is approved. Delivery takes it from here; nothing more to decide."
+        if self.pending_approval is not None:
+            return "An approval was recorded; the approval node is checking it (QC, holds) before delivery."
         if self.rejected is not None:
             return (
                 "This run was rejected and is closed: it can never be approved. Reprocess starts a NEW run."
@@ -264,6 +288,16 @@ def list_videos(db: Any, limit: int = 200) -> list[dict[str, Any]]:
         src = str(r.get("source_uri") or "")
         r["source_name"] = src.rsplit("/", 1)[-1]
     return rows[:limit]
+
+
+def outcomes_for(db: Any, reviews: list[ReviewDoc]) -> dict[str, str]:
+    """The approval node's recorded outcome of each review (review_actions/{review_id}), when it has one."""
+    out: dict[str, str] = {}
+    for r in reviews:
+        doc = _doc(db, "review_actions", r.review_id)
+        if doc and doc.get("outcome"):
+            out[r.review_id] = str(doc["outcome"])
+    return out
 
 
 def reviews_for(db: Any, run: str) -> list[ReviewDoc]:
@@ -438,11 +472,13 @@ def load_run(
     render = final_render(storage, prefix)
     delivered = delivered_copy(storage, output_bucket, video_id, run, render) if output_bucket else None
     estimates = {p.value: reprocess_estimate(storage, prefix, p) for p in REPROCESS_PHASES}
+    reviews = reviews_for(db, run)
     return RunView(
         run_id=run, video_id=video_id, prefix=prefix, video=_doc(db, "videos", video_id) or {},
         orchestration=_doc(db, "orchestrations", run) or {}, phases=phases, holds=holds, failures=failures,
-        render=render, qc=_qc(storage, prefix, names), reviews=reviews_for(db, run),
+        render=render, qc=_qc(storage, prefix, names), reviews=reviews,
         other_runs=[r for r in others if r != run], delivered_uri=delivered, estimates=estimates,
+        outcomes=outcomes_for(db, reviews),
     )  # fmt: skip
 
 
