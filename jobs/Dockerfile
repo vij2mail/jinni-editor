@@ -6,7 +6,7 @@
 # Budget: < 1.0 GB as measured in CI ("docker build (shree-media)").
 
 # ---- models: fetched once, verified, copied into the final image ----------------------------------
-FROM python:3.12-slim-bookworm AS models
+FROM python:3.15-slim-bookworm AS models
 
 COPY media/shree_media/data/models.json /tmp/media/shree_media/data/models.json
 COPY jobs/fetch_models.py /tmp/jobs/fetch_models.py
@@ -16,7 +16,7 @@ RUN python /tmp/jobs/fetch_models.py fetch face-landmarker /models \
 # ---- ffmpeg: the pinned build (media/shree_media/data/ffmpeg.json, M2-14), from source, SHA-256 checked --
 # Debian's package used to be taken as it came; the Dec 2026 batch rendered its narration at -35.4 LUFS with
 # it. scripts/ffmpeg/build.sh is the same script CI's golden job runs, so tests and jobs use one ffmpeg.
-FROM python:3.12-slim-bookworm AS ffmpeg
+FROM python:3.15-slim-bookworm AS ffmpeg
 
 # hadolint ignore=DL3008
 RUN apt-get update \
@@ -28,7 +28,7 @@ COPY scripts/ffmpeg/build.sh /tmp/build.sh
 RUN /tmp/build.sh /opt/ffmpeg /tmp/ffmpeg.json
 
 # ---- build: the locked Python environment (no dev tools) ------------------------------------------
-FROM python:3.12-slim-bookworm AS build
+FROM python:3.15-slim-bookworm AS build
 
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
@@ -50,7 +50,7 @@ RUN mkdir -p orchestrator/shree_orchestrator evals/shree_evals \
     && find .venv -type d -name tests -path "*/site-packages/*" -prune -exec rm -rf {} +
 
 # ---- runtime ------------------------------------------------------------------------------------
-FROM python:3.12-slim-bookworm
+FROM python:3.15-slim-bookworm
 
 # libx264/libvpx/libsoxr = the pinned ffmpeg's runtime libraries (built in the ffmpeg stage);
 # libfribidi0 = Pillow's Raqm text layout (cards measured like the approved ones);
