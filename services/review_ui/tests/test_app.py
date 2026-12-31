@@ -804,3 +804,19 @@ def test_settings_read_the_cap() -> None:
     s = Settings.from_env({"SHREE_PROJECT": "p", "SHREE_IAP_AUDIENCE": AUD, "SHREE_MAX_COST_USD": "5"})
     assert s.max_cost_usd == 5.0
     assert Settings.from_env({"SHREE_PROJECT": "p", "SHREE_IAP_AUDIENCE": AUD}).max_cost_usd is None
+
+
+def test_run_path_only_builds_same_site_paths_from_well_formed_ids() -> None:
+    from review_ui.runs import run_path
+
+    assert run_path("abc123-rp-01.x") == "/runs/abc123-rp-01.x"
+    for bad in (
+        "abcdef\n",
+        "//evil.example",
+        "/\\evil.example",
+        "https://evil.example/x",
+        "ab",
+        "a b c d e f",
+    ):
+        with pytest.raises(ValueError):
+            run_path(bad)

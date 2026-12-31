@@ -21,6 +21,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
+from urllib.parse import quote
 
 from pydantic import ValidationError
 from shree_contracts import (
@@ -37,7 +38,16 @@ from shree_orchestrator.budget import Estimate, reprocess_estimate
 from shree_orchestrator.delivery import output_uris
 from shree_orchestrator.layout import Storage, join, manifest_uri
 
-RUN_ID = re.compile(r"^[A-Za-z0-9._-]{6,64}$")
+RUN_ID = re.compile(r"[A-Za-z0-9._-]{6,64}")  # use with fullmatch: "$" would also accept a trailing newline
+
+
+def run_path(run_id: str) -> str:
+    """Same-site path of a run page; refuses anything but a well-formed run id (no open redirect)."""
+    if not RUN_ID.fullmatch(run_id):
+        raise ValueError("bad run id")
+    return "/runs/" + quote(run_id, safe="")
+
+
 VIDEO_ID = re.compile(r"^[0-9a-f]{32}$")
 #: ``<phase>[/<stage>]/attempt-<n>.<kind>-task-<i>.json`` directly in a phase or stage folder
 _RECORD = re.compile(

@@ -210,10 +210,14 @@ def create_app(
         current = (snap.to_dict() or {}).get("current_run") if snap.exists else None
         if not current:
             return error(request, 404, "This video has no run yet.")
-        return RedirectResponse(f"/runs/{current}", status_code=303)
+        try:
+            target = runs.run_path(str(current))
+        except ValueError:
+            return error(request, 404, "This video has no valid run.")
+        return RedirectResponse(target, status_code=303)
 
     def load(run_id: str) -> runs.RunView | None:
-        if not runs.RUN_ID.match(run_id):
+        if not runs.RUN_ID.fullmatch(run_id):
             return None
         s = deps.settings
         return runs.load_run(deps.db, deps.storage, s.work_bucket, run_id, s.output_bucket)
@@ -231,7 +235,9 @@ def create_app(
 
     @app.get("/runs/{run_id}/qc/{name:path}")
     def qc_image(request: Request, run_id: str, name: str) -> Response:
-        view_run = deps.db.collection("runs").document(run_id).get() if runs.RUN_ID.match(run_id) else None
+        view_run = (
+            deps.db.collection("runs").document(run_id).get() if runs.RUN_ID.fullmatch(run_id) else None
+        )
         if view_run is None or not view_run.exists:
             return error(request, 404, "No such run.")
         video_id = str((view_run.to_dict() or {}).get("video_id", ""))
@@ -319,7 +325,7 @@ def create_app(
                 raise
             return error(request, 409, "This action was already recorded.")
         log.info("review %s: %s on %s by %s", review_id, action.value, run_id, doc.reviewer)
-        return RedirectResponse(f"/runs/{run_id}?done={action.value}", status_code=303)
+        return RedirectResponse(f"{runs.run_path(view.run_id)}?done={action.value}", status_code=303)
 
     return app
 
