@@ -32,21 +32,68 @@ from shree_contracts import AsrTranscript, Pauses
 from shree_contracts.analysis import Pause
 from shree_media.align import CLOUD, align
 from shree_media.plan.sentences import build_sentences
-from shree_orchestrator.nodes import retakes
+from shree_orchestrator.nodes import chapters, retakes
 from shree_orchestrator.nodes.llm import RecordedLlm, Recorder, VertexGemini, price_for
-from shree_orchestrator.nodes.score import retakes_score, spans_score
+from shree_orchestrator.nodes.score import chapters_score, retakes_score, spans_score
 from shree_orchestrator.nodes.timeline import NodeInput
 
 ROOT = Path(__file__).resolve().parents[2]
 CANCER = "806f84b81b9a403ba2d08a430cd56f2c"
 CRITERIA = json.loads((ROOT / "evals/shadow/criteria_retakes.json").read_text(encoding="utf-8"))
+CRITERIA_CH = json.loads((ROOT / "evals/shadow/criteria_chapters.json").read_text(encoding="utf-8"))
+MODULES = {"retakes": retakes, "chapters": chapters}
 CHARS_PER_TOKEN = 2.0  # conservative for Devanagari + timestamps (measured ratios are higher)
 
 
-def node_fingerprint() -> str:
+def node_fingerprint(node: str = "retakes") -> str:
     """Prompt + schema + validation thresholds: what the held-out run must not change."""
-    src = (ROOT / "orchestrator/shree_orchestrator/nodes/retakes.py").read_bytes()
+    src = (ROOT / f"orchestrator/shree_orchestrator/nodes/{node}.py").read_bytes()
     return hashlib.sha256(src).hexdigest()[:12]
+
+
+def judge_chapters(cases: dict) -> dict:  # type: ignore[type-arg]
+    c, out = CRITERIA_CH, {}
+    vals = [v for v in cases.values() if "error" not in v]
+    out["sign_correct_all"] = all(v["sign"]["correct"] for v in vals)
+    within = [
+        v["sign"]["panel_error_s"] is not None
+        and v["sign"]["panel_error_s"] <= c["sign"]["panel_start_tol_s"]
+        for v in vals
+    ]
+    out["panel_within_tol"] = round(sum(within) / len(within), 3) if within else 0.0
+    out["panel_ok"] = out["panel_within_tol"] >= c["sign"]["panel_within_tol_min"]
+    rev = sum(v["chapters"]["reviewed"] for v in vals)
+    prop = sum(v["chapters"]["proposed"] for v in vals)
+    mat = sum(v["chapters"]["matched"] for v in vals)
+    agree = sum(v["chapters"]["title_agreement"] * v["chapters"]["matched"] for v in vals)
+    errs = sorted(v["chapters"]["median_start_error_s"] for v in vals)
+    ch = c["chapters"]
+    out["chapter_recall"] = round(mat / rev, 3) if rev else 1.0
+    out["chapter_precision"] = round(mat / prop, 3) if prop else 1.0
+    out["median_start_error_s"] = errs[len(errs) // 2] if errs else 0.0
+    out["title_agreement"] = round(agree / mat, 3) if mat else 0.0
+    out["chapter_recall_ok"] = out["chapter_recall"] >= ch["recall_min"]
+    out["chapter_precision_ok"] = out["chapter_precision"] >= ch["precision_min"]
+    out["start_error_ok"] = out["median_start_error_s"] <= ch["median_start_error_max_s"]
+    out["title_agreement_ok"] = out["title_agreement"] >= ch["title_agreement_min"]
+    out["valid_json_all"] = len(vals) == len(cases)
+    out["PASS"] = (
+        out["sign_correct_all"]
+        and out["valid_json_all"]
+        and all(v for k, v in out.items() if k.endswith("_ok"))
+    )
+    return out
+
+
+def score_chapters(p: chapters.Proposal, rev: dict) -> dict:  # type: ignore[type-arg]
+    panel = rev.get("sign_panel") or {}
+    err = None if p.sign_panel is None or not panel else round(abs(p.sign_panel.start - panel["start"]), 2)
+    return {
+        "sign": {"proposed": p.sign_panel.sign if p.sign_panel else None, "reviewed": panel.get("sign"),
+                 "correct": bool(p.sign_panel) and p.sign_panel.sign == panel.get("sign"), "panel_error_s": err},
+        "chapters": chapters_score([(c.start, c.title) for c in p.chapters],
+                                   [(c["start"], c["title"]) for c in rev.get("cards", [])], CRITERIA_CH["chapters"]["start_tol_s"]),
+    }  # fmt: skip
 
 
 def judge(cases: dict) -> dict:  # type: ignore[type-arg]
@@ -120,7 +167,7 @@ def _reviewed(video: str) -> dict:  # type: ignore[type-arg]
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("node", choices=["retakes"])
+    ap.add_argument("node", choices=sorted(MODULES))
     ap.add_argument("--timing", type=Path)
     ap.add_argument("--golden", type=Path)
     mode = ap.add_mutually_exclusive_group(required=True)
@@ -152,10 +199,11 @@ def main(argv: list[str] | None = None) -> int:
     if not cases:
         print("no inputs: give --timing and/or --golden", file=sys.stderr)
         return 2
+    mod = MODULES[a.node]
     if a.dry_run:
         tot = 0
         for name, inp in cases:
-            chars = len(retakes.SYSTEM) + len(retakes.prompt(inp))
+            chars = len(mod.SYSTEM) + len(mod.prompt(inp))
             tot += chars
             print(f"{name:26s} sentences {len(inp.reading_sentences()):4d}  prompt {chars:7d} chars")
         print(f"total {tot} chars for {len(cases)} calls (Devanagari: roughly 1 token per 2-3 chars)")
@@ -163,16 +211,14 @@ def main(argv: list[str] | None = None) -> int:
     gem = None
     worst: dict[str, float] = {}
     if a.project:
-        price = price_for(retakes.TIER)
+        price = price_for(mod.TIER)
         if price is None:
-            print("set SHREE_LLM_PRICE_PRO='<input>,<output>' (USD per 1M tokens) so the budget can be enforced",
+            print(f"set SHREE_LLM_PRICE_{mod.TIER.upper()}='<input>,<output>' (USD per 1M tokens) so the budget can be enforced",
                   file=sys.stderr)  # fmt: skip
             return 2
         gem = VertexGemini(a.project, thinking_level=a.thinking_level, max_output_tokens=a.max_output_tokens)
         for name, inp in cases:
-            n_in = (
-                len(retakes.SYSTEM) + len(retakes.prompt(inp)) + len(json.dumps(retakes.SCHEMA))
-            ) / CHARS_PER_TOKEN
+            n_in = (len(mod.SYSTEM) + len(mod.prompt(inp)) + len(json.dumps(mod.SCHEMA))) / CHARS_PER_TOKEN
             worst[name] = (n_in * price[0] + gem.max_output_tokens * price[1]) / 1e6
         print(f"worst case: ${sum(worst.values()):.2f} for {len(cases)} calls (cap ${a.max_usd:.2f})")
         if sum(worst.values()) > a.max_usd:
@@ -182,7 +228,7 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 3
     llm = RecordedLlm(a.replay) if a.replay else Recorder(gem, a.answers)  # type: ignore[arg-type]
-    summary: dict = {"node": retakes.VERSION, "fingerprint": node_fingerprint(), "set": a.set, "cases": {}}  # type: ignore[type-arg]
+    summary: dict = {"node": mod.VERSION, "fingerprint": node_fingerprint(a.node), "set": a.set, "cases": {}}  # type: ignore[type-arg]
     spent = 0.0
     for name, inp in cases:
         if a.project and spent + worst[name] > a.max_usd:
@@ -192,13 +238,23 @@ def main(argv: list[str] | None = None) -> int:
             )
             break
         try:
-            p = retakes.propose(inp, llm)
+            p = mod.propose(inp, llm)
         except Exception as e:
             summary["cases"][name] = {"error": f"{type(e).__name__}: {e}"[:300]}
             print(f"{name:26s} ERROR {summary['cases'][name]['error']}")
             continue
         spent += p.usage.cost_usd or 0.0
         rev = _reviewed(inp.video_id)
+        if a.node == "chapters":
+            s = {"set": a.set, **score_chapters(p, rev), "rejected": [{"kind": r["kind"], "why": r["why"]} for r in p.rejected],
+                 "proposed": {"sign_panel": p.sign_panel.model_dump() if p.sign_panel else None,
+                              "chapters": [(c.start, c.title) for c in p.chapters]},
+                 "usage": p.usage.__dict__, "model": p.model}  # fmt: skip
+            summary["cases"][name] = s
+            ch = s["chapters"]
+            print(f"{name:26s} [{a.set:8s}] sign {s['sign']['proposed']} ({'ok' if s['sign']['correct'] else 'WRONG'}, panel err {s['sign']['panel_error_s']})"
+                  f" | chapters recall {ch['recall']:.2f} precision {ch['precision']:.2f} err {ch['median_start_error_s']} titles {ch['title_agreement']:.2f}")  # fmt: skip
+            continue
         s = {
             "set": a.set,
             "card_drawing": spans_score([(t.start, t.end) for t in p.card_drawing],
@@ -217,12 +273,13 @@ def main(argv: list[str] | None = None) -> int:
     costs = [c["usage"]["cost_usd"] for c in summary["cases"].values() if "usage" in c]
     print("cost:", "unknown (no SHREE_LLM_PRICE_PRO)" if None in costs else f"${sum(costs):.4f}")
     ok = {k: v for k, v in summary["cases"].items() if "error" not in v}
-    summary["judgement"] = judge(summary["cases"]) if ok else {"PASS": False}
-    if "error" in json.dumps(summary["cases"]):
+    judge_fn = judge_chapters if a.node == "chapters" else judge
+    summary["judgement"] = judge_fn(summary["cases"]) if ok else {"PASS": False}
+    if any("error" in v for v in summary["cases"].values()):
         summary["judgement"]["valid_json_all"] = False
         summary["judgement"]["PASS"] = False
     print(
-        f"node {retakes.VERSION} fingerprint {summary['fingerprint']} set {a.set}:",
+        f"node {mod.VERSION} fingerprint {summary['fingerprint']} set {a.set}:",
         json.dumps(summary["judgement"]),
     )
     if a.out:
