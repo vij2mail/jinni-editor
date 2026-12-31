@@ -39,13 +39,21 @@ gcloud artifacts docker images describe "us-central1-docker.pkg.dev/jinni-editor
 
 ### 0.2 Terraform: review-ui behind IAP + reviewers, output-bucket IAM for callback-api (#164/#166) (needs owner approval)
 
-Edit `infra/envs/dev/terraform.tfvars` (a reviewed change, committed through a PR like any other):
+The repository is **public**: reviewer emails never go into a committed file. They live in
+`infra/envs/dev/reviewers.auto.tfvars` on the laptop only (`*.auto.tfvars` is git-ignored; Terraform loads it
+automatically). The image digest is not personal and goes into `terraform.tfvars` through a PR like any other change.
 
 ```hcl
-# review-ui (M5-02) first create: the image published from main, pinned by digest
+# infra/envs/dev/terraform.tfvars (committed): review-ui (M5-02) first create, pinned by digest
 review_image = "us-central1-docker.pkg.dev/jinni-editor-dev/jinni-editor/review-ui@sha256:<digest from 0.1>"
-# who may open review-ui (IAP access list + the app's own allowlist)
+```
+
+```powershell
+# infra/envs/dev/reviewers.auto.tfvars (laptop only, never committed): who may open review-ui
+@'
 reviewers = ["<reviewer email>", "<second reviewer email>"]
+'@ | Set-Content -Encoding utf8 infra\envs\dev\reviewers.auto.tfvars
+git check-ignore infra/envs/dev/reviewers.auto.tfvars   # must print the path (ignored)
 ```
 
 ```powershell
@@ -97,7 +105,10 @@ them to sign in. A stranger gets IAP's 403; a listed email outside the app's all
 
 ### 0.5 Shadow LLM nodes (optional, PAID, needs owner approval)
 
-Off by default. Only with `--shadow-nodes ... --llm-max-usd X` (at most $2.00). The laptop's ADC account needs
+Owner decision Dec 31, 2026: the DEV **cloud service** (callback-api) keeps every shadow node OFF until that
+node's own evaluation passes (`scripts/dev/shadow_eval.py`, dev set then held-out set, results reviewed with the
+owner). callback-api commits reviewed decisions only (`NoDecisions`) and Terraform sets no `SHREE_SHADOW_NODES`;
+a test (`services/callback_api/tests/test_shadow_off.py`) keeps it that way. On the laptop they stay off by default. Only with `--shadow-nodes ... --llm-max-usd X` (at most $2.00). The laptop's ADC account needs
 `roles/aiplatform.user` on jinni-editor-dev, and the model and its price must be configured (no price = refused):
 
 ```powershell
@@ -110,16 +121,16 @@ $env:SHREE_LLM_PRICE_FLASH = "<input>,<output>"
 ## 1. Run it (needs owner approval: paid run, capped)
 
 ```powershell
-scripts\dev\e2e_dev.cmd --source "C:\SRC\SEEMA VIJAY\videos\Virgo.mov" --no-edit-decisions --max-usd 5
+scripts\dev\e2e_dev.cmd --source "C:\SRC\SEEMA VIJAY\videos\Virgo.mov" --max-usd 5
 ```
 
 - `--source`: a full recording; a short but COMPLETE fixture is cut from it (opening, 20 s of reading, the last
   20 s of reading, the THANK YOU card) with a unique tag, so its SHA-256 and video id are new, and checked with the
   real section detection before anything is uploaded. `--recording SHORT.mov` uploads a ready file as is (it must
   never have been uploaded before; the script refuses a known SHA-256).
-- Decisions: `--no-edit-decisions` keeps the original timeline (no retakes, cards, B-roll, panel): the reviewed
-  decisions for this test fixture, **owner OK needed**. Or `--decisions REVIEWED.json` (its `videoId` must be the
-  new video's; run without either first, the script stops at "waiting for reviewed decisions" and prints the id).
+- Decisions (owner decision Dec 31, 2026): the ORIGINAL timeline (no retakes, cards, B-roll, panel) is the reviewed
+  decision set of this infrastructure test, and the default (`--no-edit-decisions` says the same explicitly).
+  `--decisions REVIEWED.json` (its `videoId` must be the new video's) replaces it for an editing test.
 - Budget: `--max-usd` (default and maximum $5.00, the DEV per-run cap) is refused if a full run's conservative
   estimate (`shree_orchestrator.budget`, $4.30, plus `--llm-max-usd`) does not fit; while watching, the run is
   retired at once (create-only marker) when its spend passes it. callback-api's own cap is the second fence.

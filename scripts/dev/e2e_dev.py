@@ -1,9 +1,9 @@
 # ruff: noqa: E501
 """DEV only: the END-TO-END test of the whole chain on jinni-editor-dev, run by a person on the laptop.
 
-    uv run python scripts/dev/e2e_dev.py [--source "C:\\SRC\\SEEMA VIJAY\\videos\\Virgo.mov"] --no-edit-decisions [--max-usd 5]
+    uv run python scripts/dev/e2e_dev.py [--source "C:\\SRC\\SEEMA VIJAY\\videos\\Virgo.mov"] [--max-usd 5]
     uv run python scripts/dev/e2e_dev.py --recording SHORT.mov --decisions REVIEWED.json [--max-usd 5]
-    uv run python scripts/dev/e2e_dev.py --video V --run R [--decisions FILE | --no-edit-decisions]   continue / keep watching
+    uv run python scripts/dev/e2e_dev.py --video V --run R [--decisions FILE]                         continue / keep watching
     uv run python scripts/dev/e2e_dev.py --video V --run R --check-only                               read-only status
     uv run python scripts/dev/e2e_dev.py --video V --run R --after-approval [--signed-url URL]        verify the delivery
 
@@ -17,9 +17,10 @@ What it does (every write create-only; nothing existing is touched; nothing is p
      opening + --reading-s + the last --tail-s + THANK YOU card, a unique tag = a new SHA-256), checked with the real
      section detection; or --recording as is (it must never have been uploaded before)
   3. upload with the jinni uploader (resumable, create-only, manifest last) -> intake-api accepts it -> one run
-  4. waits for intake + analysis; the run then waits for REVIEWED decisions: --decisions FILE (its videoId must be the
-     new video's) or --no-edit-decisions (keep the original timeline: no retakes, cards, B-roll; owner OK needed),
-     committed from the laptop like dev_run seed-decisions. With --shadow-nodes the shadow LLM nodes (PAID Gemini) run
+  4. waits for intake + analysis; the run then waits for REVIEWED decisions. Default (owner decision Dec 31, 2026):
+     the ORIGINAL timeline is the reviewed decision set of this infrastructure test (no retakes, cards, B-roll;
+     same as --no-edit-decisions); --decisions FILE (its videoId must be the new video's) overrides it. Committed
+     from the laptop like dev_run seed-decisions. With --shadow-nodes the shadow LLM nodes (PAID Gemini) run
      next to them, capped by --llm-max-usd; their proposals never change the reviewed decisions. Default: off.
   5. runs the sweep now and watches: each phase, holds (timing / audio), QC result, cost so far. Past --max-usd the run
      is retired at once (create-only marker; a job already running finishes); callback-api's own cap is the second fence
@@ -91,7 +92,7 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument(
         "--no-edit-decisions",
         action="store_true",
-        help="reviewed decisions that keep the original timeline (no retakes, cards, B-roll); owner OK needed",
+        help="reviewed decisions that keep the original timeline (no retakes, cards, B-roll); the default (owner decision Dec 31)",
     )
     ap.add_argument(
         "--max-usd",
@@ -619,10 +620,6 @@ def main(argv: list[str] | None = None) -> int:
     print("3. intake + analysis, then the run waits for reviewed decisions")
     st = watch(c, video, run, a.max_usd, a.timeout_min * 60, until=(*DONE_STATES, "waiting"))
     if st["state"] == "waiting" and st["step"] == "decisions":
-        if not (a.decisions or a.no_edit_decisions):
-            print(f"   waiting for reviewed decisions. Continue with:\n   scripts\\dev\\e2e_dev.cmd --video {video} --run {run} "
-                  "--decisions REVIEWED.json   (or --no-edit-decisions, owner OK)")  # fmt: skip
-            return 0
         print(
             "4. reviewed decisions"
             + (f" + shadow nodes {', '.join(a.nodes)} (PAID, <= ${a.llm_max_usd:.2f})" if a.nodes else "")

@@ -27,7 +27,7 @@ from shree_contracts.analysis import SectionKind
 from shree_orchestrator.decisions import Decided, DecisionContext, DecisionSource
 from shree_orchestrator.layout import join, manifest_uri, phase_dir, read_manifest
 from shree_orchestrator.nodes import broll, card_text, chapters, retakes
-from shree_orchestrator.nodes.llm import Llm
+from shree_orchestrator.nodes.llm import Llm, Metered
 from shree_orchestrator.nodes.timeline import NodeInput, with_decided
 
 NODES: dict[str, Callable[[NodeInput, Llm], Any]] = {
@@ -127,11 +127,10 @@ class ShadowDecisions:
             if ctx.storage.stat(uri) is not None:  # already proposed for this run (resume)
                 continue
             record: dict[str, Any] = {"node": node, "run": ctx.run_id, "at": datetime.now(UTC).isoformat()}
+            meter = Metered(self.llm)  # every call counts toward the run's cost, the failed ones too
             try:
-                p = NODES[node](inp, self.llm)
+                p = NODES[node](inp, meter)
                 record |= p.as_dict()
-                if p.usage.cost_usd is not None:
-                    decided.cost_usd = round(decided.cost_usd + p.usage.cost_usd, 6)
                 summary = getattr(p, "summary", None)
                 decided.notes.append(
                     f"shadow {node}: "
@@ -144,6 +143,8 @@ class ShadowDecisions:
             except Exception as e:
                 record["error"] = f"{type(e).__name__}: {e}"[:500]
                 decided.notes.append(f"shadow {node}: failed ({record['error'][:120]})")
+            record["calls"] = meter.calls
+            decided.cost_usd = round(decided.cost_usd + meter.spent_usd, 6)
             ctx.storage.write_bytes(
                 uri, json.dumps(record, ensure_ascii=False, indent=1).encode(), "application/json"
             )

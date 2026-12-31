@@ -3,6 +3,10 @@
 Applies to **jinni-editor-dev** only. Production is never touched by these steps; prd needs its own
 approval and must pass `.github/workflows/prd-release-gate.yml` first.
 
+The whole chain (upload -> intake -> phases 1-7 -> review-ui approval -> delivery) is checked with the
+end-to-end runbook **[docs/e2e-dev.md](../docs/e2e-dev.md)**; the complete deployment and validation order is
+**[docs/dev-checklist.md](../docs/dev-checklist.md)**.
+
 ## What gets created
 
 `terraform -chdir=infra/envs/dev plan` on `main` after M2-10 merges shows **3 to add, 1 to change,

@@ -4,7 +4,9 @@
  "sign": {
   "correct_all": true,
   "panel_start_tol_s": 3.0,
-  "panel_within_tol_min": 0.9
+  "panel_misses_max": 1,
+  "_owner_decision": "Dec 31, 2026 (revised before any paid run): zodiac identification must be 100% correct on every recording; at most ONE sun-sign panel timing miss (> panel_start_tol_s) per evaluation set. Replaces panel_within_tol_min 0.9, which no set of 5-6 recordings can meet with one miss.",
+  "_libra_exception": "auto-0d39838f (Libra, held-out): the reviewed panel starts during a long pause, 25.7 s before the next spoken word. The node anchors the panel on a quoted word, so even a perfect answer misses it; this is a known pipeline limit, not tuned on held-out data. Oracle ceiling: dev 5/5 within 3 s, held-out 5/6 (Libra the miss)."
  },
  "chapters": {
   "start_tol_s": 5.0,

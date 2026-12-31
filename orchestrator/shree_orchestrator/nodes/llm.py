@@ -31,7 +31,12 @@ class LlmAnswer:
 
 
 class LlmError(RuntimeError):
-    pass
+    """A call that gave no usable answer. ``usage`` is set when the model ran (and billed) anyway, e.g.
+    an answer cut off at ``max_output_tokens`` or one that is not JSON: its tokens still count."""
+
+    def __init__(self, message: str, usage: Usage | None = None) -> None:
+        super().__init__(message)
+        self.usage = usage
 
 
 class Llm(Protocol):
@@ -86,18 +91,91 @@ class VertexGemini:
             **extra,
         )
         r = client.models.generate_content(model=model, contents=prompt, config=cfg)
+        usage = usage_of(r, tier)  # read BEFORE parsing: a bad answer is billed too
         try:
             data = json.loads(r.text or "")
         except json.JSONDecodeError as e:
-            raise LlmError(f"{model} did not return JSON: {(r.text or '')[:200]}") from e
-        meta = r.usage_metadata
-        n_in = int(getattr(meta, "prompt_token_count", 0) or 0)
-        n_out = int(getattr(meta, "candidates_token_count", 0) or 0) + int(
-            getattr(meta, "thoughts_token_count", 0) or 0
+            finish = getattr((r.candidates or [None])[0], "finish_reason", None)
+            raise LlmError(
+                f"{model} did not return JSON (finish {finish}): {(r.text or '')[:200]}", usage
+            ) from e
+        if not isinstance(data, dict):
+            raise LlmError(f"{model} returned JSON that is not an object", usage)
+        return LlmAnswer(data, model, usage)
+
+    def count_tokens(self, *, tier: str, system: str, prompt: str) -> int:
+        """Exact input tokens of one call (system instruction + prompt). Free: CountTokens has no charge."""
+        from google import genai
+        from google.genai import types
+
+        client = genai.Client(vertexai=True, project=self.project, location=self.location)
+        r = client.models.count_tokens(
+            model=model_for(tier), contents=prompt, config=types.CountTokensConfig(system_instruction=system)
         )
+        return int(r.total_tokens or 0)
+
+
+def usage_of(response: Any, tier: str) -> Usage:
+    """Billed tokens of one generate_content response; reasoning ("thoughts") is billed as output."""
+    meta = getattr(response, "usage_metadata", None)
+    n_in = int(getattr(meta, "prompt_token_count", 0) or 0)
+    n_out = int(getattr(meta, "candidates_token_count", 0) or 0) + int(
+        getattr(meta, "thoughts_token_count", 0) or 0
+    )
+    price = price_for(tier)
+    cost = None if price is None else round((n_in * price[0] + n_out * price[1]) / 1e6, 6)
+    return Usage(n_in, n_out, cost)
+
+
+@dataclass
+class Metered:
+    """Counts EVERY call's usage, the failed ones included, whatever the node does with the answer.
+
+    A failed call whose usage is unknown (the request errored after it may have been billed) is counted at
+    its worst case, never as free: ``unknown_cost_usd`` when the caller set one, else the call's prompt at
+    2 characters per token plus the whole ``max_output_tokens`` budget at the tier's price."""
+
+    inner: Llm
+    unknown_cost_usd: float | None = None
+    max_output_tokens: int | None = None
+    calls: list[dict[str, Any]] = field(default_factory=list)
+
+    @property
+    def spent_usd(self) -> float:
+        return round(sum(c["cost_usd"] for c in self.calls), 6)
+
+    def generate_json(self, *, tier: str, system: str, prompt: str, schema: dict[str, Any]) -> LlmAnswer:
+        worst = self._worst(tier, len(system) + len(prompt) + len(json.dumps(schema)))
+        try:
+            a = self.inner.generate_json(tier=tier, system=system, prompt=prompt, schema=schema)
+        except LlmError as e:
+            self._add(e.usage, worst, ok=False, error=str(e))
+            raise
+        except Exception as e:  # network, quota, server: maybe billed, so counted at the worst case
+            self._add(None, worst, ok=False, error=f"{type(e).__name__}: {e}")
+            raise
+        self._add(a.usage, worst, ok=True)
+        return a
+
+    def _worst(self, tier: str, chars: int) -> float:
+        if self.unknown_cost_usd is not None:
+            return self.unknown_cost_usd
         price = price_for(tier)
-        cost = None if price is None else round((n_in * price[0] + n_out * price[1]) / 1e6, 6)
-        return LlmAnswer(data, model, Usage(n_in, n_out, cost))
+        max_out = self.max_output_tokens or getattr(self.inner, "max_output_tokens", None) or 16384
+        return 0.0 if price is None else round((chars / 2 * price[0] + max_out * price[1]) / 1e6, 6)
+
+    def _add(self, usage: Usage | None, worst: float, *, ok: bool, error: str | None = None) -> None:
+        known = usage is not None and usage.cost_usd is not None
+        self.calls.append(
+            {
+                "ok": ok,
+                "input_tokens": usage.input_tokens if usage else None,
+                "output_tokens": usage.output_tokens if usage else None,
+                "cost_usd": usage.cost_usd if known else (0.0 if ok else worst),  # type: ignore[union-attr]
+                "cost_basis": "billed tokens" if known else "worst case (usage unknown)",
+                **({"error": error[:300]} if error else {}),
+            }
+        )
 
 
 @dataclass

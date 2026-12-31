@@ -158,7 +158,7 @@ def test_titles_never_carry_contacts_and_follow_the_card_style() -> None:
         assert p.cards == [] and why in p.rejected[0]["why"], title
 
 
-def test_never_with_card_drawing_or_broll() -> None:
+def test_never_with_card_drawing_and_over_broll_only_when_allowed(monkeypatch: pytest.MonkeyPatch) -> None:
     inp = node_input()
     ws, ss = inp.words.words, inp.sentences.sentences
     t1 = ws[ss[1].first_word].start
@@ -168,7 +168,12 @@ def test_never_with_card_drawing_or_broll() -> None:
     # a span ending just after the start: the card opens at its end
     p = run([CAREER], replace(inp, card_drawing=((t1 - 5.0, t1 + 1.0),)))
     assert p.cards[0].start == round(t1 + 1.0, 2) and "moved" in p.support[0]["note"]
-    # B-roll coming 7 s in: the card leaves before it; 3 s in: too short, rejected
+    # owner decision Dec 31: a card may stay on screen over B-roll (non-obstructive)
+    p = run([CAREER], replace(inp, broll=((t1 + 3.0, t1 + 8.0),)))
+    assert p.cards and p.cards[0].start == round(t1, 2) and p.cards[0].duration > 8.0 - 3.0
+    assert "B-roll" not in card_text.prompt(replace(inp, broll=((t1 + 3.0, t1 + 8.0),)))
+    # the stricter rule (AVOID_BROLL) still works: B-roll 7 s in, the card leaves before it; 3 s in, too short
+    monkeypatch.setattr(card_text, "AVOID_BROLL", True)
     p = run([CAREER], replace(inp, broll=((t1 + 7.0, t1 + 11.0),)))
     assert p.cards[0].duration == 7.0
     p = run([CAREER], replace(inp, broll=((t1 + 3.0, t1 + 8.0),)))

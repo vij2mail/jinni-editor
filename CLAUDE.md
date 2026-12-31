@@ -95,7 +95,9 @@ LLM nodes (M3-03..06) run in SHADOW mode first (owner decision, Dec 25): `shree_
 quotes, code converts them to times and validates); `ShadowDecisions` writes `4-decisions/shadow/<node>.json` next
 to the reviewed decisions, which stay the authority. Off unless `SHREE_SHADOW_NODES` lists a node (paid calls;
 model id `SHREE_LLM_MODEL_PRO`/`_FLASH`, price `SHREE_LLM_PRICE_<TIER>`). Score offline: `scripts/dev/shadow_eval.py` (`--oracle`:
-perfect answers from the reviewed decisions = the pipeline's ceiling). Nodes: `retakes`, `chapters`, `card-text` (#31: every
+perfect answers from the reviewed decisions = the pipeline's ceiling). Owner rules (Dec 31): every shadow node stays OFF in the DEV cloud
+service until its own evaluation passes (`services/callback_api/tests/test_shadow_off.py`); chapters needs 100% correct
+signs and allows ONE sun-sign panel timing miss per set (Libra exception, `evals/shadow/criteria_chapters.json`). Nodes: `retakes`, `chapters`, `card-text` (#31: every
 number/month/year/sign/initial on a line must be in the words it quotes; contacts only from `channel/reference.md`),
 `broll` (#32: emotion folder + clip from the library `broll/` listing); the last two also get the reviewed card_drawing,
 B-roll, cards and sun-sign panel to keep clear of.
@@ -155,6 +157,8 @@ check **`ci-ok`**. Any change under `.github/workflows/` runs every job.
   The timeline is the original's except confirmed retakes (clearly repeated or abandoned takes; keep the
   intended complete take; never an uncertain one). Natural self-corrections and card handling stay.
 - B-roll never covers card drawing, selection, reveal or display (the `card_drawing` spans).
+- Info cards may stay on screen over B-roll (owner decision Dec 31, 2026: non-obstructive, same panel place;
+  `card_text.AVOID_BROLL = False`), never during card drawing.
 - **Shimmer** beauty preset on the reading only; natural skin tones (grade must not make skin paler).
 - **Narration-synchronized B-roll**: never a fixed duration. Start with the phrase, fade out at or before
   the sentence end, return to Shree for the next sentence; skip phrases under ~2 s or with unclear
