@@ -61,6 +61,12 @@ module "ci_deploy" {
   depends_on = [module.project_base]
 }
 
+# One per-run spend cap for the orchestrator (stops a run) and review-ui (refuses a reprocess estimated over
+# it before it is recorded; the approval node checks it again before forking a new run).
+locals {
+  max_cost_usd = 5
+}
+
 # Event-driven orchestration (M3-02), DEV only: callback-api receives job-events (Pub/Sub push) and
 # the 10-minute sweep, and advances runs through the orchestrator's ADK app. Nothing here in prd.
 module "orchestration" {
@@ -71,6 +77,8 @@ module "orchestration" {
   callback_image           = var.callback_image
   job_names                = module.jobs.job_names
   work_bucket              = module.storage.bucket_names["work"]
+  output_bucket            = module.storage.bucket_names["output"] # M5-05: create-only delivery
+  max_cost_usd             = local.max_cost_usd
   job_events_topic         = module.core.job_events_topic
   dead_letter_topic        = module.core.job_events_dead_letter_topic
   # qc-job runs preflight + final QC in the cloud (rolled to 23fe29f with its read-only mounts, #113); render
@@ -95,7 +103,8 @@ module "ingest" {
 }
 
 # Review (M5-02), DEV only: review-ui, the owner's approval page behind IAP. Read-only on the work bucket;
-# records reviewer actions in Firestore reviews/ (create-only). Never publishes, delivers or deletes.
+# records reviewer actions in Firestore reviews/ (create-only). Read-only on the output bucket (signed
+# downloads of delivered renders). Never publishes, delivers or deletes.
 module "review" {
   source                 = "../../modules/review"
   project_id             = var.project_id
@@ -103,6 +112,8 @@ module "review" {
   review_service_account = module.core.service_account_emails["review-ui"]
   review_image           = var.review_image
   work_bucket            = module.storage.bucket_names["work"]
+  output_bucket          = module.storage.bucket_names["output"] # M5-05: signed downloads, read-only
+  max_cost_usd           = local.max_cost_usd
   reviewers              = var.reviewers
 
   depends_on = [module.project_base]

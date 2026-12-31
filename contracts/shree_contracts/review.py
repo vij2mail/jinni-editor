@@ -12,8 +12,12 @@ from typing import Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from shree_contracts.jobs import Phase
 from shree_contracts.plan import Sha256, VideoId
 from shree_contracts.qc import QcStatus
+
+#: where a reprocess may start its NEW run (the phases before it are reused, nothing is copied)
+REPROCESS_PHASES = (Phase.ANALYSIS, Phase.DECISIONS, Phase.ASSETS, Phase.RENDER)
 
 
 class ReviewAction(StrEnum):
@@ -45,6 +49,19 @@ class ReviewDoc(BaseModel):
     qc_result: QcStatus | None = Field(
         default=None, description="the final QC result (7-qc/qc_report.json) shown with the render"
     )
+    reprocess_from: Phase | None = Field(
+        default=None,
+        description="reprocess only: the phase the NEW run starts at (2-analysis, 4-decisions, 5-assets, "
+        "6-render); the phases before it are reused from this run. None = a person chooses later",
+    )
+    reprocess_confirmed: bool | None = Field(
+        default=None,
+        description="reprocess only: the reviewer confirmed explicitly that a NEW, paid run starts (the "
+        "approval node acts only on confirmed reprocess requests)",
+    )
+    reprocess_estimate_usd: float | None = Field(
+        default=None, ge=0, description="reprocess only: the cost estimate the reviewer was shown"
+    )
     at: datetime
 
     @model_validator(mode="after")
@@ -57,4 +74,14 @@ class ReviewDoc(BaseModel):
             raise ValueError("approve needs a passed final QC (PASS or WARN)")
         if self.action in (ReviewAction.REJECT, ReviewAction.REPROCESS) and not (self.notes or "").strip():
             raise ValueError(f"{self.action.value} needs notes")
+        if self.action is not ReviewAction.REPROCESS and (
+            self.reprocess_confirmed is not None or self.reprocess_estimate_usd is not None
+        ):
+            raise ValueError("reprocess_confirmed and reprocess_estimate_usd belong to a reprocess")
+        if self.reprocess_from is not None:
+            if self.action is not ReviewAction.REPROCESS:
+                raise ValueError("reprocess_from belongs to a reprocess")
+            if self.reprocess_from not in REPROCESS_PHASES:
+                allowed = ", ".join(p.value for p in REPROCESS_PHASES)
+                raise ValueError(f"a reprocess starts at one of {allowed}")
         return self

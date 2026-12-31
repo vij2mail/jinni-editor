@@ -5,9 +5,11 @@
 # Least privilege for review-ui (jinni-review-ui):
 # - work bucket: objectViewer only (reads manifests, QC reports and stills, and signs GET URLs for the
 #   render; it cannot write, change or delete anything there);
+# - output bucket: objectViewer only (M5-05: once a run is delivered, the download link is a signed GET
+#   URL of the delivered copy; it cannot write, change or delete anything there);
 # - Firestore datastore.user (reads videos/, runs/, orchestrations/; creates reviews/ records);
 # - token creator on ITSELF only (IAM signBlob: V4 signed URLs without a key file).
-# No access to the raw, library or output buckets, Cloud Run Jobs, Pub/Sub, Secret Manager or Vertex AI:
+# No access to the raw or library buckets, Cloud Run Jobs, Pub/Sub, Secret Manager or Vertex AI:
 # it can never publish, deliver or delete anything.
 # Who may open it: the IAP access list (var.reviewers, roles/iap.httpsResourceAccessor on this service).
 # Cloud Run's own invoker check admits only the IAP service agent.
@@ -29,6 +31,12 @@ locals {
 
 resource "google_storage_bucket_iam_member" "review_work_read" {
   bucket = var.work_bucket
+  role   = "roles/storage.objectViewer"
+  member = local.review
+}
+
+resource "google_storage_bucket_iam_member" "review_output_read" {
+  bucket = var.output_bucket
   role   = "roles/storage.objectViewer"
   member = local.review
 }
@@ -85,6 +93,13 @@ resource "google_cloud_run_v2_service" "review" {
         name  = "SHREE_REVIEWERS"
         value = join(",", var.reviewers)
       }
+      dynamic "env" {
+        for_each = var.max_cost_usd == null ? [] : [var.max_cost_usd]
+        content {
+          name  = "SHREE_MAX_COST_USD" # a reprocess estimated over the per-run cap is refused before it is recorded
+          value = tostring(env.value)
+        }
+      }
 
       startup_probe {
         http_get {
@@ -100,6 +115,7 @@ resource "google_cloud_run_v2_service" "review" {
 
   depends_on = [
     google_storage_bucket_iam_member.review_work_read,
+    google_storage_bucket_iam_member.review_output_read,
     google_project_iam_member.review_firestore,
     google_service_account_iam_member.review_signs_urls,
   ]

@@ -35,6 +35,11 @@ variable "work_bucket" {
   type        = string
 }
 
+variable "output_bucket" {
+  description = "Output bucket: callback-api delivers approved renders there (M5-05), create-only, and reads them back to verify the SHA-256"
+  type        = string
+}
+
 variable "job_events_topic" {
   description = "Pub/Sub topic id of job-events (core module)"
   type        = string

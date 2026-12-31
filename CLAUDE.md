@@ -76,6 +76,16 @@ A missing `runs/{run}` document is permanent too (`RunDocMissingError`): create 
 before starting jobs (whisper_parity and cloud_validate do). Every failed task attempt writes
 `attempt-<n>.spent-task-<i>.<a>.json` (its seconds): the cost model and the spend cap count it (no manifest).
 
+Approval + delivery (M5-03/05, `shree_orchestrator.approval`, `.delivery`): after final QC the run waits (active) for
+the newest `reviews/` record of ITS current render (other render hashes ignored). Approve only with final QC PASS/WARN
+(never ACCEPTED) and no unresolved hold (re-checked in the node) -> create-only, SHA-256-verified copy to
+`<project>-shree-output/<video>/completed/` + delivery report -> `delivered` (`DeliveryRecord` on videos/orchestrations);
+other bytes there = permanent refusal. Rejected runs are CLOSED for good (later approves refused + recorded, even
+after a resume). Reprocess (failed, held, rejected or awaiting runs; confirmed, notes, budget-checked by
+`shree_orchestrator.budget` vs the per-run cap) always forks a NEW run at `reprocess_from` (`fork.py`); the sweep acts
+on reviews of stopped cloud runs (no laptop). Every review gets ONE outcome, create-only: `approval/reviews/<id>.json`
++ Firestore `review_actions/`. review-ui downloads the output copy once delivered. No publish, no delete path.
+
 LLM nodes (M3-03..06) run in SHADOW mode first (owner decision, Dec 25): `shree_orchestrator.nodes` (model answers
 quotes, code converts them to times and validates); `ShadowDecisions` writes `4-decisions/shadow/<node>.json` next
 to the reviewed decisions, which stay the authority. Off unless `SHREE_SHADOW_NODES` lists a node (paid calls;

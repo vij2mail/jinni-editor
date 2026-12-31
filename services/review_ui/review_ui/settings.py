@@ -5,6 +5,8 @@ SHREE_IAP_AUDIENCE     /projects/<number>/locations/<region>/services/review-ui 
 SHREE_REVIEWERS        optional allowlist of emails (comma separated), on top of IAP's own access list
 SHREE_PREVIEW_TTL_S    lifetime of the preview's signed URL (default 3600, at most 14400)
 SHREE_DOWNLOAD_TTL_S   lifetime of the approved render's download URL (default 600, at most 3600)
+SHREE_MAX_COST_USD     the per-run spend cap (the same value as callback-api's): a reprocess whose estimate
+                       is over it is refused here before it is recorded (the approval node checks again)
 SHREE_REVIEW_DEV_USER  LOCAL DEVELOPMENT ONLY: skip IAP and act as this email. Refused on Cloud Run
                        (K_SERVICE set) so a deployed service can never run without IAP.
 """
@@ -31,6 +33,7 @@ class Settings:
     reviewers: frozenset[str] = field(default_factory=frozenset)
     preview_ttl_s: int = 3600
     download_ttl_s: int = 600
+    max_cost_usd: float | None = None
 
     def __post_init__(self) -> None:
         if not self.project:
@@ -45,6 +48,11 @@ class Settings:
     @property
     def work_bucket(self) -> str:
         return f"{self.project}-shree-work"
+
+    @property
+    def output_bucket(self) -> str:
+        """Delivered renders (M5-05): once a run is delivered, downloads come from here (read-only)."""
+        return f"{self.project}-shree-output"
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
@@ -62,4 +70,5 @@ class Settings:
             reviewers=reviewers,
             preview_ttl_s=int(env.get("SHREE_PREVIEW_TTL_S") or 3600),
             download_ttl_s=int(env.get("SHREE_DOWNLOAD_TTL_S") or 600),
+            max_cost_usd=float(env["SHREE_MAX_COST_USD"]) if env.get("SHREE_MAX_COST_USD") else None,
         )

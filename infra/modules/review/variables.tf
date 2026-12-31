@@ -28,6 +28,17 @@ variable "work_bucket" {
   type        = string
 }
 
+variable "output_bucket" {
+  description = "Output bucket: review-ui signs GET URLs for delivered renders there (read-only, M5-05)"
+  type        = string
+}
+
+variable "max_cost_usd" {
+  description = "Per-run spend cap, the same value as callback-api's (orchestration module): review-ui shows reprocess estimates against it and refuses one over it; null = no cap"
+  type        = number
+  default     = 5
+}
+
 variable "reviewers" {
   description = "Emails allowed through IAP (roles/iap.httpsResourceAccessor on review-ui); also the app's own allowlist"
   type        = list(string)

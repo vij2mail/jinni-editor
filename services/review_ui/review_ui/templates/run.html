@@ -71,6 +71,11 @@
   {% endif %}
   {% if run.approved %}
   <p class="notice ok">Approved by {{ run.approved.reviewer }} on {{ run.approved.at | when }}.</p>
+  {% endif %}
+  {% if run.delivered_uri %}
+  <p class="notice ok">Delivered{% if run.delivery %} on {{ run.delivery.at | when }}{% endif %}: <span class="mono small">{{ run.delivered_uri.split('/')[-1] }}</span> (SHA-256 verified).</p>
+  {% endif %}
+  {% if run.approved or run.delivered_uri %}
   <p><a class="button" href="/runs/{{ run.run_id }}/download">Download the approved edit</a></p>
   {% endif %}
 </section>
@@ -128,8 +133,18 @@
   <form method="post" action="/runs/{{ run.run_id }}/review" class="act">
     <input type="hidden" name="action" value="reprocess">
     <label>What should change (required)<textarea name="notes" rows="3" maxlength="4000" required></textarea></label>
+    <label>Start again from (required)
+      <select name="reprocess_from" required>
+        <option value="" selected disabled>choose a phase</option>
+        {% for value, label in reprocess_phases %}<option value="{{ value }}">{{ label }} (about ${{ '%.2f' % run.estimates[value].usd }})</option>{% endfor %}
+      </select>
+    </label>
+    <p class="small muted">Estimated cost of the new run: {% for value, label in reprocess_phases %}{{ value }} ${{ '%.2f' % run.estimates[value].usd }}{% if not loop.last %} · {% endif %}{% endfor %}.
+      {% if cap is not none %}Per-run cap: ${{ '%.2f' % cap }} (a start over it is refused).{% endif %}</p>
+    <label class="check"><input type="checkbox" name="confirm_new_run" value="yes" required> Start a NEW run (paid; this run and its outputs stay as they are)</label>
     <button class="button" type="submit">Request reprocessing</button>
-    <p class="small muted">A recorded request only: no job starts from here.</p>
+    <p class="small muted">A recorded request: the orchestrator starts the NEW run within one sweep (10 min),
+      after checking the budget again. Nothing starts from this page.</p>
   </form>
   {% endif %}
 </section>

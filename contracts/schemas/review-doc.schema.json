@@ -1,5 +1,18 @@
 {
   "$defs": {
+    "Phase": {
+      "enum": [
+        "1-intake",
+        "2-analysis",
+        "3-understand",
+        "4-decisions",
+        "5-assets",
+        "6-render",
+        "7-qc"
+      ],
+      "title": "Phase",
+      "type": "string"
+    },
     "QcStatus": {
       "enum": [
         "PASS",
@@ -82,6 +95,45 @@
       "default": null,
       "description": "the final render (6-render) the reviewer judged, if there was one",
       "title": "Render Uri"
+    },
+    "reprocess_confirmed": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "reprocess only: the reviewer confirmed explicitly that a NEW, paid run starts (the approval node acts only on confirmed reprocess requests)",
+      "title": "Reprocess Confirmed"
+    },
+    "reprocess_estimate_usd": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "reprocess only: the cost estimate the reviewer was shown",
+      "title": "Reprocess Estimate Usd"
+    },
+    "reprocess_from": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Phase"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "reprocess only: the phase the NEW run starts at (2-analysis, 4-decisions, 5-assets, 6-render); the phases before it are reused from this run. None = a person chooses later"
     },
     "review_id": {
       "description": "the document id",
