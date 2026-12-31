@@ -666,3 +666,19 @@ def test_no_publish_or_delete_routes_exist() -> None:
 
     source = Path(app_module.__file__).read_text(encoding="utf-8")
     assert "write_bytes" not in source and "output" not in source.replace("outputs", "")
+
+
+def test_run_path_only_builds_same_site_paths_from_well_formed_ids() -> None:
+    from review_ui.runs import run_path
+
+    assert run_path("abc123-rp-01.x") == "/runs/abc123-rp-01.x"
+    for bad in (
+        "abcdef\n",
+        "//evil.example",
+        "/\\evil.example",
+        "https://evil.example/x",
+        "ab",
+        "a b c d e f",
+    ):
+        with pytest.raises(ValueError):
+            run_path(bad)
