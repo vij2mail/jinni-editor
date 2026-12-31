@@ -778,14 +778,6 @@ def test_a_failed_final_qc_blocks_approval_and_a_reprocess_makes_a_new_run(
     c.check_never_overwritten(old_snap)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="GAP found by this test: review-ui counts ANY approve record of the render as "
-    "approved (runs.RunView.approved), even one the approval node refused (review_actions outcome "
-    "'refused'): it then signs a download of the work-bucket render and stops offering reprocess. "
-    "Not reachable through review-ui's own form today (it refuses that approve); remove this xfail "
-    "when review-ui reads review_actions.",
-)
 def test_a_refused_approve_never_unlocks_download_or_blocks_reprocess(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
