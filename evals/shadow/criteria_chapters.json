@@ -1,0 +1,22 @@
+{
+ "_about": "Acceptance criteria for the #29 node (chapters + sun sign), fixed BEFORE its first paid evaluation (Dec 30, 2026). Same dev / held-out split as #30 (held-out: run once, frozen node, no tuning). Shadow mode until the owner approves results that pass on BOTH sets. Reviewed chapters = the reviewed info cards' (start, title).",
+ "node_version": "chapters-v1",
+ "sign": {
+  "correct_all": true,
+  "panel_start_tol_s": 3.0,
+  "panel_within_tol_min": 0.9
+ },
+ "chapters": {
+  "start_tol_s": 5.0,
+  "recall_min": 0.85,
+  "precision_min": 0.8,
+  "median_start_error_max_s": 3.0,
+  "title_agreement_min": 0.6,
+  "_measures": "chapter starts matched one-to-one within start_tol_s (nearest first); title agreement = matched pairs whose titles share >= 50% of their words (years ignored); set values pool the set's chapters",
+  "_ceiling": "with perfect answers (each reviewed card quoted at its start) the pipeline scores recall 0.99, precision 1.00, median start error 0.0 s, title agreement 1.00; panel within 3 s on 10 of 11 (Libra's reviewed panel sits 26 s from the nearest word: a pause)"
+ },
+ "operational": {
+  "valid_json_all": true,
+  "max_usd_total": 3.0
+ }
+}

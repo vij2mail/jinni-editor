@@ -1,0 +1,65 @@
+/* review-ui: mobile first (one column on a phone), wider cards on larger screens. No scripts. */
+:root {
+  --bg: #faf8f5; --fg: #1d1a17; --muted: #6b645c; --card: #fff; --line: #e6e0d8;
+  --ok: #1f7a3d; --warn: #9a6a00; --bad: #b3261e; --accent: #6b3fa0;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #151311; --fg: #f1ece6; --muted: #a59d94; --card: #1f1c19; --line: #35302b; --accent: #b591e0; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+a { color: var(--accent); }
+main { padding: 12px; max-width: 760px; margin: 0 auto; }
+h1 { font-size: 1.3rem; margin: 8px 0 4px; word-break: break-word; }
+h2 { font-size: 1.05rem; margin: 0 0 8px; }
+h3 { font-size: 1rem; margin: 0 0 6px; }
+.top { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); background: var(--card); position: sticky; top: 0; }
+.brand { font-weight: 700; text-decoration: none; color: var(--fg); }
+.who { font-size: .8rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 55%; }
+.foot { text-align: center; color: var(--muted); font-size: .8rem; padding: 16px 12px 28px; }
+.muted { color: var(--muted); }
+.small { font-size: .875rem; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .8rem; word-break: break-all; }
+.detail { white-space: pre-wrap; word-break: break-word; margin-top: 4px; }
+.quote { font-style: italic; margin-top: 2px; white-space: pre-wrap; }
+.cards { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin: 0 0 12px; }
+.cards .card { margin: 0; }
+.cardlink { display: block; color: inherit; text-decoration: none; }
+.title { font-weight: 600; word-break: break-word; }
+.row { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
+.badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: .75rem; font-weight: 600; background: var(--line); color: var(--fg); }
+.s-awaiting_approval, .q-PASS, .p-done, .s-approved { background: #d8f0df; color: var(--ok); }
+.s-running, .s-queued, .p-started { background: #e4dcf3; color: var(--accent); }
+.s-waiting, .q-WARN, .p-held { background: #f7ebc9; color: var(--warn); }
+.s-failed, .s-rejected, .s-spend_cap, .q-FAIL, .p-failed { background: #f6d8d5; color: var(--bad); }
+.q-ACCEPTED { background: #dbe9f6; color: #1d4f80; }
+.notice { padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); }
+.notice.ok { border-color: var(--ok); }
+.notice.bad { border-color: var(--bad); }
+.hold { border-color: var(--warn); border-width: 2px; }
+.fail { border-color: var(--bad); border-width: 2px; }
+.holdbox + .holdbox { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 10px; }
+.moments { padding-left: 20px; margin: 6px 0 0; }
+.moments li { margin-bottom: 10px; }
+.problems { padding-left: 18px; color: var(--bad); }
+.player { width: 100%; max-height: 70vh; background: #000; border-radius: 8px; }
+.checks, .phases, .history { list-style: none; padding: 0; margin: 0; }
+.checks li, .phases li, .history li { padding: 6px 0; border-bottom: 1px solid var(--line); }
+.checks li:last-child, .phases li:last-child, .history li:last-child { border-bottom: 0; }
+.still { margin: 10px 0 0; }
+.still img { width: 100%; height: auto; border-radius: 6px; border: 1px solid var(--line); }
+.act { display: grid; gap: 8px; padding: 10px 0; border-top: 1px solid var(--line); }
+.act:first-of-type { border-top: 0; }
+label { display: grid; gap: 4px; font-size: .9rem; }
+label.check { display: flex; align-items: center; gap: 8px; }
+textarea { width: 100%; font: inherit; padding: 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
+input[type=checkbox] { width: 22px; height: 22px; }
+.button { display: inline-block; text-align: center; min-height: 44px; padding: 10px 16px; border-radius: 10px; border: 1px solid var(--accent); background: var(--card); color: var(--accent); font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; }
+.button.ok { background: var(--ok); border-color: var(--ok); color: #fff; }
+.button.bad { border-color: var(--bad); color: var(--bad); }
+@media (min-width: 720px) {
+  main { padding: 20px; }
+  .cards { grid-template-columns: 1fr 1fr; }
+}

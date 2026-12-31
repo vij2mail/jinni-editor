@@ -18,6 +18,26 @@ class VideoStatus(StrEnum):
     REJECTED = "rejected"
     FAILED = "failed"
     RETIRED = "retired"  # its run was stopped on purpose (a test, a superseded run)
+    DELIVERED = "delivered"  # the approved render is in the output bucket (M5-05), SHA-256 verified
+
+
+class DeliveryRecord(BaseModel):
+    """One delivered render (M5-05): the approved file, copied create-only into
+    ``<project>-shree-output/<video_id>/completed/`` and verified by SHA-256 after the copy.
+
+    Written once to the run's work folder (``delivery/delivered.json``) and mirrored on
+    ``orchestrations/{run}`` and ``videos/{id}`` (the work bucket forgets after 30 days, these do not)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    run_id: str
+    review_id: str = Field(description="the approve record (reviews/{review_id}) this delivery follows")
+    approved_by: str
+    uri: str = Field(description="gs:// URI of the delivered render in the output bucket")
+    sha256: Sha256
+    bytes: int = Field(ge=0)
+    report_uri: str | None = Field(default=None, description="the delivery report next to it")
+    at: datetime
 
 
 class VideoDoc(BaseModel):
@@ -33,6 +53,9 @@ class VideoDoc(BaseModel):
     )
     status_detail: str | None = Field(
         default=None, description="why, for people (e.g. the permanent failure)"
+    )
+    delivery: DeliveryRecord | None = Field(
+        default=None, description="the delivered render of the current run, once delivered (M5-05)"
     )
     created_at: datetime
     updated_at: datetime
@@ -64,6 +87,10 @@ class OrchestrationState(StrEnum):
     FAILED = "failed"
     SPEND_CAP = "spend_cap"
     RETIRED = "retired"  # retired on purpose (a smoke test, a superseded run): never advanced again
+    APPROVED = "approved"  # approved (M5-03); delivery not finished yet (the sweep retries it)
+    DELIVERED = "delivered"  # the approved render is in the output bucket, verified (M5-05)
+    REJECTED = "rejected"  # the reviewer rejected the render; notes in detail. Nothing more happens
+    REPROCESSED = "reprocessed"  # a reviewer asked for it again: a NEW run continues (detail names it)
 
 
 class OrchestrationDoc(BaseModel):
@@ -88,6 +115,7 @@ class OrchestrationDoc(BaseModel):
     execution: str | None = None
     detail: str | None = None
     cost_usd: float = Field(default=0, ge=0)
+    delivery: DeliveryRecord | None = Field(default=None, description="set once delivered (M5-05)")
     updated_at: datetime
 
 

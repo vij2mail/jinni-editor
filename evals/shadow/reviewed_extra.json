@@ -1,10 +1,82 @@
 {
-  "_about": "Reviewed decisions for recordings without a scripts/dev/decisions file (times only, no transcript). Cancer: the approved v3 package (contracts/tests/fixtures/806f84b8.../plan_v3.json notes): one confirmed retake, five protected card-handling spans.",
-  "806f84b81b9a403ba2d08a430cd56f2c": {
-    "retakes": [{"start": 94.75, "end": 99.65, "reason": "singles ... restarted (v3, confirmed)"}],
-    "card_drawing": [
-      {"start": 107.5, "end": 163.0}, {"start": 576.0, "end": 600.0}, {"start": 626.0, "end": 630.0},
-      {"start": 729.8, "end": 732.6}, {"start": 780.5, "end": 785.5}
-    ]
+ "_about": "Reviewed decisions for recordings without a scripts/dev/decisions file (times only, no transcript). Cancer: the approved v3 package (contracts/tests/fixtures/806f84b8.../plan_v3.json notes): one confirmed retake, five protected card-handling spans. Cards (start, title) and the sun-sign panel come from the approved effects-plan_v3.json.",
+ "806f84b81b9a403ba2d08a430cd56f2c": {
+  "retakes": [
+   {
+    "start": 94.75,
+    "end": 99.65,
+    "reason": "singles ... restarted (v3, confirmed)"
+   }
+  ],
+  "card_drawing": [
+   {
+    "start": 107.5,
+    "end": 163.0
+   },
+   {
+    "start": 576.0,
+    "end": 600.0
+   },
+   {
+    "start": 626.0,
+    "end": 630.0
+   },
+   {
+    "start": 729.8,
+    "end": 732.6
+   },
+   {
+    "start": 780.5,
+    "end": 785.5
+   }
+  ],
+  "cards": [
+   {
+    "start": 152.5,
+    "title": "OVERALL ENERGY 2027"
+   },
+   {
+    "start": 194.3,
+    "title": "CAREER"
+   },
+   {
+    "start": 232.8,
+    "title": "BUSINESS & STUDIES"
+   },
+   {
+    "start": 298.95,
+    "title": "HEALTH"
+   },
+   {
+    "start": 342.1,
+    "title": "OBSTACLES"
+   },
+   {
+    "start": 484.3,
+    "title": "LOVE • MARRIED"
+   },
+   {
+    "start": 555.5,
+    "title": "NO CONTACT"
+   },
+   {
+    "start": 588.0,
+    "title": "NO CONTACT • DETAILED"
+   },
+   {
+    "start": 703.3,
+    "title": "NO CONTACT • OUTCOME"
+   },
+   {
+    "start": 820.7,
+    "title": "GUIDANCE 2027"
+   }
+  ],
+  "sign_panel": {
+   "start": 85.5,
+   "title": "KARK • CANCER",
+   "subtitle": "2027",
+   "sign": "cancer"
   }
+ }
 }

@@ -10,8 +10,9 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from difflib import SequenceMatcher
+from typing import Any
 
 from shree_contracts import Pauses, Sentences, Words
 
@@ -42,6 +43,14 @@ class NodeInput:
     sentences: Sentences
     pauses: Pauses
     reading: tuple[float, float]  # reading start .. THANK YOU end card start (protected outside)
+    # what is already decided for this recording (shadow mode: the reviewed decisions), so a node can
+    # keep clear of it: card-drawing spans, B-roll and info cards on screen, the sun-sign panel's start
+    card_drawing: tuple[tuple[float, float], ...] = ()
+    broll: tuple[tuple[float, float], ...] = ()
+    cards: tuple[tuple[float, float], ...] = ()
+    sign_panel_start: float | None = None
+    channel_reference: str = ""  # library channel/reference.md: the only source of contact details
+    broll_clips: tuple[tuple[str, float], ...] = ()  # library B-roll clips: (object name, seconds)
 
     @property
     def pause_spans(self) -> list[tuple[float, float]]:
@@ -110,6 +119,46 @@ class NodeInput:
 
     def pauses_between(self, a: float, b: float) -> list[tuple[float, float]]:
         return [p for p in self.pause_spans if p[0] >= a - 0.05 and p[1] <= b + 0.05]
+
+
+CARD_DEFAULT_S = 10.0  # the plan builder's default for a card without a duration (3 lines; 9 s for fewer)
+PANEL_S = 8.5  # the sun-sign panel's time on screen (shree_media.plan.place)
+
+
+def card_seconds(card: Any) -> float:
+    """How long a reviewed info card is on screen (the plan builder's rule)."""
+    lines = card.get("lines", []) if isinstance(card, dict) else card.lines
+    dur = card.get("duration") if isinstance(card, dict) else card.duration
+    return float(dur or (CARD_DEFAULT_S if len(lines) >= 3 else 9.0))
+
+
+def with_decided(inp: NodeInput, decisions: Any, channel_reference: str = "") -> NodeInput:
+    """``inp`` plus what is decided for the recording (an ``EditDecisions`` or its JSON dict)."""
+    d = decisions if isinstance(decisions, dict) else decisions.model_dump()
+    panel = d.get("sign_panel") or {}
+    return replace(
+        inp,
+        card_drawing=tuple(sorted((float(c["start"]), float(c["end"])) for c in d.get("card_drawing", []))),
+        broll=tuple(
+            sorted(
+                (
+                    float(b["phrase_start"]),
+                    min(float(b["sentence_end"]), float(b["phrase_start"]) + float(b["clip_duration"])),
+                )
+                for b in d.get("broll", [])
+            )
+        ),
+        cards=tuple(
+            sorted((float(c["start"]), float(c["start"]) + card_seconds(c)) for c in d.get("cards", []))
+        ),
+        sign_panel_start=float(panel["start"]) if panel.get("start") is not None else None,
+        channel_reference=channel_reference or inp.channel_reference,
+    )
+
+
+def overlaps(a: float, b: float, spans: Sequence[tuple[float, float]]) -> tuple[float, float] | None:
+    """The first of ``spans`` that overlaps ``[a, b)``."""
+    return next(((s, e) for s, e in spans if a < e and s < b), None)
 
 
 def words_similarity(a: Sequence[str], b: Sequence[str]) -> float:

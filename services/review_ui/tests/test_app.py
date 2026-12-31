@@ -1,0 +1,822 @@
+# ruff: noqa: E501
+"""review-ui: IAP on every request, listing, the run page (holds, QC, preview), create-only review records,
+no publish / delete path, read-only on Cloud Storage."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import time
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
+
+import pytest
+import review_ui
+from fastapi.testclient import TestClient
+from google.auth import crypt, jwt
+from review_ui.app import create_app
+from review_ui.iap import IapError, IapVerifier
+from review_ui.settings import Settings, SettingsError
+from shree_contracts import ReviewAction, ReviewDoc
+from shree_orchestrator.fakes import Client
+
+PROJECT = "t"
+WORK = f"{PROJECT}-shree-work"
+V = "a" * 32
+RUN = "auto-aaaaaaaa-11111111"
+P = f"gs://{WORK}/{V}/{RUN}"
+AUD = "/projects/123/locations/us-central1/services/review-ui"
+ORIGIN = {"origin": "http://testserver"}
+NOW = datetime(2026, 12, 30, 12, 0, tzinfo=UTC)
+
+
+# ---- fakes -------------------------------------------------------------------------------------------
+@dataclass(frozen=True)
+class Stat:
+    uri: str
+    bytes: int
+
+
+class MemStore:
+    """In-memory work bucket. review-ui must never write: any write fails the test."""
+
+    def __init__(self) -> None:
+        self.objects: dict[str, bytes] = {}
+        self.writes: list[str] = []
+
+    def put(self, uri: str, data: bytes | dict[str, Any]) -> str:
+        self.objects[uri] = data if isinstance(data, bytes) else json.dumps(data).encode()
+        return uri
+
+    def stat(self, uri: str) -> Stat | None:
+        return Stat(uri, len(self.objects[uri])) if uri in self.objects else None
+
+    def read_bytes(self, uri: str) -> bytes:
+        return self.objects[uri]
+
+    def list(self, prefix: str) -> list[str]:
+        return sorted(u for u in self.objects if u.startswith(prefix))
+
+    def write_bytes(self, uri: str, data: bytes, content_type: str | None = None) -> Stat:
+        self.writes.append(uri)
+        raise AssertionError(f"review-ui wrote to Cloud Storage: {uri}")
+
+
+class FakeSigner:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, int, str | None]] = []
+
+    def sign(
+        self, uri: str, ttl_s: int, *, filename: str | None = None, content_type: str | None = None
+    ) -> str:
+        self.calls.append((uri, ttl_s, filename))
+        return f"https://storage.googleapis.com/signed/{uri[5:]}?ttl={ttl_s}" + (
+            f"&dl={filename}" if filename else ""
+        )
+
+
+def sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def manifest(phase: str, outputs: list[tuple[str, bytes]], store: MemStore, stage: str | None = None) -> None:
+    folder = f"{P}/{phase}" + (f"/{stage}" if stage else "")
+    outs = []
+    for rel, data in outputs:
+        uri = store.put(f"{folder}/attempt-1.0/{rel}", data)
+        outs.append({"uri": uri, "sha256": sha(data), "bytes": len(data)})
+    store.put(f"{folder}/attempt-1.orchestrator.json", {"attempt": 1})
+    store.put(
+        f"{folder}/manifest.json",
+        {
+            "video_id": V,
+            "run_id": RUN,
+            "phase": phase,
+            "job": "render" if phase == "6-render" else "qc",
+            "stage": stage,
+            "attempt": "1.0",
+            "outputs": outs,
+            "seconds": 1.0,
+            "finished_at": NOW.isoformat(),
+        },
+    )
+
+
+RENDER = b"fake mp4 bytes"
+
+
+def qc_report(result: str = "PASS") -> bytes:
+    return json.dumps(
+        {
+            "video": V,
+            "run": RUN,
+            "render": f"{P}/6-render/attempt-1.0/{V}_edited.mp4",
+            "result": result,
+            "checks": [{"name": "integrity", "status": result, "detail": "frames 25590 = plan"}],
+            "stills_sheet": "qc_stills.jpg",
+            "contact_sheet": "qc_contact_sheet.jpg",
+            "crops": [
+                {
+                    "file": "crops/000510_reading-wide_face.jpg",
+                    "moment": "reading-wide",
+                    "region": "face",
+                    "edit_frame": 510,
+                    "source_frame": 985,
+                    "box": [0, 0, 10, 10],
+                }
+            ],
+        }
+    ).encode()
+
+
+class World:
+    def __init__(
+        self, *, render: bool = True, qc: str | None = "PASS", reviewers: frozenset[str] = frozenset()
+    ) -> None:
+        self.db = Client()
+        self.store = MemStore()
+        self.signer = FakeSigner()
+        self.key = make_key()
+        now = NOW
+        self.db.collection("videos").document(V).set(
+            {
+                "video_id": V,
+                "source_uri": f"gs://t-shree-raw/{V}/Leo Jan 2027.mov",
+                "source_sha256": "b" * 64,
+                "status": "awaiting_approval",
+                "current_run": RUN,
+                "step": None,
+                "created_at": now,
+                "updated_at": now,
+            }
+        )
+        self.db.collection("runs").document(RUN).set({"run_id": RUN, "video_id": V, "created_at": now})
+        self.db.collection("orchestrations").document(RUN).set(
+            {
+                "run_id": RUN,
+                "video_id": V,
+                "state": "awaiting_approval",
+                "active": False,
+                "cloud": True,
+                "cost_usd": 4.2,
+                "updated_at": now,
+            }
+        )
+        for phase in ("1-intake", "2-analysis", "4-decisions", "5-assets"):
+            self.store.put(f"{P}/{phase}/manifest.json", {"phase": phase})
+        if render:
+            manifest("6-render", [(f"{V}_edited.mp4", RENDER), ("render_report.json", b"{}")], self.store)
+        if qc:
+            manifest(
+                "7-qc",
+                [
+                    ("qc_report.json", qc_report(qc)),
+                    ("qc_stills.jpg", b"\xff\xd8stills"),
+                    ("qc_contact_sheet.jpg", b"\xff\xd8contact"),
+                    ("crops/000510_reading-wide_face.jpg", b"\xff\xd8crop"),
+                ],
+                self.store,
+            )
+        settings = Settings(project=PROJECT, iap_audience=AUD, reviewers=reviewers)
+        verifier = IapVerifier(AUD, certs=lambda: {"k1": self.key[1]})
+        self.app = create_app(
+            settings, db=self.db, storage=self.store, signer=self.signer, verifier=verifier, now=lambda: NOW
+        )
+        self.client = TestClient(self.app)
+
+    def token(self, email: str = "Owner@Example.com", **over: Any) -> str:
+        return make_token(self.key[0], email=email, **over)
+
+    def get(self, path: str, email: str = "owner@example.com", **kw: Any) -> Any:
+        return self.client.get(
+            path, headers={"x-goog-iap-jwt-assertion": self.token(email)}, follow_redirects=False, **kw
+        )
+
+    def post(
+        self,
+        path: str,
+        data: dict[str, str],
+        email: str = "owner@example.com",
+        headers: dict[str, str] | None = None,
+    ) -> Any:
+        h = {"x-goog-iap-jwt-assertion": self.token(email), **(ORIGIN if headers is None else headers)}
+        return self.client.post(path, data=data, headers=h, follow_redirects=False)
+
+    def reviews(self) -> dict[str, dict[str, Any]]:
+        return self.db.collection("reviews").store
+
+
+def make_key() -> tuple[crypt.Signer, str]:
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from google.auth.crypt import es
+
+    private = ec.generate_private_key(ec.SECP256R1())
+    pem = private.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+    )
+    public = private.public_key().public_bytes(
+        serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
+    )
+    return es.EsSigner.from_string(pem, key_id="k1"), public.decode()
+
+
+def make_token(
+    signer: crypt.Signer,
+    *,
+    email: str = "owner@example.com",
+    aud: str = AUD,
+    iss: str = "https://cloud.google.com/iap",
+    exp_in: int = 600,
+) -> str:
+    now = int(time.time())
+    payload = {
+        "iss": iss,
+        "aud": aud,
+        "email": email,
+        "sub": "accounts.google.com:1",
+        "iat": now,
+        "exp": now + exp_in,
+    }
+    return jwt.encode(signer, payload).decode()
+
+
+# ---- IAP -----------------------------------------------------------------------------------------------
+def test_version() -> None:
+    assert review_ui.__version__ == "0.1.0"
+
+
+def test_every_page_needs_a_valid_iap_assertion() -> None:
+    w = World()
+    other = make_key()
+    bad = {
+        "none": None,
+        "garbage": "not-a-jwt",
+        "wrong audience": make_token(w.key[0], aud="/projects/999/locations/us-central1/services/other"),
+        "wrong issuer": make_token(w.key[0], iss="https://accounts.google.com"),
+        "expired": make_token(w.key[0], exp_in=-3600),
+        "other key": make_token(other[0]),
+    }
+    for path in (
+        "/",
+        f"/runs/{RUN}",
+        f"/runs/{RUN}/download",
+        f"/runs/{RUN}/qc/qc_stills.jpg",
+        "/static/style.css",
+    ):
+        for why, tok in bad.items():
+            headers = {} if tok is None else {"x-goog-iap-jwt-assertion": tok}
+            r = w.client.get(path, headers=headers, follow_redirects=False)
+            assert r.status_code == 401, (path, why)
+            assert "Sign in" in r.text
+    # identity headers other than the signed assertion are never trusted
+    r = w.client.get(
+        "/", headers={"x-goog-authenticated-user-email": "accounts.google.com:owner@example.com"}
+    )
+    assert r.status_code == 401
+    r = w.client.post(
+        f"/runs/{RUN}/review",
+        data={"action": "reprocess", "notes": "x", "reprocess_from": "4-decisions", "confirm_new_run": "yes"},
+        headers=ORIGIN,
+    )
+    assert r.status_code == 401 and not w.reviews()
+    assert w.client.get("/healthz").json() == {"status": "ok"}  # the startup probe only
+
+
+def test_an_rs256_or_unsigned_token_is_refused() -> None:
+    v = IapVerifier(AUD, certs=lambda: {})
+    import base64
+
+    def part(d: dict[str, str]) -> str:
+        return base64.urlsafe_b64encode(json.dumps(d).encode()).decode().rstrip("=")
+
+    unsigned = f"{part({'alg': 'none', 'typ': 'JWT'})}.{part({'email': 'a@b.c'})}."
+    with pytest.raises(IapError, match="ES256"):
+        v(unsigned)
+    with pytest.raises(IapError):
+        v("")
+
+
+def test_keys_are_refetched_once_for_an_unknown_key_id() -> None:
+    signer, public = make_key()
+    fetched: list[int] = []
+
+    def certs() -> dict[str, str]:
+        fetched.append(1)
+        return {} if len(fetched) == 1 else {"k1": public}
+
+    v = IapVerifier(AUD, certs=certs)
+    assert v(make_token(signer, email="A@B.example")).email == "a@b.example"
+    assert len(fetched) == 2
+
+
+def test_reviewers_allowlist_on_top_of_iap() -> None:
+    w = World(reviewers=frozenset({"owner@example.com"}))
+    assert w.get("/").status_code == 200
+    assert w.get("/", email="someone@example.com").status_code == 403
+
+
+def test_dev_bypass_is_explicit_and_refused_on_cloud_run() -> None:
+    with pytest.raises(SettingsError):
+        Settings(project="t")  # neither IAP audience nor dev user: fail closed
+    s = Settings.from_env({"SHREE_PROJECT": "t", "SHREE_REVIEW_DEV_USER": "Dev@Example.com"})
+    assert s.dev_user == "dev@example.com"
+    with pytest.raises(SettingsError, match="Cloud Run"):
+        Settings.from_env(
+            {"SHREE_PROJECT": "t", "SHREE_REVIEW_DEV_USER": "dev@example.com", "K_SERVICE": "review-ui"}
+        )
+    s = Settings.from_env(
+        {"SHREE_PROJECT": "t", "SHREE_IAP_AUDIENCE": AUD, "SHREE_REVIEWERS": "A@x.com, b@y.com"}
+    )
+    assert s.reviewers == {"a@x.com", "b@y.com"} and s.work_bucket == "t-shree-work"
+
+
+def test_security_headers() -> None:
+    w = World()
+    r = w.get(f"/runs/{RUN}")
+    assert "frame-ancestors 'none'" in r.headers["content-security-policy"]
+    assert r.headers["referrer-policy"] == "no-referrer"
+    assert r.headers["cache-control"] == "no-store"
+
+
+# ---- pages -----------------------------------------------------------------------------------------------
+def test_listing_shows_videos_with_status() -> None:
+    w = World()
+    w.db.collection("videos").document("c" * 32).set(
+        {
+            "video_id": "c" * 32,
+            "source_uri": "x/Cancer.mov",
+            "status": "failed",
+            "status_detail": "permanent failure: not a Jinni recording",
+            "current_run": "auto-cccccccc-22222222",
+            "updated_at": datetime(2026, 12, 1, tzinfo=UTC),
+        }
+    )
+    r = w.get("/")
+    assert r.status_code == 200
+    assert "Leo Jan 2027.mov" in r.text and "Ready to review" in r.text and f"/runs/{RUN}" in r.text
+    assert "Cancer.mov" in r.text and "not a Jinni recording" in r.text
+    assert r.text.index("Leo Jan 2027.mov") < r.text.index("Cancer.mov")  # newest first
+    assert "owner@example.com" in r.text  # who is signed in (from the assertion, lower-cased)
+
+
+def test_video_redirects_to_its_current_run() -> None:
+    w = World()
+    r = w.get(f"/videos/{V}")
+    assert r.status_code == 303 and r.headers["location"] == f"/runs/{RUN}"
+    assert w.get("/videos/nothex").status_code == 404
+
+
+def test_run_page_shows_preview_qc_stills_and_actions() -> None:
+    w = World()
+    r = w.get(f"/runs/{RUN}")
+    assert r.status_code == 200
+    render_uri = f"{P}/6-render/attempt-1.0/{V}_edited.mp4"
+    assert w.signer.calls == [(render_uri, 3600, None)]  # preview: short-lived, inline
+    assert f"https://storage.googleapis.com/signed/{render_uri[5:]}?ttl=3600" in r.text
+    assert "integrity" in r.text and "PASS" in r.text
+    for name in ("qc_stills.jpg", "qc_contact_sheet.jpg", "crops/000510_reading-wide_face.jpg"):
+        assert f"/runs/{RUN}/qc/{name}" in r.text
+    assert 'value="approve"' in r.text and 'value="reject"' in r.text and 'value="reprocess"' in r.text
+    assert sha(RENDER) in r.text
+    assert "Download" not in r.text  # not approved yet
+
+
+def test_qc_images_are_streamed_only_when_the_manifest_lists_them() -> None:
+    w = World()
+    r = w.get(f"/runs/{RUN}/qc/qc_stills.jpg")
+    assert (
+        r.status_code == 200 and r.content == b"\xff\xd8stills" and r.headers["content-type"] == "image/jpeg"
+    )
+    assert w.get(f"/runs/{RUN}/qc/crops/000510_reading-wide_face.jpg").content == b"\xff\xd8crop"
+    w.store.put(f"{P}/7-qc/attempt-1.0/secret.jpg", b"not listed")
+    for name in ("secret.jpg", "qc_report.json", "../6-render/attempt-1.0/x.jpg", "%2e%2e/x.jpg"):
+        assert w.get(f"/runs/{RUN}/qc/{name}").status_code == 404, name
+    assert w.get("/runs/no-such-run/qc/qc_stills.jpg").status_code == 404
+
+
+def test_run_page_shows_timing_and_audio_holds_with_moments_and_actions() -> None:
+    w = World(render=False, qc=None)
+    w.store.put(f"{P}/5-assets/manifest.json", b"")  # replaced below: assets is held, so no manifest
+    del w.store.objects[f"{P}/5-assets/manifest.json"]
+    w.store.put(f"{P}/5-assets/attempt-1.orchestrator.json", {"attempt": 1})
+    w.store.put(
+        f"{P}/5-assets/attempt-1.timing-held-task-000.json",
+        {
+            "passed": False,
+            "held": [
+                {
+                    "kind": "squeezed_words",
+                    "start": 61.2,
+                    "end": 61.4,
+                    "reason": "6 words in 0.20 s",
+                    "words": "aapke liye bahut accha samay",
+                    "action": "Listen to the original at 1:01.2-1:01.4 ...",
+                }
+            ],
+        },
+    )
+    w.db.collection("orchestrations").document(RUN).set(
+        {
+            "run_id": RUN,
+            "video_id": V,
+            "state": "failed",
+            "step": "assets",
+            "detail": "permanent failure, not retried: word-timing check held the run",
+            "active": False,
+            "updated_at": NOW,
+        }
+    )
+    r = w.get(f"/runs/{RUN}")
+    assert r.status_code == 200
+    assert "Held: a person must act" in r.text and "Word timing" in r.text
+    assert (
+        "1:01.2-1:01.4" in r.text
+        and "6 words in 0.20 s" in r.text
+        and "aapke liye bahut accha samay" in r.text
+    )
+    assert "Listen to the original at 1:01.2" in r.text and "timing_accepts" in r.text
+    assert "word-timing check held the run" in r.text
+    assert 'value="approve"' not in r.text and 'value="reject"' not in r.text  # nothing rendered to judge
+    assert 'value="reprocess"' in r.text
+    assert not w.signer.calls
+
+    # the same run later: assets passed on attempt 2, render held on audio
+    w.store.put(f"{P}/5-assets/attempt-2.orchestrator.json", {"attempt": 2})
+    w.store.put(f"{P}/5-assets/manifest.json", {"phase": "5-assets"})
+    w.store.put(f"{P}/6-render/attempt-1.orchestrator.json", {"attempt": 1})
+    w.store.put(
+        f"{P}/6-render/attempt-1.audio-held-task-000.json",
+        {
+            "qc": {
+                "passed": False,
+                "problems": ["distortion at 340.0 s: residual -22.1 dB (max -25.0)"],
+                "suggested_rides": [
+                    {
+                        "start": 352.115,
+                        "end": 352.405,
+                        "seconds": 0.19,
+                        "over_ceiling_db": 2.4,
+                        "local_residual_db": -12.0,
+                        "gain_db": -3.4,
+                        "why": "limiting reshapes this moment: listen, then add an audio_ride (gain_db) or an audio_accept to the decisions",
+                    }
+                ],
+            }
+        },
+    )
+    r = w.get(f"/runs/{RUN}")
+    assert "Audio QC" in r.text and "residual -22.1 dB" in r.text and "5:52.1-5:52.4" in r.text
+    assert "gain_db -3.4" in r.text and "audio_ride" in r.text
+    assert "Earlier holds (1)" in r.text  # the timing hold, resolved by attempt 2
+    assert r.text.index("Audio QC") < r.text.index("Earlier holds")
+
+
+def test_permanent_failure_is_shown() -> None:
+    w = World(render=False, qc=None)
+    w.store.put(f"{P}/6-render/shimmer/attempt-1.orchestrator.json", {"attempt": 1})
+    w.store.put(
+        f"{P}/6-render/shimmer/attempt-1.failed-task-003.json",
+        {"error": "IntegrityError: chunk 3 sha256 mismatch"},
+    )
+    r = w.get(f"/runs/{RUN}")
+    assert (
+        "permanent failure" in r.text and "chunk 3 sha256 mismatch" in r.text and "6-render/shimmer" in r.text
+    )
+
+
+def test_unknown_run_is_404() -> None:
+    w = World()
+    assert w.get("/runs/no-such-run").status_code == 404
+    assert w.get("/runs/bad id!").status_code in (404, 405)
+
+
+# ---- actions -------------------------------------------------------------------------------------------
+def test_approve_records_one_create_only_document_and_publishes_nothing() -> None:
+    w = World()
+    r = w.post(
+        f"/runs/{RUN}/review",
+        {"action": "approve", "render_sha256": sha(RENDER), "confirm": "watched", "notes": "lovely"},
+    )
+    assert r.status_code == 303 and r.headers["location"] == f"/runs/{RUN}?done=approve"
+    ((rid, doc),) = w.reviews().items()
+    rec = ReviewDoc.model_validate(doc)
+    assert rid == rec.review_id == f"{RUN}.20261230T120000000000Z.approve"
+    assert (
+        rec.action is ReviewAction.APPROVE and rec.reviewer == "owner@example.com" and rec.notes == "lovely"
+    )
+    assert (
+        rec.render_sha256 == sha(RENDER)
+        and rec.render_uri.endswith(f"{V}_edited.mp4")
+        and rec.qc_result == "PASS"
+    )
+    assert rec.video_id == V and rec.run_id == RUN and rec.at == NOW
+    assert not w.store.writes  # nothing written, copied or published in Cloud Storage
+    assert (
+        w.db.collection("videos").document(V).get().to_dict()["status"] == "awaiting_approval"
+    )  # #42 decides
+
+    # the same moment again: create-only, never overwritten
+    again = w.post(
+        f"/runs/{RUN}/review", {"action": "approve", "render_sha256": sha(RENDER), "confirm": "watched"}
+    )
+    assert again.status_code == 409 and len(w.reviews()) == 1
+
+    # approved: download is offered (short-lived, attachment), no more decisions on this render
+    page = w.get(f"/runs/{RUN}")
+    assert (
+        "Download the approved edit" in page.text
+        and 'value="approve"' not in page.text
+        and 'value="reject"' not in page.text
+    )
+    d = w.get(f"/runs/{RUN}/download")
+    assert d.status_code == 303 and "dl=" in d.headers["location"]
+    assert w.signer.calls[-1] == (rec.render_uri, 600, f"{V}_{sha(RENDER)[:8]}_approved.mp4")
+
+
+def test_create_only_review_never_replaces_a_record() -> None:
+    w = World()
+    w.db.collection("reviews").document(f"{RUN}.20261230T120000000000Z.reprocess").set({"keep": "me"})
+    r = w.post(
+        f"/runs/{RUN}/review",
+        {
+            "action": "reprocess",
+            "notes": "redo the B-roll",
+            "reprocess_from": "4-decisions",
+            "confirm_new_run": "yes",
+        },
+    )
+    assert r.status_code == 409
+    assert w.reviews()[f"{RUN}.20261230T120000000000Z.reprocess"] == {"keep": "me"}
+
+
+def test_approve_needs_qc_pass_confirmation_and_the_render_shown() -> None:
+    w = World()
+    assert (
+        w.post(f"/runs/{RUN}/review", {"action": "approve", "render_sha256": sha(RENDER)}).status_code == 400
+    )  # not ticked
+    assert (
+        w.post(
+            f"/runs/{RUN}/review", {"action": "approve", "render_sha256": "0" * 64, "confirm": "watched"}
+        ).status_code
+        == 409
+    )
+    assert not w.reviews()
+    failed = World(qc="FAIL")
+    r = failed.post(
+        f"/runs/{RUN}/review", {"action": "approve", "render_sha256": sha(RENDER), "confirm": "watched"}
+    )
+    assert r.status_code == 409 and "did not pass" in r.text and not failed.reviews()
+    assert 'value="approve"' not in failed.get(f"/runs/{RUN}").text
+    none = World(qc=None)
+    assert (
+        none.post(
+            f"/runs/{RUN}/review", {"action": "approve", "render_sha256": sha(RENDER), "confirm": "watched"}
+        ).status_code
+        == 409
+    )
+    norender = World(render=False, qc=None)
+    assert (
+        norender.post(
+            f"/runs/{RUN}/review", {"action": "reject", "render_sha256": "", "notes": "x"}
+        ).status_code
+        == 409
+    )
+
+
+def test_reject_and_reprocess_need_notes_and_are_recorded() -> None:
+    w = World(qc="FAIL")
+    assert (
+        w.post(
+            f"/runs/{RUN}/review", {"action": "reject", "render_sha256": sha(RENDER), "notes": "  "}
+        ).status_code
+        == 400
+    )
+    assert w.post(f"/runs/{RUN}/review", {"action": "reprocess"}).status_code == 400
+    assert not w.reviews()
+    r = w.post(
+        f"/runs/{RUN}/review",
+        {"action": "reject", "render_sha256": sha(RENDER), "notes": "B-roll over the card reveal at 4:10"},
+    )
+    assert r.status_code == 303
+    w2 = World(render=False, qc=None)
+    assert w2.post(f"/runs/{RUN}/review", {"action": "reprocess", "notes": "timing fixed"}).status_code == 400
+    assert w2.post(f"/runs/{RUN}/review", {"action": "reprocess", "notes": "timing fixed",
+                                           "reprocess_from": "1-intake"}).status_code == 400  # fmt: skip
+    assert w2.post(f"/runs/{RUN}/review", {"action": "reprocess", "notes": "timing fixed",
+                                           "reprocess_from": "7-qc"}).status_code == 400  # fmt: skip
+    assert not w2.reviews()
+    r = w2.post(f"/runs/{RUN}/review", {"action": "reprocess", "notes": "timing fixed in words.json",
+                                        "reprocess_from": "5-assets", "confirm_new_run": "yes"})  # fmt: skip
+    assert r.status_code == 303
+    rej = ReviewDoc.model_validate(next(iter(w.reviews().values())))
+    rep = ReviewDoc.model_validate(next(iter(w2.reviews().values())))
+    assert rej.action is ReviewAction.REJECT and rej.render_sha256 == sha(RENDER) and rej.qc_result == "FAIL"
+    assert (
+        rep.action is ReviewAction.REPROCESS
+        and rep.render_sha256 is None
+        and rep.notes == "timing fixed in words.json"
+        and rep.reprocess_from == "5-assets"
+        and rep.reprocess_confirmed is True
+        and rep.reprocess_estimate_usd is not None
+        and rep.reprocess_estimate_usd > 0
+    )
+    assert not w.store.writes and not w2.store.writes
+    page = w.get(f"/runs/{RUN}?done=reject")
+    assert (
+        "Recorded: <strong>reject</strong>" in page.text
+        and "B-roll over the card reveal at 4:10" in page.text
+    )
+
+
+def test_forms_from_another_site_are_refused() -> None:
+    w = World()
+    data = {"action": "reprocess", "notes": "x", "reprocess_from": "6-render", "confirm_new_run": "yes"}
+    assert w.post(f"/runs/{RUN}/review", data, headers={"origin": "https://evil.example"}).status_code == 403
+    assert (
+        w.post(
+            f"/runs/{RUN}/review",
+            data,
+            headers={"sec-fetch-site": "cross-site", "origin": "http://testserver"},
+        ).status_code
+        == 403
+    )
+    assert w.post(f"/runs/{RUN}/review", data, headers={}).status_code == 403  # no Origin, no Sec-Fetch-Site
+    assert not w.reviews()
+    assert w.post(f"/runs/{RUN}/review", data, headers={"sec-fetch-site": "same-origin"}).status_code == 303
+
+
+def test_unknown_action_and_oversized_form() -> None:
+    w = World()
+    assert w.post(f"/runs/{RUN}/review", {"action": "publish"}).status_code == 400
+    assert w.post(f"/runs/{RUN}/review", {"action": "delete"}).status_code == 400
+    assert w.post(f"/runs/{RUN}/review", {"action": "reprocess", "notes": "x" * 20000}).status_code == 413
+    assert not w.reviews()
+
+
+def test_download_only_for_an_approved_render() -> None:
+    w = World()
+    assert w.get(f"/runs/{RUN}/download").status_code == 409
+    # an approval of an EARLIER render does not unlock the current one
+    w.db.collection("reviews").document("old").set(
+        ReviewDoc(
+            review_id=f"{RUN}.old.approve",
+            video_id=V,
+            run_id=RUN,
+            action="approve",
+            reviewer="owner@example.com",
+            render_uri=f"{P}/6-render/attempt-0.0/old.mp4",
+            render_sha256="c" * 64,
+            qc_result="PASS",
+            at=NOW,
+        ).model_dump(mode="python")
+    )
+    assert w.get(f"/runs/{RUN}/download").status_code == 409
+    assert all(c[2] is None for c in w.signer.calls)  # only inline previews were signed
+
+
+def test_no_publish_or_delete_routes_exist() -> None:
+    w = World()
+    methods = {(m, r.path) for r in w.app.routes for m in getattr(r, "methods", set()) or set()}
+    assert {m for m, _ in methods} <= {"GET", "HEAD", "POST"}
+    assert {p for m, p in methods if m == "POST"} == {"/runs/{run_id}/review"}
+    assert not any(word in p for _, p in methods for word in ("publish", "delete", "upload", "deliver"))
+    assert w.client.delete(f"/runs/{RUN}", headers={"x-goog-iap-jwt-assertion": w.token()}).status_code == 405
+    from pathlib import Path
+
+    import review_ui.app as app_module
+
+    source = Path(app_module.__file__).read_text(encoding="utf-8")
+    # read-only on every bucket: it signs GET URLs (work bucket, and the delivered copy in the output
+    # bucket, M5-05) but never writes, copies or rewrites an object
+    assert not any(word in source for word in ("write_bytes", ".copy(", "rewrite", "upload", "delete_blob"))
+
+
+# ---- delivery (M5-05) ----------------------------------------------------------------------------------
+OUTPUT = f"gs://{PROJECT}-shree-output"
+DELIVERED = f"{OUTPUT}/{V}/completed/{V}_{RUN}_edited.mp4"
+
+
+def approve(w: World) -> None:
+    r = w.post(
+        f"/runs/{RUN}/review", {"action": "approve", "render_sha256": sha(RENDER), "confirm": "watched"}
+    )
+    assert r.status_code == 303
+
+
+def test_download_comes_from_the_output_bucket_once_delivered() -> None:
+    """Owner decision Dec 30: once delivery exists, downloads are signed for the OUTPUT bucket copy."""
+    w = World()
+    approve(w)
+    w.get(f"/runs/{RUN}/download")
+    assert w.signer.calls[-1][0] == f"{P}/6-render/attempt-1.0/{V}_edited.mp4"  # approved, not delivered yet
+    w.store.put(DELIVERED, RENDER)  # what delivery writes (create-only, SHA-256 verified)
+    w.db.collection("videos").document(V).update(
+        {
+            "status": "delivered",
+            "delivery": {"run_id": RUN, "uri": DELIVERED, "at": NOW, "sha256": sha(RENDER)},
+        }
+    )
+    d = w.get(f"/runs/{RUN}/download")
+    assert d.status_code == 303 and d.headers["location"].startswith(
+        f"https://storage.googleapis.com/signed/{DELIVERED[5:]}"
+    )
+    assert w.signer.calls[-1] == (DELIVERED, 600, f"{V}_{sha(RENDER)[:8]}_approved.mp4")
+    page = w.get(f"/runs/{RUN}")
+    assert "Delivered on 2026-12-30 12:00 UTC" in page.text and "approved and delivered" in page.text
+    assert "Delivered" in w.get("/").text
+    assert not w.store.writes
+
+
+def test_a_copy_of_another_size_is_not_offered_as_the_delivery() -> None:
+    w = World()
+    approve(w)
+    w.store.put(DELIVERED, b"something else entirely")
+    w.get(f"/runs/{RUN}/download")
+    assert w.signer.calls[-1][0] != DELIVERED
+
+
+def test_reprocess_offers_the_start_phases() -> None:
+    page = World().get(f"/runs/{RUN}").text
+    for value in ("2-analysis", "4-decisions", "5-assets", "6-render"):
+        assert f'value="{value}"' in page
+    assert 'value="1-intake"' not in page and 'value="7-qc"' not in page
+
+
+# ---- owner decisions Dec 30 (16:13): reprocess of stopped runs, rejected runs closed --------------------
+def set_state(w: World, state: str) -> None:
+    w.db.collection("orchestrations").document(RUN).update({"state": state})
+
+
+def test_a_rejected_run_is_closed_no_approve_offered_or_accepted() -> None:
+    w = World()
+    r = w.post(
+        f"/runs/{RUN}/review", {"action": "reject", "render_sha256": sha(RENDER), "notes": "wrong card"}
+    )
+    assert r.status_code == 303
+    page = w.get(f"/runs/{RUN}").text
+    assert 'value="approve"' not in page and 'value="reject"' not in page and "closed" in page
+    assert 'value="reprocess"' in page  # only a NEW run moves on
+    late = w.post(
+        f"/runs/{RUN}/review", {"action": "approve", "render_sha256": sha(RENDER), "confirm": "watched"}
+    )
+    assert late.status_code == 409 and "rejected" in late.text
+    assert len(w.reviews()) == 1
+
+
+@pytest.mark.parametrize("state", ["failed", "rejected", "awaiting_approval"])
+def test_stopped_runs_can_be_reprocessed_with_confirmation_and_an_estimate(state: str) -> None:
+    w = World(render=False, qc=None)
+    set_state(w, state)
+    page = w.get(f"/runs/{RUN}").text
+    assert 'value="reprocess"' in page and "about $" in page and 'name="confirm_new_run"' in page
+    data = {"action": "reprocess", "notes": "retimed the words", "reprocess_from": "4-decisions"}
+    assert w.post(f"/runs/{RUN}/review", data).status_code == 400  # not confirmed
+    assert w.post(f"/runs/{RUN}/review", {**data, "notes": " ", "confirm_new_run": "yes"}).status_code == 400
+    assert not w.reviews()
+    assert w.post(f"/runs/{RUN}/review", {**data, "confirm_new_run": "yes"}).status_code == 303
+    (doc,) = w.reviews().values()
+    assert doc["reprocess_confirmed"] is True and doc["reprocess_estimate_usd"] > 0
+
+
+def test_a_running_run_offers_no_reprocess() -> None:
+    w = World(render=False, qc=None)
+    set_state(w, "running")
+    assert 'value="reprocess"' not in w.get(f"/runs/{RUN}").text
+    data = {"action": "reprocess", "notes": "x", "reprocess_from": "6-render", "confirm_new_run": "yes"}
+    assert w.post(f"/runs/{RUN}/review", data).status_code == 409
+
+
+def test_a_reprocess_over_the_cap_is_refused_before_it_is_recorded() -> None:
+    w = World()
+    w.app = create_app(Settings(project=PROJECT, iap_audience=AUD, max_cost_usd=1.0), db=w.db, storage=w.store,
+                       signer=w.signer, verifier=IapVerifier(AUD, certs=lambda: {"k1": w.key[1]}), now=lambda: NOW)  # fmt: skip
+    w.client = TestClient(w.app)
+    assert "Per-run cap: $1.00" in w.get(f"/runs/{RUN}").text
+    data = {"action": "reprocess", "notes": "x", "reprocess_from": "6-render", "confirm_new_run": "yes"}
+    r = w.post(f"/runs/{RUN}/review", data)
+    assert r.status_code == 409 and "over budget" in r.text and "per-run cap of $1.00" in r.text
+    assert not w.reviews()
+
+
+def test_settings_read_the_cap() -> None:
+    s = Settings.from_env({"SHREE_PROJECT": "p", "SHREE_IAP_AUDIENCE": AUD, "SHREE_MAX_COST_USD": "5"})
+    assert s.max_cost_usd == 5.0
+    assert Settings.from_env({"SHREE_PROJECT": "p", "SHREE_IAP_AUDIENCE": AUD}).max_cost_usd is None
+
+
+def test_run_path_only_builds_same_site_paths_from_well_formed_ids() -> None:
+    from review_ui.runs import run_path
+
+    assert run_path("abc123-rp-01.x") == "/runs/abc123-rp-01.x"
+    for bad in (
+        "abcdef\n",
+        "//evil.example",
+        "/\\evil.example",
+        "https://evil.example/x",
+        "ab",
+        "a b c d e f",
+    ):
+        with pytest.raises(ValueError):
+            run_path(bad)

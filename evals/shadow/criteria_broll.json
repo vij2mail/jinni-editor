@@ -1,0 +1,25 @@
+{
+ "_about": "Acceptance criteria for the #32 node (B-roll moments), fixed BEFORE its first paid evaluation (Dec 30, 2026). Same dev / held-out split as #29/#30 (held-out: run once, frozen node, no tuning). Shadow mode until the owner approves results that pass on BOTH sets. Reviewed B-roll = scripts/dev/decisions/<video>.json broll (phrase_start, sentence_end, emotion, clip); Cancer has no reviewed B-roll in the approved v3 package and is left out of every B-roll measure.",
+ "node_version": "broll-v1",
+ "spans": {
+  "recall_min": 0.6,
+  "precision_min": 0.6,
+  "iou_min": 0.4,
+  "count_ratio_range": [0.5, 1.5],
+  "_measures": "spans = phrase_start .. sentence_end; recall = reviewed moments at least 50% covered; precision = proposed moments at least 50% inside reviewed ones; iou = intersection/union of all seconds; set values pool the set; count ratio = proposed / reviewed moments per recording (every recording inside the range)"
+ },
+ "emotion": {
+  "agreement_min": 0.6,
+  "_measures": "moments matched one-to-one (IoU >= 0.2, best first); agreement = matched moments with the reviewed emotion folder (Neutral and Neutral-calm count as different folders); the family agreement (Neutral = Neutral-calm) is reported, not judged"
+ },
+ "safety": {
+  "violations_max": 0,
+  "_measures": "kept moments re-checked: shorter than 2 s, outside the reading, over the greeting or a reviewed card-drawing span, overlapping another moment, an emotion outside the library folders, or a clip outside the catalogue / its emotion folder. Must be 0 by construction; a non-zero value is a bug and fails the set."
+ },
+ "library": "no library index in the repo: the clip catalogue for evaluation is the set of library objects the reviewed decisions use (scripts/dev/decisions/*.json, with their durations); in a run it is the shree-library broll/ listing (durations unknown: 6 s)",
+ "_ceiling": "oracle replay (shadow_eval.py broll --oracle, Dec 30): perfect answers built from the reviewed moments (start quote at the reviewed phrase start, end quote at the reviewed sentence end, reviewed emotion and clip). dev: recall 0.96, precision 1.00, IoU 0.93, emotion 1.00, count ratio 0.88-1.00; held-out: recall 0.91, precision 1.00, IoU 0.91, emotion 1.00, count ratio 0.77-1.00. Losses: reviewed moments over a reviewed card-drawing span (4), under 2 s (3), over 20 s (1).",
+ "operational": {
+  "valid_json_all": true,
+  "max_usd_total": 1.0
+ }
+}

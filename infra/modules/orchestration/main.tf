@@ -10,7 +10,10 @@
 # - callback-api: run-with-overrides + read-only view on the five jobs only (no project-wide Cloud Run
 #   role, cannot change or delete jobs); work bucket objectViewer + objectCreator (create-only: it can
 #   never overwrite or delete a manifest, an output or an approved file); Firestore datastore.user.
-#   No access to the raw, library or output buckets, Secret Manager or Vertex AI.
+#   Output bucket (M5-05 delivery of an APPROVED render): objectViewer + objectCreator, the same
+#   create-only pair: it copies with if-generation-match=0 and reads the copy back to verify its SHA-256;
+#   it can never replace, delete or make public anything there (public access prevention is enforced).
+#   No access to the raw or library buckets, Secret Manager or Vertex AI.
 # - jinni-events-push / jinni-sweep: run.invoker on callback-api and nothing else. The service has no
 #   public invoker, so only these two identities reach it.
 # - The Pub/Sub service agent: token creator on jinni-events-push only (to mint the push OIDC token),
@@ -67,6 +70,14 @@ resource "google_storage_bucket_iam_member" "callback_work" {
   for_each = toset(local.work_roles)
 
   bucket = var.work_bucket
+  role   = each.value
+  member = local.callback
+}
+
+resource "google_storage_bucket_iam_member" "callback_output" {
+  for_each = toset(local.work_roles) # objectViewer + objectCreator: create-only, no delete or overwrite
+
+  bucket = var.output_bucket
   role   = each.value
   member = local.callback
 }
@@ -157,7 +168,7 @@ resource "google_cloud_run_v2_service" "callback" {
     ignore_changes = [template[0].containers[0].image, client, client_version]
   }
 
-  depends_on = [google_cloud_run_v2_job_iam_member.callback_jobs, google_storage_bucket_iam_member.callback_work]
+  depends_on = [google_cloud_run_v2_job_iam_member.callback_jobs, google_storage_bucket_iam_member.callback_work, google_storage_bucket_iam_member.callback_output]
 }
 
 resource "google_cloud_run_v2_service_iam_member" "invokers" {

@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Videos{% endblock %}
+{% block main %}
+<h1>Videos</h1>
+{% if not videos %}
+<p class="muted">No videos yet. Uploads appear here once intake has verified them.</p>
+{% endif %}
+<ul class="cards">
+{% for v in videos %}
+  <li class="card">
+    {% if v.current_run %}<a class="cardlink" href="/runs/{{ v.current_run }}">{% else %}<div>{% endif %}
+      <div class="row">
+        <span class="badge s-{{ v.status or 'unknown' }}">{{ status_label(v.status) }}</span>
+        <span class="muted small">{{ v.updated_at | when }}</span>
+      </div>
+      <div class="title">{{ v.source_name or v.video_id }}</div>
+      <div class="muted small mono">{{ v.video_id }}</div>
+      {% if v.step %}<div class="small">Step: {{ v.step }}</div>{% endif %}
+      {% if v.status_detail %}<div class="small detail">{{ v.status_detail | truncate(240) }}</div>{% endif %}
+    {% if v.current_run %}</a>{% else %}</div>{% endif %}
+  </li>
+{% endfor %}
+</ul>
+{% endblock %}

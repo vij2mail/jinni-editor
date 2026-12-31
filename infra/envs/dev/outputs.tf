@@ -37,3 +37,8 @@ output "intake_url" {
   description = "intake-api URL (null until intake_image is set)"
   value       = module.ingest.intake_url
 }
+
+output "review_url" {
+  description = "review-ui URL (null until review_image is set)"
+  value       = module.review.review_url
+}

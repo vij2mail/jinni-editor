@@ -1,0 +1,180 @@
+{
+  "$defs": {
+    "Phase": {
+      "enum": [
+        "1-intake",
+        "2-analysis",
+        "3-understand",
+        "4-decisions",
+        "5-assets",
+        "6-render",
+        "7-qc"
+      ],
+      "title": "Phase",
+      "type": "string"
+    },
+    "QcStatus": {
+      "enum": [
+        "PASS",
+        "WARN",
+        "FAIL",
+        "ACCEPTED"
+      ],
+      "title": "QcStatus",
+      "type": "string"
+    },
+    "ReviewAction": {
+      "enum": [
+        "approve",
+        "reject",
+        "reprocess"
+      ],
+      "title": "ReviewAction",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "``reviews/{review_id}`` (schema version 1), written once with Firestore ``create``.",
+  "properties": {
+    "action": {
+      "$ref": "#/$defs/ReviewAction"
+    },
+    "at": {
+      "format": "date-time",
+      "title": "At",
+      "type": "string"
+    },
+    "notes": {
+      "anyOf": [
+        {
+          "maxLength": 4000,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Notes"
+    },
+    "qc_result": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/QcStatus"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "the final QC result (7-qc/qc_report.json) shown with the render"
+    },
+    "render_sha256": {
+      "anyOf": [
+        {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "its SHA-256 from the 6-render manifest: what was approved or rejected",
+      "title": "Render Sha256"
+    },
+    "render_uri": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "the final render (6-render) the reviewer judged, if there was one",
+      "title": "Render Uri"
+    },
+    "reprocess_confirmed": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "reprocess only: the reviewer confirmed explicitly that a NEW, paid run starts (the approval node acts only on confirmed reprocess requests)",
+      "title": "Reprocess Confirmed"
+    },
+    "reprocess_estimate_usd": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "reprocess only: the cost estimate the reviewer was shown",
+      "title": "Reprocess Estimate Usd"
+    },
+    "reprocess_from": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Phase"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "reprocess only: the phase the NEW run starts at (2-analysis, 4-decisions, 5-assets, 6-render); the phases before it are reused from this run. None = a person chooses later"
+    },
+    "review_id": {
+      "description": "the document id",
+      "pattern": "^[A-Za-z0-9._-]{8,160}$",
+      "title": "Review Id",
+      "type": "string"
+    },
+    "reviewer": {
+      "description": "the IAP-verified email of the person who acted",
+      "maxLength": 320,
+      "minLength": 3,
+      "title": "Reviewer",
+      "type": "string"
+    },
+    "run_id": {
+      "maxLength": 64,
+      "minLength": 6,
+      "title": "Run Id",
+      "type": "string"
+    },
+    "schemaVersion": {
+      "default": 1,
+      "maximum": 1,
+      "minimum": 1,
+      "title": "Schemaversion",
+      "type": "integer"
+    },
+    "video_id": {
+      "pattern": "^[0-9a-f]{32}$",
+      "title": "Video Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "review_id",
+    "video_id",
+    "run_id",
+    "action",
+    "reviewer",
+    "at"
+  ],
+  "title": "ReviewDoc",
+  "type": "object"
+}

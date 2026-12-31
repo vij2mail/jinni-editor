@@ -267,6 +267,6 @@ def test_nodes_are_off_unless_listed(monkeypatch: pytest.MonkeyPatch) -> None:
     assert enabled_nodes() == []
     monkeypatch.setenv("SHREE_SHADOW_NODES", "retakes")
     assert enabled_nodes() == ["retakes"]
-    monkeypatch.setenv("SHREE_SHADOW_NODES", "chapters")
+    monkeypatch.setenv("SHREE_SHADOW_NODES", "b-roll-picks")
     with pytest.raises(ValueError, match="unknown"):
         enabled_nodes()
