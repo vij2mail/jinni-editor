@@ -20,3 +20,15 @@ variable "intake_image" {
   type        = string
   default     = null
 }
+
+variable "review_image" {
+  description = "review-ui image (pinned by digest) for the first create; null = not created yet"
+  type        = string
+  default     = null
+}
+
+variable "reviewers" {
+  description = "Emails allowed to open review-ui (IAP access list + the app's allowlist)"
+  type        = list(string)
+  default     = []
+}
