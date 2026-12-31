@@ -1,0 +1,10 @@
+{
+  "_about": "Reviewed decisions for recordings without a scripts/dev/decisions file (times only, no transcript). Cancer: the approved v3 package (contracts/tests/fixtures/806f84b8.../plan_v3.json notes): one confirmed retake, five protected card-handling spans.",
+  "806f84b81b9a403ba2d08a430cd56f2c": {
+    "retakes": [{"start": 94.75, "end": 99.65, "reason": "singles ... restarted (v3, confirmed)"}],
+    "card_drawing": [
+      {"start": 107.5, "end": 163.0}, {"start": 576.0, "end": 600.0}, {"start": 626.0, "end": 630.0},
+      {"start": 729.8, "end": 732.6}, {"start": 780.5, "end": 785.5}
+    ]
+  }
+}
