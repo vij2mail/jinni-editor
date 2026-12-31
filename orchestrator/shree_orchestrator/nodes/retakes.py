@@ -29,7 +29,7 @@ from shree_orchestrator.nodes.llm import Llm, Usage
 from shree_orchestrator.nodes.timeline import NodeInput, shared_share, words_similarity
 
 NODE = "retakes"
-VERSION = "retakes-v1"
+VERSION = "retakes-v2"
 TIER = "pro"
 
 MAX_RETAKE_S = 30.0
@@ -56,14 +56,25 @@ seconds and the pauses between them. You make two judgements; code checks and co
    4-8 words of the take that replaces it (restart_text), give the sentence number where the abandoned
    words are, and a short reason.
 
-2. CARD_DRAWING: every stretch where she handles the cards: the invocation/prayer before a draw,
-   shuffling, selecting, pulling, naming or showing the cards and lucky numbers drawn from them. These
-   stretches are protected (no B-roll over them, the camera stays wide). For each stretch give where it
-   starts and ends: either a quote of its first / last 3-6 words with the sentence number (start_text,
-   end_text), or, when the stretch starts or ends in silence, the pause number (start_pause / end_pause,
-   P<n> in the transcript; use -1 when you quote instead). Include the invocation and the naming of the
-   cards drawn, not the interpretation that follows. Pauses are usually her handling the cards; a card
-   pulled in silence is a stretch of just that pause. Give a short reason.
+2. CARD_DRAWING: EVERY stretch where she handles the cards, long or short. These stretches are protected
+   (no B-roll over them, the camera stays wide), so a missed one is worse than a slightly long one.
+   A reading has several kinds; mark each one separately:
+   - the main spread: invocation/prayer ("please guide ..."), shuffling, the cards placed and named;
+   - a pull for one situation or person: she announces a case ("if you are single / married / in a job /
+     in contact", "your energy", "their feelings", "for the no-contact people") and pulls a card for it;
+   - an obstacle card ("obstacle kya rahega?"), a clarifier or an extra card, partner's signs and lucky
+     numbers drawn from cards;
+   - the guidance card at the end, with its invocation.
+   How a short pull sounds: a short question or announcement, then one or more pauses while she pulls,
+   often short broken fragments ("kya hai ye", "dekhiye", "haan", "ok"), then the card named ("so yahan
+   ... ki energy hai") before she interprets it. Such a pull can be only 2-6 s and fall inside one
+   sentence; it still counts. Most readings have 5-10 stretches, not only the 2-3 big spreads.
+   Span: from the announcement / invocation (or the first pause of the pull) to the naming of the card
+   (or the last pause of the pull); NOT the interpretation that follows. Give where each starts and ends:
+   either a quote of its first / last 2-6 words with the sentence number (start_text, end_text), or, when
+   it starts or ends in silence, the pause number (start_pause / end_pause, P<n> in the transcript; -1
+   when you quote instead). A card pulled in silence is a stretch from that pause to that pause. Give a
+   short reason (which kind of pull).
 
 Answer only with JSON matching the schema."""
 
@@ -132,8 +143,13 @@ class Proposal:
         }  # fmt: skip
 
 
+# v2 (Dec 31, dev-set cycle): short pulls sit in 0.5-1 s pauses, so this node numbers pauses from 0.5 s
+# (the other nodes keep the 1.0 s timeline); prompt and validation use the same numbering.
+PAUSE_S = 0.5
+
+
 def prompt(inp: NodeInput) -> str:
-    return "TRANSCRIPT\n" + inp.timeline() + "\n\nReturn retakes and card_drawing as JSON."
+    return "TRANSCRIPT\n" + inp.timeline(PAUSE_S) + "\n\nReturn retakes and card_drawing as JSON."
 
 
 def propose(inp: NodeInput, llm: Llm) -> Proposal:
@@ -224,7 +240,7 @@ def validate_card_drawing(
     spans: list[TimeSpan] = []
     rejected: list[dict[str, Any]] = []
     ws = inp.words.words
-    tp = inp.timeline_pauses()
+    tp = inp.timeline_pauses(PAUSE_S)
 
     def pause(n: object) -> tuple[float, float] | None:
         return tp[n] if isinstance(n, int) and 0 <= n < len(tp) else None

@@ -117,3 +117,18 @@ def test_the_meter_counts_failed_calls_never_as_free() -> None:
         "worst case (usage unknown)",
     ]
     assert meter.spent_usd == round(0.006 + 0.244 + 0.29, 6)
+
+
+def test_the_recorder_never_drops_or_replaces_an_answer(tmp_path: Any) -> None:
+    """Dec 31: a second paid run's answers were silently dropped because the first run's were saved."""
+    import json
+
+    from shree_orchestrator.nodes.llm import Recorder, prompt_key
+
+    first, second = LlmAnswer({"n": 1}, "m", Usage(1, 1, 0.1)), LlmAnswer({"n": 2}, "m", Usage(1, 1, 0.2))
+    rec = Recorder(Script(first, second), tmp_path)
+    for _ in range(2):
+        rec.generate_json(tier="pro", system="S", prompt="P", schema={})
+    key = prompt_key("S", "P")
+    assert json.loads((tmp_path / f"{key}.json").read_text())["data"] == {"n": 1}
+    assert json.loads((tmp_path / f"{key}.2.json").read_text())["data"] == {"n": 2}

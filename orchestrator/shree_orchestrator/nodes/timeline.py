@@ -60,17 +60,16 @@ class NodeInput:
         a, b = self.reading
         return [(k, s) for k, s in enumerate(self.sentences.sentences) if a - 0.5 <= s.start < b]
 
-    def timeline_pauses(self) -> list[tuple[float, float]]:
-        """The pauses >= TIMELINE_PAUSE_S inside the reading, in order: the timeline's P<n>."""
+    def timeline_pauses(self, min_pause_s: float = TIMELINE_PAUSE_S) -> list[tuple[float, float]]:
+        """The pauses >= ``min_pause_s`` inside the reading, in order: the timeline's P<n>."""
         a, b = self.reading
-        return [
-            p for p in sorted(self.pause_spans) if a <= p[0] and p[1] <= b and p[1] - p[0] >= TIMELINE_PAUSE_S
-        ]
+        return [p for p in sorted(self.pause_spans) if a <= p[0] and p[1] <= b and p[1] - p[0] >= min_pause_s]
 
-    def timeline(self) -> str:
-        """Numbered sentences with times, and the numbered pauses >= TIMELINE_PAUSE_S where they fall."""
+    def timeline(self, min_pause_s: float = TIMELINE_PAUSE_S) -> str:
+        """Numbered sentences with times, and the numbered pauses >= ``min_pause_s`` where they fall (a node
+        that numbers pauses must validate with the same ``min_pause_s``)."""
         lines = [f"READING {self.reading[0]:.1f}-{self.reading[1]:.1f} s (outside it: protected, never cut)"]
-        pauses = list(enumerate(self.timeline_pauses()))
+        pauses = list(enumerate(self.timeline_pauses(min_pause_s)))
         k_p = 0
         for k, s in self.reading_sentences():
             while k_p < len(pauses) and pauses[k_p][1][0] < s.start - 0.05:  # type: ignore[attr-defined]
