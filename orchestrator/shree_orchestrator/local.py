@@ -45,6 +45,9 @@ class LocalJobs:
     #: what the stub qc-job preflight reports per check
     preflight: dict[str, str] = field(default_factory=lambda: {"rules": "PASS", "cut": "PASS"})
     final_qc: str = "PASS"  # what the stub qc-job final stage reports
+    #: where the tasks publish their JobEvents (e.g. one shared ``MemoryEvents`` that a test pushes through
+    #: callback-api); None = a fresh MemoryEvents per task, as before
+    events: Any = None
     _held: dict[str, JobArgs] = field(default_factory=dict)
 
     def start(self, args: JobArgs) -> str:
@@ -74,7 +77,8 @@ class LocalJobs:
         ok = failed = 0
         for index in range(args.task_count):
             try:
-                run_task(args, self._work(args), storage=self.storage, status=status, events=MemoryEvents(),
+                run_task(args, self._work(args), storage=self.storage, status=status,
+                         events=self.events if self.events is not None else MemoryEvents(),
                          task=TaskEnv(index=index, attempt=0, count=args.task_count))  # fmt: skip
                 ok += 1
             except Exception:
@@ -117,7 +121,11 @@ class LocalJobs:
                     "status": "PASS",
                     "detail": "1920x1080 yuv420p bt709/bt709/bt709/tv",
                 }
-                (out / "qc_report.json").write_text(json.dumps({"result": self.final_qc, "checks": [fmt]}))
+                # a valid QcReport (review-ui reads it); render: what it judged
+                render = f"{args.work_prefix}/{Phase.RENDER.value}/manifest.json"
+                report = {"video": args.video_id, "run": args.run_id, "render": render,
+                          "result": self.final_qc, "checks": [fmt]}  # fmt: skip
+                (out / "qc_report.json").write_text(json.dumps(report))
             elif args.job is JobName.QC:
                 for name, result in self.preflight.items():
                     (out / f"{name}.json").write_text(json.dumps({"result": result}))
