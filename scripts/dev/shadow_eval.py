@@ -35,6 +35,7 @@ import json
 import sys
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 from shree_contracts import AsrTranscript, Pauses
 from shree_contracts.analysis import Pause
@@ -42,7 +43,7 @@ from shree_media.align import CLOUD, align
 from shree_media.plan.sentences import build_sentences
 from shree_orchestrator.nodes import broll, card_text, chapters, retakes
 from shree_orchestrator.nodes.facts import facts_of, spoken
-from shree_orchestrator.nodes.llm import RecordedLlm, Recorder, VertexGemini, price_for, prompt_key
+from shree_orchestrator.nodes.llm import Metered, RecordedLlm, Recorder, VertexGemini, price_for, prompt_key
 from shree_orchestrator.nodes.score import (
     broll_score,
     cards_score,
@@ -79,7 +80,9 @@ def judge_chapters(cases: dict) -> dict:  # type: ignore[type-arg]
         for v in vals
     ]
     out["panel_within_tol"] = round(sum(within) / len(within), 3) if within else 0.0
-    out["panel_ok"] = out["panel_within_tol"] >= c["sign"]["panel_within_tol_min"]
+    out["panel_misses"] = len(within) - sum(within)
+    # owner decision Dec 31: at most one panel timing miss per set (the Libra exception), sign 100% correct
+    out["panel_ok"] = bool(within) and out["panel_misses"] <= c["sign"]["panel_misses_max"]
     rev = sum(v["chapters"]["reviewed"] for v in vals)
     prop = sum(v["chapters"]["proposed"] for v in vals)
     mat = sum(v["chapters"]["matched"] for v in vals)
@@ -385,10 +388,26 @@ def _node_input(asr_p: Path, wh_p: Path, pauses: list, duration: float, reading:
     return NodeInput(asr.videoId, words, build_sentences(words, pz), ps, reading)
 
 
-def worst_case_usd(mod: object, inp: NodeInput, price: tuple[float, float], max_output_tokens: int) -> float:
-    """One call's worst case: the prompt at CHARS_PER_TOKEN plus the whole output budget."""
-    chars = len(mod.SYSTEM) + len(mod.prompt(inp)) + len(json.dumps(mod.SCHEMA))  # type: ignore[attr-defined]
-    return (chars / CHARS_PER_TOKEN * price[0] + max_output_tokens * price[1]) / 1e6
+def worst_case_usd(mod: object, inp: NodeInput, price: tuple[float, float], max_output_tokens: int,
+                   input_tokens: int | None = None) -> float:  # fmt: skip
+    """One call's worst case: its input (the counted tokens when known, else the prompt at CHARS_PER_TOKEN)
+    plus the whole output budget. The response schema is added at CHARS_PER_TOKEN either way (CountTokens
+    does not see it)."""
+    schema_tokens = len(json.dumps(mod.SCHEMA)) / CHARS_PER_TOKEN  # type: ignore[attr-defined]
+    if input_tokens is None:
+        prompt_chars = len(mod.SYSTEM) + len(mod.prompt(inp))  # type: ignore[attr-defined]
+        n_in = prompt_chars / CHARS_PER_TOKEN + schema_tokens
+    else:
+        n_in = input_tokens + schema_tokens
+    return (n_in * price[0] + max_output_tokens * price[1]) / 1e6
+
+
+def count_tokens(gem: Any, mod: Any, cases: list[tuple[str, NodeInput]]) -> dict[str, int]:
+    """Exact input tokens per call from Vertex CountTokens (free, no generation)."""
+    return {
+        name: gem.count_tokens(tier=mod.TIER, system=mod.SYSTEM, prompt=mod.prompt(inp))
+        for name, inp in cases
+    }
 
 
 def _reviewed_keys(video: str) -> set[str]:
@@ -437,6 +456,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--thinking-level", default=None, help="Gemini 3 thinking level, e.g. MEDIUM (default: model's)"
     )
+    ap.add_argument(
+        "--count-tokens",
+        action="store_true",
+        help="with --project: count each prompt's real input tokens (free, no generation), print the real worst case, stop",
+    )
     ap.add_argument("--only", nargs="*", help="case names to run")
     ap.add_argument("--out", type=Path)
     a = ap.parse_args(argv)
@@ -455,6 +479,9 @@ def main(argv: list[str] | None = None) -> int:
         cases = [(n, prepare(a.node, i, _reviewed(i.video_id))) for n, i in cases if n not in skipped]
         if skipped:
             print(f"left out (no reviewed {a.node} data): {', '.join(skipped)}")
+    if a.count_tokens and not a.project:
+        print("--count-tokens needs --project (CountTokens is free; nothing is generated)", file=sys.stderr)
+        return 2
     if a.oracle and a.node not in ORACLES:
         print(f"--oracle is for {', '.join(ORACLES)}", file=sys.stderr)
         return 2
@@ -481,7 +508,20 @@ def main(argv: list[str] | None = None) -> int:
                   file=sys.stderr)  # fmt: skip
             return 2
         gem = VertexGemini(a.project, thinking_level=a.thinking_level, max_output_tokens=a.max_output_tokens)
+        print(
+            f"estimated worst case: ${sum(worst.values()):.2f} for {len(cases)} calls (chars/{CHARS_PER_TOKEN:g})"
+        )
+        # the real prompt sizes (free) decide the budget, not the character estimate
+        counted = count_tokens(gem, mod, cases)
+        for name, inp in cases:
+            chars = len(mod.SYSTEM) + len(mod.prompt(inp))
+            real = worst_case_usd(mod, inp, price, a.max_output_tokens, counted[name])
+            print(f"{name:26s} input {counted[name]:7d} tokens ({chars / max(counted[name], 1):.2f} chars/token)"
+                  f"  worst ${real:.4f} (estimate ${worst[name]:.4f})")  # fmt: skip
+            worst[name] = max(worst[name], real)  # never lower than the estimate
         print(f"worst case: ${sum(worst.values()):.2f} for {len(cases)} calls (cap ${a.max_usd:.2f})")
+        if a.count_tokens:
+            return 0 if sum(worst.values()) <= a.max_usd else 3
         if sum(worst.values()) > a.max_usd:
             print(
                 "refusing to start: the worst case could exceed the cap (lower --max-usd risk with --only)",
@@ -493,22 +533,24 @@ def main(argv: list[str] | None = None) -> int:
                                    for _, i in cases})  # fmt: skip
     else:
         llm = RecordedLlm(a.replay) if a.replay else Recorder(gem, a.answers)  # type: ignore[arg-type,assignment]
+    # every call is metered, the failed ones too (billed tokens, or the call's worst case when unknown)
+    meter = Metered(llm)
     summary: dict = {"node": mod.VERSION, "fingerprint": node_fingerprint(a.node), "set": a.set, "cases": {}}  # type: ignore[type-arg]
-    spent = 0.0
     for name, inp in cases:
-        if a.project and spent + worst[name] > a.max_usd:
+        if a.project and meter.spent_usd + worst[name] > a.max_usd:
             print(
-                f"stopping before {name}: spent ${spent:.4f}, one more call could exceed the cap",
+                f"stopping before {name}: spent ${meter.spent_usd:.4f}, one more call could exceed the cap",
                 file=sys.stderr,
             )
             break
+        meter.unknown_cost_usd = worst.get(name, 0.0) if a.project else 0.0  # replays cost nothing
+        first = len(meter.calls)
         try:
-            p = mod.propose(inp, llm)
+            p = mod.propose(inp, meter)
         except Exception as e:
-            summary["cases"][name] = {"error": f"{type(e).__name__}: {e}"[:300]}
+            summary["cases"][name] = {"error": f"{type(e).__name__}: {e}"[:300], "calls": meter.calls[first:]}
             print(f"{name:26s} ERROR {summary['cases'][name]['error']}")
             continue
-        spent += p.usage.cost_usd or 0.0
         rev = _reviewed(inp.video_id)
         rej = [{"kind": r["kind"], "why": r["why"]} for r in p.rejected]
         if a.node == "card-text":
@@ -556,9 +598,18 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{name:26s} [{s['set']:8s}] card IoU {cd['iou']:.2f} recall {cd['recall']:.2f} precision {cd['precision']:.2f}"
               f" | retakes matched {rt['matched']} false {rt['false_cuts']} missed {rt['missed']} | rejected {len(p.rejected)}")  # fmt: skip
     costs = [c["usage"]["cost_usd"] for c in summary["cases"].values() if "usage" in c]
-    print(
-        "cost:", f"unknown (no SHREE_LLM_PRICE_{mod.TIER.upper()})" if None in costs else f"${sum(costs):.4f}"
-    )
+    failed = [c for c in meter.calls if not c["ok"]]
+    summary["spent_usd"] = meter.spent_usd  # every call, failed ones included
+    summary["calls"] = {"total": len(meter.calls), "failed": len(failed)}
+    if a.project:
+        print(
+            f"cost: ${meter.spent_usd:.4f} for {len(meter.calls)} calls ({len(failed)} failed, counted too)"
+        )
+    else:
+        print(
+            "cost:",
+            f"unknown (no SHREE_LLM_PRICE_{mod.TIER.upper()})" if None in costs else f"${sum(costs):.4f}",
+        )
     ok = {k: v for k, v in summary["cases"].items() if "error" not in v}
     judge_fn = {"chapters": judge_chapters, "card-text": judge_card_text, "broll": judge_broll}.get(
         a.node, judge

@@ -253,6 +253,38 @@ def test_shadow_proposal_is_written_next_to_the_reviewed_decisions_which_stay_th
     assert json.loads(st.read_bytes(shadow_uri(ctx, "retakes"))) == rec
 
 
+class FailingLlm:
+    """A billed answer that is not JSON (cut off at the output limit)."""
+
+    def generate_json(self, **kw: Any) -> LlmAnswer:
+        from shree_orchestrator.nodes.llm import LlmError
+
+        raise LlmError("not JSON (finish MAX_TOKENS)", Usage(9000, 12000, 0.276))
+
+
+def test_a_failed_billed_call_still_counts_toward_the_run_cost(tmp_path: Path) -> None:
+    from shree_contracts import Sections
+    from shree_contracts.analysis import FrameSection, SectionKind
+
+    st, prefix = LocalStorage(tmp_path), f"gs://w/{VID}/r3"
+    inp = node_input()
+    secs = Sections(**IDS, fps=30.0, total_frames=3000, sections=[
+        FrameSection(kind=SectionKind.INTRO, start_frame=0, end_frame=100),
+        FrameSection(kind=SectionKind.WELCOME, start_frame=100, end_frame=200),
+        FrameSection(kind=SectionKind.DISCLAIMER, start_frame=200, end_frame=450),
+        FrameSection(kind=SectionKind.READING, start_frame=450, end_frame=2400),
+        FrameSection(kind=SectionKind.END_CARD, start_frame=2400, end_frame=3000)])  # fmt: skip
+    _commit(st, prefix, Phase.INTAKE, {"sections.json": secs.model_dump_json().encode()})
+    _commit(st, prefix, Phase.ANALYSIS, {"words.json": inp.words.model_dump_json().encode(),
+                                         "sentences.json": inp.sentences.model_dump_json().encode(),
+                                         "pauses.json": inp.pauses.model_dump_json().encode()})  # fmt: skip
+    ctx = DecisionContext(VID, "r3", prefix, st)
+    d = ShadowDecisions(Reviewed(), FailingLlm(), nodes=["retakes"]).decide(ctx)
+    assert d is not None and d.decisions.retakes == [] and d.cost_usd == 0.276  # the spend cap sees it
+    rec = json.loads(st.read_bytes(shadow_uri(ctx, "retakes")))
+    assert "MAX_TOKENS" in rec["error"] and rec["calls"][0]["cost_basis"] == "billed tokens"
+
+
 def test_a_failing_node_never_blocks_the_run(tmp_path: Path) -> None:
     st, prefix = LocalStorage(tmp_path), f"gs://w/{VID}/r2"
     ctx = DecisionContext(VID, "r2", prefix, st)  # no analysis at all

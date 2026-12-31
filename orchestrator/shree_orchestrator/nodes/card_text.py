@@ -8,7 +8,7 @@ decides:
 
 * **When**: the card opens where she starts the topic (start quote, found in the words) and stays only
   while she talks about it: until the end quote, the next card, or anything already on screen or
-  protected (card drawing, B-roll: given as input), at most ``DUR_MAX_S``; under ``DUR_MIN_S`` it is
+  protected (card drawing, given as input; B-roll only when ``AVOID_BROLL``), at most ``DUR_MAX_S``; under ``DUR_MIN_S`` it is
   dropped. Never outside the reading.
 * **What**: every line carries a quote of the words it sums up; the quote must be in the transcript
   where she talks about that topic, and every number, month, year, zodiac sign or initial on the line
@@ -47,9 +47,10 @@ MAX_TOPIC_S = 240.0  # a topic's talk (start quote .. end quote) is never longer
 SUPPORT_SLACK_S = 3.0  # a line's quote may start this much before the card
 SHIFT_MAX_S = 1.5  # a start this close before the end of a card-drawing span moves to its end
 MIN_QUOTE_WORDS = 2
-# a card is never on screen with B-roll (brief for #31, Dec 30). The approved edits do put cards over
-# B-roll (41% of the held-out reviewed cards break this or the card-drawing rule): owner decision pending.
-AVOID_BROLL = True
+# Owner decision Dec 31, 2026: non-obstructive info cards MAY be on screen over B-roll (as in the approved
+# edits); they keep their own panel place, so they hide nothing more than over Shree. Never with card drawing.
+# True restores the stricter Dec 30 brief (no card while B-roll is on screen).
+AVOID_BROLL = False
 
 _TITLE_OK = re.compile(r"^[A-Z0-9 •&'\u2019\-/]+$")
 _DEVANAGARI = re.compile(r"[\u0900-\u097f]")
@@ -100,7 +101,7 @@ they see you, your energy, outcome, partner's signs, possible initials, lucky nu
   quote. Lucky numbers, partner's signs and initials: list exactly what she names, joined with " • ".
 - NEVER write contact details, phone numbers, WhatsApp, e-mail addresses, handles, links, or the name of
   any other channel or reader on a card.
-Never put a card where the transcript says NO CARD (card drawing, B-roll already on screen).
+Never put a card where the transcript says NO CARD (card drawing already on screen there).
 
 Examples of the channel's cards (title: lines):
 {chr(10).join(f"  {t}: {' / '.join(ls)}" for t, ls in EXAMPLES)}
@@ -221,7 +222,7 @@ def has_allowed_contact(text: str, allowed: Contacts) -> bool:
 
 
 def busy(inp: NodeInput) -> list[tuple[float, float, str]]:
-    """What a card must never be on screen with: card drawing and B-roll (already decided)."""
+    """What a card must never be on screen with: card drawing (and B-roll when ``AVOID_BROLL``)."""
     out = [(a, b, "card drawing") for a, b in inp.card_drawing]
     if AVOID_BROLL:
         out += [(a, b, "B-roll") for a, b in inp.broll]

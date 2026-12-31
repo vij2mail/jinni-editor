@@ -20,9 +20,10 @@
   "overlap_violations_max": 0,
   "_measures": "kept cards re-checked after validation: any contact detail outside the channel reference, phone/WhatsApp, Bharti Singh / The Divine Tarot (contact_violations), or a card on screen with a reviewed card-drawing span or B-roll, outside the reading, or under 6 s (overlap_violations). Must be 0 by construction; a non-zero value is a bug and fails the set."
  },
- "_ceiling": "oracle replay (shadow_eval.py card-text --oracle, Dec 30): perfect answers built from the reviewed cards (start quote at the reviewed start, end quote at the next reviewed card, each line quoted with the shortest run of <= 12 words in the topic that carries its facts). dev: recall 0.99 (all reviewed 0.90; 70/77 reviewed cards allowed by the rule), precision 1.00, start error 0.0 s, titles 1.00, line F1 0.99, facts recall 0.96, supported 0.995. held-out: recall 0.97 (all reviewed 0.58; 76/127 allowed), precision 1.00, line F1 0.99, facts recall 0.83, supported 0.98. Without the B-roll rule (AVOID_BROLL = False) the all-reviewed recall would be 0.95 dev / 0.76 held-out; the rest are cards shown while cards are drawn.",
+ "_ceiling": "oracle replay (shadow_eval.py card-text --oracle, Dec 31, cards allowed over B-roll): dev recall 0.97 (all reviewed 0.95; 75/77 reviewed cards allowed), precision 1.00, line F1 0.995, facts recall 0.96, supported 0.995; held-out recall 0.96 (all reviewed 0.76; 100/127 allowed), precision 1.00, line F1 0.99, facts recall 0.80, supported 0.98. The cards still not allowed are shown while cards are drawn (kept forbidden). Dec 30 (no cards over B-roll): dev 70/77, held-out 76/127.",
  "operational": {
   "valid_json_all": true,
   "max_usd_total": 3.0
- }
+ },
+ "_owner_decision_dec31": "Non-obstructive info cards are allowed over B-roll (card_text.AVOID_BROLL = False); never during card drawing. Thresholds unchanged."
 }
