@@ -76,6 +76,15 @@ A missing `runs/{run}` document is permanent too (`RunDocMissingError`): create 
 before starting jobs (whisper_parity and cloud_validate do). Every failed task attempt writes
 `attempt-<n>.spent-task-<i>.<a>.json` (its seconds): the cost model and the spend cap count it (no manifest).
 
+LLM nodes (M3-03..06) run in SHADOW mode first (owner decision, Dec 25): `shree_orchestrator.nodes` (model answers
+quotes, code converts them to times and validates); `ShadowDecisions` writes `4-decisions/shadow/<node>.json` next
+to the reviewed decisions, which stay the authority. Off unless `SHREE_SHADOW_NODES` lists a node (paid calls;
+model id `SHREE_LLM_MODEL_PRO`/`_FLASH`, price `SHREE_LLM_PRICE_<TIER>`). Score offline: `scripts/dev/shadow_eval.py` (`--oracle`:
+perfect answers from the reviewed decisions = the pipeline's ceiling). Nodes: `retakes`, `chapters`, `card-text` (#31: every
+number/month/year/sign/initial on a line must be in the words it quotes; contacts only from `channel/reference.md`),
+`broll` (#32: emotion folder + clip from the library `broll/` listing); the last two also get the reviewed card_drawing,
+B-roll, cards and sun-sign panel to keep clear of.
+
 CI (`.github/workflows/ci.yml`): path-filtered jobs `lint`, `unit tests`, `contracts`, `media golden checks`,
 `orchestrator evals`, `docker build (shree-media)`, `terraform`, `security`, all gathered in the one required
 check **`ci-ok`**. Any change under `.github/workflows/` runs every job.
