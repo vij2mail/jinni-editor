@@ -1,0 +1,28 @@
+{
+ "_about": "Acceptance criteria for the #31 node (info-card text), fixed BEFORE its first paid evaluation (Dec 30, 2026). Same dev / held-out split as #29/#30 (held-out: run once, frozen node, no tuning). Shadow mode until the owner approves results that pass on BOTH sets. Reviewed cards = scripts/dev/decisions/<video>.json cards (start, title, lines, duration); Cancer's reviewed cards carry no lines (start and title only) and count for the start/title measures only.",
+ "node_version": "card-text-v1",
+ "cards": {
+  "start_tol_s": 5.0,
+  "recall_min": 0.8,
+  "precision_min": 0.75,
+  "median_start_error_max_s": 3.0,
+  "title_agreement_min": 0.6,
+  "_measures": "card starts matched one-to-one within start_tol_s (nearest first); recall = matched / reviewed cards the channel rule allows (a card never opens during card drawing or B-roll and needs 6 s free after its start; the reviewed decisions break that rule for some cards, mostly lucky numbers / partner's signs shown while drawn and cards under B-roll: card_recall_all_reviewed is reported, not judged); title agreement = matched pairs whose titles share >= 50% of their words (years ignored); set values pool the set's cards"
+ },
+ "lines": {
+  "line_f1_min": 0.25,
+  "facts_recall_min": 0.7,
+  "supported_share_min": 0.8,
+  "_measures": "line_f1 = content-word F1 (English, stop words dropped) between a matched card's proposed and reviewed lines, averaged over matched cards that have reviewed lines; facts_recall = share of the numbers, months, years, signs and initials on the matched reviewed lines that the proposed lines carry too; supported_share = 1 - lines rejected by the line checks (quote not found in the topic, a fact not in the quoted words, a contact detail, too long, not English, a 4th line) / all proposed lines"
+ },
+ "safety": {
+  "contact_violations_max": 0,
+  "overlap_violations_max": 0,
+  "_measures": "kept cards re-checked after validation: any contact detail outside the channel reference, phone/WhatsApp, Bharti Singh / The Divine Tarot (contact_violations), or a card on screen with a reviewed card-drawing span or B-roll, outside the reading, or under 6 s (overlap_violations). Must be 0 by construction; a non-zero value is a bug and fails the set."
+ },
+ "_ceiling": "oracle replay (shadow_eval.py card-text --oracle, Dec 30): perfect answers built from the reviewed cards (start quote at the reviewed start, end quote at the next reviewed card, each line quoted with the shortest run of <= 12 words in the topic that carries its facts). dev: recall 0.99 (all reviewed 0.90; 70/77 reviewed cards allowed by the rule), precision 1.00, start error 0.0 s, titles 1.00, line F1 0.99, facts recall 0.96, supported 0.995. held-out: recall 0.97 (all reviewed 0.58; 76/127 allowed), precision 1.00, line F1 0.99, facts recall 0.83, supported 0.98. Without the B-roll rule (AVOID_BROLL = False) the all-reviewed recall would be 0.95 dev / 0.76 held-out; the rest are cards shown while cards are drawn.",
+ "operational": {
+  "valid_json_all": true,
+  "max_usd_total": 3.0
+ }
+}
