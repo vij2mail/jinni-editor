@@ -15,7 +15,7 @@ from shree_contracts.analysis import Pause, Sentence, Word, WordSource
 from shree_jobs.runtime import LocalStorage
 from shree_orchestrator.decisions import Decided, DecisionContext
 from shree_orchestrator.layout import manifest_uri
-from shree_orchestrator.nodes import retakes
+from shree_orchestrator.nodes import retakes, timeline
 from shree_orchestrator.nodes.llm import LlmAnswer, RecordedLlm, Usage, prompt_key
 from shree_orchestrator.nodes.score import retakes_score, spans_score
 from shree_orchestrator.nodes.shadow import ShadowDecisions, shadow_uri
@@ -143,28 +143,12 @@ def test_card_drawing_spans_come_from_quotes_and_include_the_following_pause() -
 
 def test_a_card_pulled_in_silence_is_given_as_a_numbered_pause() -> None:
     inp = node_input()
-    tp = inp.timeline_pauses(retakes.PAUSE_S)  # the node's own numbering (v2: pauses from 0.5 s)
-    (p0,) = [p for p in tp if p[1] - p[0] > 5]  # the 6 s shuffle
-    n = tp.index(p0)
-    assert f"P{n} pause 6.0 s" in retakes.prompt(inp)
+    (p0,) = [p for p in inp.timeline_pauses() if p[1] - p[0] > 5]  # the 6 s shuffle
+    n = inp.timeline_pauses().index(p0)
+    assert f"P{n} pause 6.0 s" in inp.timeline()
     ans = {"retakes": [], "card_drawing": [_card(start_pause=n, end_pause=n)]}
     (span,) = retakes.propose(inp, llm_for(inp, ans)).card_drawing
     assert (span.start, span.end) == (round(p0[0], 3), round(p0[1], 3))
-
-
-def test_v2_numbers_short_pauses_so_a_quick_pull_can_be_named() -> None:
-    """Dev-set cycle (Dec 31): clarifier / obstacle pulls sit in 0.5-1 s pauses the 1.0 s timeline hid."""
-    inp = node_input()
-    short = [p for p in inp.timeline_pauses(retakes.PAUSE_S) if 0.5 <= p[1] - p[0] < 1.0]
-    assert short and all(
-        p not in inp.timeline_pauses() for p in short
-    )  # new in v2, not in the 1.0 s timeline
-    n = inp.timeline_pauses(retakes.PAUSE_S).index(short[0])
-    assert f"P{n} " in retakes.prompt(inp)
-    # a 0.6 s pull alone is below the 1.0 s minimum span: the validation does not change with v2
-    ans = {"retakes": [], "card_drawing": [_card(start_pause=n, end_pause=n)]}
-    p = retakes.propose(inp, llm_for(inp, ans))
-    assert not p.card_drawing and "long (allowed" in p.rejected[0]["why"]
 
 
 def test_a_card_quote_not_found_falls_back_to_the_sentence_and_says_so() -> None:
@@ -318,3 +302,14 @@ def test_nodes_are_off_unless_listed(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SHREE_SHADOW_NODES", "b-roll-picks")
     with pytest.raises(ValueError, match="unknown"):
         enabled_nodes()
+
+
+def test_retake_detection_is_frozen_at_the_evaluated_v1() -> None:
+    """Owner decision Dec 31, 2026: freeze the retake detection that the paid dev run evaluated. Any change to
+    this module (prompt, schema, thresholds) or to its 1.0 s pause numbering needs a new owner decision."""
+    import hashlib
+
+    src = Path(retakes.__file__).read_bytes()
+    assert retakes.VERSION == "retakes-v1"
+    assert hashlib.sha256(src).hexdigest()[:12] == "474ef4ecc67a"
+    assert "TIMELINE_PAUSE_S = 1.0" in Path(timeline.__file__).read_text(encoding="utf-8")
