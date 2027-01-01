@@ -331,9 +331,16 @@ def judge_broll(cases: dict) -> dict:  # type: ignore[type-arg]
 
 
 def judge(cases: dict) -> dict:  # type: ignore[type-arg]
-    """The criteria applied to one set's results."""
+    """The criteria applied to one set's results.
+
+    Owner decision Dec 31, 2026: retake detection is judged ON ITS OWN (``PASS`` = ``retakes_PASS``);
+    automatic card-drawing detection is parked, its scores are reported against the unchanged thresholds
+    (``card_drawing_automatic_PASS``) but no longer decide the node's verdict."""
     c, out = CRITERIA, {}
-    false_cuts = sum(v["retakes"]["false_cuts"] for k, v in cases.items() if k != "cancer")
+    # a cut that matches no reviewed retake removes her speech on ANY recording, Cancer included (closes
+    # a gap: Dec 31 run 1 proposed a 3 s cut over a natural self-correction in Cancer, uncounted before)
+    false_cuts = sum(v["retakes"]["false_cuts"] for v in cases.values())
+    out["retakes_false_cuts"] = false_cuts
     out["retakes_no_false_cuts"] = false_cuts <= c["retakes"]["false_cuts_max"]
     if "cancer" in cases:
         out["retakes_cancer_matched"] = cases["cancer"]["retakes"]["missed"] == 0
@@ -346,7 +353,7 @@ def judge(cases: dict) -> dict:  # type: ignore[type-arg]
     union = (
         sum(v["card_drawing"]["proposed_s"] + v["card_drawing"]["reviewed_s"] for v in cases.values()) - inter
     )
-    cd = c["card_drawing"]
+    cd = c["card_drawing_automatic"]
     out["card_recall"] = round(hit_r / rev, 3) if rev else 1.0
     out["card_precision"] = round(hit_p / prop, 3) if prop else 1.0
     out["card_iou"] = round(inter / union, 3) if union else 1.0
@@ -357,9 +364,13 @@ def judge(cases: dict) -> dict:  # type: ignore[type-arg]
     out["card_precision_ok"] = out["card_precision"] >= cd["precision_min"]
     out["card_iou_ok"] = out["card_iou"] >= cd["iou_min"]
     out["valid_json_all"] = all("error" not in v for v in cases.values())
-    out["PASS"] = all(
-        v for k, v in out.items() if k.endswith("_ok") or k.startswith("retakes_") or k == "valid_json_all"
+    out["card_drawing_automatic_PASS"] = all(
+        v for k, v in out.items() if k.startswith("card_") and k.endswith("_ok")
     )
+    out["retakes_PASS"] = out["valid_json_all"] and all(
+        v for k, v in out.items() if k.startswith("retakes_") and isinstance(v, bool)
+    )
+    out["PASS"] = out["retakes_PASS"]
     return out
 
 
