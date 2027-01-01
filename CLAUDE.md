@@ -98,8 +98,10 @@ model id `SHREE_LLM_MODEL_PRO`/`_FLASH`, price `SHREE_LLM_PRICE_<TIER>`). Score 
 perfect answers from the reviewed decisions = the pipeline's ceiling). Each paid run keeps its own answers (`.shadow/answers/<node>-<set>-<UTC time>/`);
 the fingerprint covers the node module and `timeline.py`. Owner rules (Dec 31): every shadow node stays OFF in the DEV cloud
 service until its own evaluation passes (`services/callback_api/tests/test_shadow_off.py`); chapters needs 100% correct
-signs and allows ONE sun-sign panel timing miss per set (Libra exception, `evals/shadow/criteria_chapters.json`). Nodes: `retakes` (v2, Dec 31 dev-set cycle: all kinds of card pulls incl. 2-6 s
-clarifier/obstacle/situation pulls, pauses numbered from 0.5 s for this node only), `chapters`, `card-text` (#31: every
+signs and allows ONE sun-sign panel timing miss per set (Libra exception, `evals/shadow/criteria_chapters.json`). Nodes: `retakes` (FROZEN at retakes-v1, owner decision Dec 31: module sha256[:12] 474ef4ecc67a,
+guarded by a test; judged on retakes alone, a false cut fails on ANY recording; automatic card-drawing detection is PARKED,
+its scores are reported against unchanged thresholds but no longer decide; v2's prompt lives in git history, PR #170),
+`chapters`, `card-text` (#31: every
 number/month/year/sign/initial on a line must be in the words it quotes; contacts only from `channel/reference.md`),
 `broll` (#32: emotion folder + clip from the library `broll/` listing); the last two also get the reviewed card_drawing,
 B-roll, cards and sun-sign panel to keep clear of.
