@@ -35,6 +35,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import delivery
 import dev_run
 from dev_run import DECISIONS_DIR, LIBRARY, PROJECT, RAW, REGION, WORK
+from shree_orchestrator.card_drawing import FirestoreCardDrawingReviews, ReviewedCardDrawing
 from shree_orchestrator.decisions import FileDecisions
 from shree_orchestrator.jobs import CloudRunJobs
 from shree_orchestrator.workflow import GateResult, Outcome, RunReport, Workflow
@@ -84,7 +85,10 @@ def build(
     return Workflow(
         storage=storage,  # type: ignore[arg-type]
         jobs=jobs or CloudRunJobs(PROJECT, REGION),  # type: ignore[arg-type]
-        decisions=FileDecisions(DECISIONS_DIR),
+        # the reviewed file; the newest confirmed card-drawing review (review-ui) supplies card_drawing
+        decisions=ReviewedCardDrawing(
+            FileDecisions(DECISIONS_DIR), FirestoreCardDrawingReviews(project=PROJECT)
+        ),
         work_bucket=WORK,
         raw_bucket=RAW,
         library_prefix=LIBRARY,

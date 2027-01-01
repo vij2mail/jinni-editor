@@ -25,7 +25,9 @@ def test_build_targets_dev_with_the_checks(tmp_path: Path) -> None:
     assert flow.library_prefix == "gs://jinni-editor-dev-shree-library"
     assert [n for n, _ in flow.preflight] == ["rules", "cut"] and [n for n, _ in flow.qc] == ["qc"]
     assert flow.render_tasks == 4 and flow.max_cost_usd == 2.0
-    assert flow.decisions.folder == orchestrate.DECISIONS_DIR  # type: ignore[attr-defined]
+    # the reviewed decisions file, with the newest confirmed card-drawing review on top (Dec 31)
+    assert flow.decisions.authority.folder == orchestrate.DECISIONS_DIR  # type: ignore[attr-defined]
+    assert flow.decisions.reviews.project == "jinni-editor-dev"  # type: ignore[attr-defined]
     # QC never passes without the original recording to compare against
     result = flow.qc[0][1]("50438455cd25495ebbaa22239500c9d6", "dev-virgo-50438455")
     assert not result.passed and "--original" in result.summary

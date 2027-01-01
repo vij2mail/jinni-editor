@@ -172,10 +172,12 @@ class LocalStorage:
 
     def path(self, uri: str) -> Path:
         bucket, name = split_uri(uri)
-        p = (self.root / bucket / name).resolve()
-        if not p.is_relative_to(self.root.resolve()):
+        # realpath + prefix check (a form static analysers recognise): the object stays under the root
+        root = os.path.realpath(self.root)
+        p = os.path.realpath(os.path.join(root, bucket, name))
+        if not p.startswith(root + os.sep):
             raise ValueError(f"object name escapes the root: {uri}")
-        return p
+        return Path(p)
 
     def stat(self, uri: str) -> ObjectInfo | None:
         p = self.path(uri)

@@ -106,6 +106,18 @@ number/month/year/sign/initial on a line must be in the words it quotes; contact
 `broll` (#32: emotion folder + clip from the library `broll/` listing); the last two also get the reviewed card_drawing,
 B-roll, cards and sun-sign panel to keep clear of.
 
+Card drawing (owner decision Dec 31, 2026): automatic card-drawing detection is PARKED; spans come from a manual
+review in review-ui (`/runs/{run}/card-drawing`: suggestions from `4-decisions/shadow/retakes.json`, earlier versions
+or the committed spans; add/remove/correct, 1.0-240 s, inside the reading, no overlap; note + "I checked these against
+the video"). Each save is a NEW create-only `card_drawing_reviews/` record (`CardDrawingReview`; newest wins, history
+kept, no delete). When decisions are committed (`ReviewedCardDrawing` in `orchestrate.py`/callback-api, `dev_run
+seed-decisions`, `e2e_dev`) the newest record for the recording supplies `card_drawing` with
+`card_drawing_status: confirmed` + `card_drawing_review`. Reviewed decisions files stay `confirmed` (the default,
+omitted when serialised: legacy bytes and the golden graph unchanged). `unverified` -> the plan builder places NO
+B-roll and NO info cards (noted in plan/effects notes and validation.json; QC WARN, not FAIL) and the card-text and
+broll shadow nodes are skipped (no paid call). Confirmed: B-roll never over a span, and assets-job
+(`Inputs.cards_clear_of_card_drawing=True`; off in the golden tests) skips any info card that would show during one.
+
 CI (`.github/workflows/ci.yml`): path-filtered jobs `lint`, `unit tests`, `contracts`, `media golden checks`,
 `orchestrator evals`, `docker build (shree-media)`, `terraform`, `security`, all gathered in the one required
 check **`ci-ok`**. Any change under `.github/workflows/` runs every job.

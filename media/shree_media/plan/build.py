@@ -5,6 +5,14 @@ Inputs are the analysis contracts (sections, pauses, words), the LLM nodes' deci
 presets; every timing rule is applied here, in code, and the contracts' validators re-check the
 channel rules (B-roll ends with its sentence, nothing on effect-free sections, keyword text never
 over a card or B-roll, edit times consistent with the cut).
+
+Card-drawing gate (owner decision Dec 31, 2026): B-roll and info cards only go where the card-drawing
+timing is confirmed by a person (``EditDecisions.card_drawing_status``). Unverified: NO B-roll and NO
+info cards anywhere in the video, noted in the plan (``OVERLAYS_OFF``); confirmed: B-roll never overlaps a
+card-drawing span, and with ``Inputs.cards_clear_of_card_drawing`` (assets-job sets it) info cards never do
+either (skipped, with the reason). That flag is off by default so the LAPTOP golden graph stays exactly as
+approved (two approved cards sit over card-display spans). Sun-sign panel, subscribe button and keyword
+text are not affected.
 """
 
 from collections.abc import Callable, Sequence
@@ -22,6 +30,8 @@ from shree_media.plan.director import direct
 from shree_media.plan.sentences import SENTENCE_PAUSE_S
 from shree_media.plan.subtitles import build_srt
 from shree_media.plan.timing import Span, edited_duration, snap, to_edit
+
+OVERLAYS_OFF = "overlays disabled: card-drawing timing unverified (no B-roll, no info cards)"
 
 KeywordSize = Callable[[str, str, KeywordStyle], tuple[int, int]]
 
@@ -54,6 +64,9 @@ class Inputs:
     asset_prefix: str = "v"
     # the reading's audio segments (assets-job, M2-13): set -> pro.audio.source for HQ_1080's source audio
     audio_segments: AudioSegments | None = None
+    # owner rule Dec 31, 2026: info cards never during card drawing (assets-job: True). False keeps the
+    # approved golden graph unchanged (its approved cards predate the rule)
+    cards_clear_of_card_drawing: bool = False
 
 
 @dataclass
@@ -62,7 +75,10 @@ class Edit:
     effects: EffectsPlan
     edl: Edl
     srt: str
-    skipped: list[str] = field(default_factory=list)
+    skipped: list[str] = field(default_factory=list)  # B-roll moments not placed, with the reason
+    skipped_cards: list[str] = field(default_factory=list)  # info cards not placed, with the reason
+    overlays: str = "on"  # "on" | "off: card-drawing timing unverified"
+    cards_clear_of_card_drawing: bool = False  # the builder kept info cards off card-drawing spans
 
 
 def _sec(s: Sections, kind: SectionKind) -> Span:
@@ -89,16 +105,28 @@ def build(
     keeps = cut.keep_ranges(duration, fps, cuts)
 
     breaks = [(a, b) for a, b in inp.pauses if b - a >= SENTENCE_PAUSE_S]
-    broll, skipped = place.place_broll(
-        dec.broll,
-        breaks,
-        inp.words.words,
-        keeps,
-        fps,
-        file_of=lambda n, d: f"assets/broll_{n:02d}.mp4",
-        avoid=[(c.start, c.end) for c in dec.card_drawing],
-    )
-    graphics = place.place_cards(dec.cards, keeps, fps, inp.asset_prefix, card_size)
+    skipped_cards: list[str] = []
+    if dec.card_drawing_confirmed:
+        broll, skipped = place.place_broll(
+            dec.broll,
+            breaks,
+            inp.words.words,
+            keeps,
+            fps,
+            file_of=lambda n, d: f"assets/broll_{n:02d}.mp4",
+            avoid=drawing,
+        )
+        graphics = place.place_cards(
+            dec.cards, keeps, fps, inp.asset_prefix, card_size,
+            avoid=drawing if inp.cards_clear_of_card_drawing else (), skipped=skipped_cards,
+        )  # fmt: skip
+    else:  # unverified card-drawing timing: no B-roll, no info cards anywhere
+        broll, graphics = [], []
+        skipped = [f"{d.moment}: {OVERLAYS_OFF}" for d in sorted(dec.broll, key=lambda x: x.phrase_start)]
+        skipped_cards = [
+            f"card {d.title!r}: {OVERLAYS_OFF}" for d in sorted(dec.cards, key=lambda x: x.start)
+        ]
+    overlays_note = "" if dec.card_drawing_confirmed else f" {OVERLAYS_OFF[0].upper()}{OVERLAYS_OFF[1:]}."
     if dec.sign_panel:
         graphics.append(place.place_panel(dec.sign_panel, keeps, fps, inp.asset_prefix))
     if dec.subscribe_at is not None:
@@ -150,7 +178,8 @@ def build(
                         "intro_disclaimer_endcard": "kept exactly as recorded"},
         "audio": {"source": "original audio, trimmed with the same keepRanges", "music": "none added (recording has its own)"},
         "render": {"video": "libx264 preset slow crf 16, yuv420p, original frame rate and resolution", "audio": "AAC 256k 48 kHz"},
-        "notes": f"shree_media plan builder. Reading: {dec.reading}." + (f" Skipped B-roll: {'; '.join(skipped)}." if skipped else ""),
+        "notes": f"shree_media plan builder. Reading: {dec.reading}." + overlays_note + (f" Skipped B-roll: {'; '.join(skipped)}." if skipped and dec.card_drawing_confirmed else "")
+                 + (f" Skipped cards: {'; '.join(skipped_cards)}." if skipped_cards and dec.card_drawing_confirmed else ""),
     }  # fmt: skip
 
     # the pro block (cameras, push-ins, keyword text, chapters, dissolves, grade, voice chain)
@@ -179,11 +208,13 @@ def build(
         notes=(f"Pause trim: silencedetect {cut.TRIM_NOISE_DB:g} dB, pauses >= {cut.TRIM_MIN_PAUSE_S} s shortened "
                f"leaving {cut.KEEP_EACH_SIDE_S} s each side. Protected: opening 0-{r0} s, THANK YOU {end_card}-{duration} s, "
                f"card drawing {', '.join(f'{a}-{b}' for a, b in drawing) or 'none'}. Retakes removed: "
-               f"{', '.join(f'{r.start}-{r.end} ({r.reason})' for r in dec.retakes) or 'none'}."),
+               f"{', '.join(f'{r.start}-{r.end} ({r.reason})' for r in dec.retakes) or 'none'}.{overlays_note}"),
     )  # fmt: skip
     edl = Edl(rows=[_edl_row(r) for r in rows])
     srt = build_srt(inp.words, keeps, (r0, end_card))
-    return Edit(plan=plan, effects=effects, edl=edl, srt=srt, skipped=skipped)
+    return Edit(plan=plan, effects=effects, edl=edl, srt=srt, skipped=skipped, skipped_cards=skipped_cards,
+                overlays="on" if dec.card_drawing_confirmed else "off: card-drawing timing unverified",
+                cards_clear_of_card_drawing=inp.cards_clear_of_card_drawing)  # fmt: skip
 
 
 def _edl_row(r: list[Any]) -> EdlRow:
@@ -196,4 +227,4 @@ def _edl_row(r: list[Any]) -> EdlRow:
     )  # fmt: skip
 
 
-__all__ = ["CardText", "Edit", "Inputs", "build", "snap", "to_edit"]
+__all__ = ["OVERLAYS_OFF", "CardText", "Edit", "Inputs", "build", "snap", "to_edit"]

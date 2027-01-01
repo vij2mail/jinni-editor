@@ -9,6 +9,12 @@
                                     decision Dec 30), the work bucket's render only before that
     POST /runs/{run_id}/review      approve | reject (notes) | reprocess (notes + start phase): one
                                     create-only record
+    GET  /runs/{run_id}/card-drawing  the card-drawing spans to confirm (owner decision Dec 31, 2026:
+                                    automatic detection parked): suggestions, earlier confirmed versions,
+                                    the committed decisions' spans, a preview of the proxy
+    POST /runs/{run_id}/card-drawing  add / remove / correct spans, note + "I checked these against the
+                                    video": a NEW create-only card_drawing_reviews/ record (each save is a
+                                    version; the newest is current; removing a span = a version without it)
     GET  /healthz                   (the only route without IAP: Cloud Run's startup probe)
 
 Rules:
@@ -39,10 +45,21 @@ from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
 from jinja2 import Environment, PackageLoader, select_autoescape
 from pydantic import ValidationError
-from shree_contracts import REPROCESS_PHASES, Phase, ReviewAction, ReviewDoc
+from shree_contracts import (
+    CARD_DRAWING_MAX_S,
+    CARD_DRAWING_MIN_S,
+    REPROCESS_PHASES,
+    CardDrawingReview,
+    CardDrawingSource,
+    Phase,
+    ReviewAction,
+    ReviewDoc,
+)
+from shree_contracts.card_drawing import MAX_SPANS, span_problems
 from shree_orchestrator.budget import budget_refusal
 from shree_orchestrator.layout import Storage
 
+from review_ui import card_drawing as cdr
 from review_ui import runs
 from review_ui.iap import HEADER, IapError, IapVerifier, Identity
 from review_ui.settings import Settings
@@ -51,6 +68,7 @@ from review_ui.signing import GcsSigner, Signer
 log = logging.getLogger("review_ui")
 
 MAX_FORM_BYTES = 16 * 1024
+MAX_CARD_FORM_BYTES = 64 * 1024  # up to MAX_SPANS rows of start/end/reason
 CSP = (
     "default-src 'none'; style-src 'self'; img-src 'self'; media-src https://storage.googleapis.com; "
     "form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
@@ -326,6 +344,104 @@ def create_app(
             return error(request, 409, "This action was already recorded.")
         log.info("review %s: %s on %s by %s", review_id, action.value, run_id, doc.reviewer)
         return RedirectResponse(f"{runs.run_path(view.run_id)}?done={action.value}", status_code=303)
+
+    # ---- card drawing (manual review; owner decision Dec 31, 2026) -----------------------------------
+    def card_view(run_id: str) -> cdr.CardDrawingView | None:
+        if not runs.RUN_ID.fullmatch(run_id):
+            return None
+        doc = deps.db.collection("runs").document(run_id).get()
+        video_id = str((doc.to_dict() or {}).get("video_id", "")) if doc.exists else ""
+        if not runs.VIDEO_ID.match(video_id):
+            return None
+        orch = deps.db.collection("orchestrations").document(run_id).get()
+        state = str((orch.to_dict() or {}).get("state") or "") if orch.exists else ""
+        prefix = f"gs://{deps.settings.work_bucket}/{video_id}/{run_id}"
+        return cdr.load(deps.db, deps.storage, prefix, run_id, video_id, state)
+
+    def card_page(request: Request, view: cdr.CardDrawingView, base: str, rows: list[cdr.Row], *,
+                  code: int = 200, errors: list[str] | None = None, notes: str = "",
+                  done: bool = False) -> HTMLResponse:  # fmt: skip
+        preview = None
+        if view.proxy_uri:
+            preview = deps.signer.sign(view.proxy_uri, deps.settings.preview_ttl_s, content_type="video/mp4")
+        rows = rows[:MAX_SPANS]
+        blanks = [cdr.Row("", "")] * min(cdr.ADD_ROWS, MAX_SPANS + cdr.ADD_ROWS - len(rows))
+        return page(request, "card_drawing.html", code, view=view, base=base, rows=rows, blanks=blanks,
+                    preview=preview, errors=errors or [], notes=notes, done=done,
+                    min_s=CARD_DRAWING_MIN_S, max_s=CARD_DRAWING_MAX_S)  # fmt: skip
+
+    @app.get("/runs/{run_id}/card-drawing", response_class=HTMLResponse)
+    def card_drawing_page(request: Request, run_id: str, start: str | None = None,
+                          done: str | None = None) -> HTMLResponse:  # fmt: skip
+        view = card_view(run_id)
+        if view is None:
+            return error(request, 404, "No such run.")
+        base, rows = view.base(start if start in ("latest", "suggestions", "decisions") else None)
+        return card_page(request, view, base, rows, done=done == "saved")
+
+    @app.post("/runs/{run_id}/card-drawing")
+    async def card_drawing_save(request: Request, run_id: str) -> Response:
+        if not _same_origin(request):
+            return error(request, 403, "Forms are accepted from this site only.")
+        body = await request.body()
+        if len(body) > MAX_CARD_FORM_BYTES:
+            return error(request, 413, "Too much text.")
+        max_rows = MAX_SPANS + cdr.ADD_ROWS
+        try:
+            parsed = parse_qs(body.decode("utf-8", "replace"), max_num_fields=4 * max_rows + 10)
+        except ValueError:
+            return error(request, 413, "Too many fields.")
+        form = {k: v[0] for k, v in parsed.items()}
+        view = card_view(run_id)
+        if view is None:
+            return error(request, 404, "No such run.")
+        if not view.can_save:
+            return error(request, 409, view.blocked_reason or "Card drawing cannot be confirmed now.")
+        assert view.reading is not None and view.source_sha256 is not None
+        latest = view.latest.review_id if view.latest else ""
+        if form.get("latest", "") != latest:
+            return error(request, 409, "A newer card-drawing version was saved since this page was loaded. "
+                                       "Reload and check it.")  # fmt: skip
+        base = form.get("base", "empty")
+        rows, spans, problems = cdr.parse_rows(form, max_rows)
+        notes = (form.get("notes") or "").strip()
+        if len(spans) > MAX_SPANS:
+            problems.append(f"at most {MAX_SPANS} spans")
+        problems += span_problems([(s["start"], s["end"]) for s in spans], view.reading)
+        if not notes:
+            problems.append("Write a note: what you checked or changed.")
+        if form.get("confirm") != "checked":
+            problems.append("Tick 'I checked these spans against the video' to save.")
+        suggestions_sha = None
+        if base.startswith("suggestions:"):
+            if view.suggestions is None or base != f"suggestions:{view.suggestions.sha256}":
+                problems.append("The suggestions changed since this page was loaded. Reload.")
+            else:
+                suggestions_sha = view.suggestions.sha256
+        if problems:
+            return card_page(request, view, base, rows, code=400, errors=problems, notes=notes)
+        at = clock()
+        review_id = f"{run_id}.{at:%Y%m%dT%H%M%S%fZ}.card-drawing"
+        try:
+            doc = CardDrawingReview(
+                review_id=review_id, video_id=view.video_id, run_id=run_id, source_sha256=view.source_sha256,
+                spans=spans, reading_start=view.reading[0], reading_end=view.reading[1],
+                source=CardDrawingSource.SUGGESTIONS if suggestions_sha else CardDrawingSource.MANUAL,
+                confirmed=True, reviewer=request.state.user, notes=notes,
+                based_on_review=base.split(":", 1)[1] if base.startswith("review:") else None,
+                suggestions_sha256=suggestions_sha, at=at,
+            )  # fmt: skip
+        except ValidationError as e:
+            msg = [str(x.get("msg", "")) for x in e.errors()[:3]]
+            return card_page(request, view, base, rows, code=400, errors=msg, notes=notes)
+        try:
+            deps.db.collection(cdr.COLLECTION).document(review_id).create(doc.model_dump(mode="python"))
+        except Exception as e:
+            if type(e).__name__ != "AlreadyExists":
+                raise
+            return error(request, 409, "This version was already recorded.")
+        log.info("card drawing %s: %d span(s) on %s by %s", review_id, len(spans), run_id, doc.reviewer)
+        return RedirectResponse(f"{runs.run_path(run_id)}/card-drawing?done=saved", status_code=303)
 
     return app
 

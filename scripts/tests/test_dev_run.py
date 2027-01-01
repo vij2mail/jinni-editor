@@ -498,3 +498,37 @@ def test_fresh_decisions_are_their_own_and_follow_the_policy(video: str) -> None
     for c, nxt in zip(t.cards, [c.start for c in t.cards][1:], strict=False):
         assert c.start + (c.duration or 10) <= nxt + 1e-6
     assert t.subscribe_at is not None and t.subscribe_at + 9.5 <= end_card
+
+
+def test_seed_decisions_takes_the_newest_confirmed_card_drawing_review(tmp_path: Path) -> None:
+    from datetime import UTC, datetime
+
+    from shree_contracts import CardDrawingReview, EditDecisions
+    from shree_orchestrator.card_drawing import MemoryCardDrawingReviews
+
+    s = LocalStorage(tmp_path)
+    for b in DECISIONS.broll:
+        s.write_bytes(f"{dev.LIBRARY}/{b.clip}", b"clip")
+    rec = CardDrawingReview(
+        review_id="dev-run-02.20261231T100000000000Z.card-drawing", video_id=GEMINI, run_id="dev-run-02",
+        source_sha256=DECISIONS.sourceSha256, spans=[{"start": 100.0, "end": 110.0, "reason": "pull"}],
+        reading_start=15.833, reading_end=853.033, source="manual", confirmed=True,
+        reviewer="owner@example.com", notes="checked", at=datetime(2026, 12, 31, 10, tzinfo=UTC),
+    )  # fmt: skip
+    f = dev.DECISIONS_DIR / f"{GEMINI}.json"
+    dev.seed_decisions(s, GEMINI, "dev-run-02", f, MemoryCardDrawingReviews([rec]))
+    args = dev.job_args(JobName.ASSETS, GEMINI, "dev-run-02")
+    m = PhaseManifest.model_validate_json(s.read_bytes(manifest_uri(args, 0, Phase.DECISIONS)))
+    committed = EditDecisions.model_validate_json(s.read_bytes(m.outputs[0].uri))
+    assert [(c.start, c.end) for c in committed.card_drawing] == [(100.0, 110.0)]
+    assert committed.card_drawing_review == rec.review_id and committed.card_drawing_confirmed
+    assert committed.broll == DECISIONS.broll and committed.cards == DECISIONS.cards  # the rest: the file's
+    dev.seed_decisions(
+        s, GEMINI, "dev-run-02", f, MemoryCardDrawingReviews([rec])
+    )  # re-run: same bytes, kept
+    # no review: the file's own bytes, exactly as before
+    dev.seed_decisions(s, GEMINI, "dev-run-03", f, MemoryCardDrawingReviews([]))
+    m3 = PhaseManifest.model_validate_json(
+        s.read_bytes(manifest_uri(dev.job_args(JobName.ASSETS, GEMINI, "dev-run-03"), 0, Phase.DECISIONS))
+    )
+    assert m3.outputs[0].sha256 == sha256_file(f)

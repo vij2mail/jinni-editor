@@ -10,6 +10,10 @@ Nodes see what the reviewed decisions already fix (card-drawing spans, B-roll, i
 panel) so card text and B-roll keep clear of it, and read the library (``SHREE_LIBRARY_PREFIX`` or
 ``gs://<GOOGLE_CLOUD_PROJECT>-shree-library``): ``channel/reference.md``, the only source of contact
 details, and the ``broll/`` listing (the clips the B-roll node may pick).
+
+Owner decision (Dec 31, 2026): B-roll and info cards only go where the card-drawing timing is confirmed.
+When the decisions' ``card_drawing_status`` is not ``confirmed``, the card-text and B-roll nodes are not
+called at all (no paid call; recorded as skipped): their proposals could not be placed anyway.
 """
 
 from __future__ import annotations
@@ -37,6 +41,8 @@ NODES: dict[str, Callable[[NodeInput, Llm], Any]] = {
     broll.NODE: broll.propose,
 }
 ENV = "SHREE_SHADOW_NODES"
+#: nodes that place overlays: they need confirmed card-drawing timing to keep clear of
+NEEDS_CONFIRMED_CARD_DRAWING = frozenset({card_text.NODE, broll.NODE})
 
 
 def enabled_nodes() -> list[str]:
@@ -114,15 +120,30 @@ class ShadowDecisions:
         decided = self.authority.decide(ctx)
         if decided is None or not self.nodes:
             return decided
+        nodes = list(self.nodes)
+        if not decided.decisions.card_drawing_confirmed:  # overlays disabled: no paid call for them
+            for node in [n for n in nodes if n in NEEDS_CONFIRMED_CARD_DRAWING]:
+                nodes.remove(node)
+                uri = shadow_uri(ctx, node)
+                if ctx.storage.stat(uri) is None:
+                    why = "card-drawing timing unverified: overlays disabled"
+                    record = {"node": node, "run": ctx.run_id, "at": datetime.now(UTC).isoformat(),
+                              "calls": 0, "skipped": why}  # fmt: skip
+                    ctx.storage.write_bytes(
+                        uri, json.dumps(record, ensure_ascii=False, indent=1).encode(), "application/json"
+                    )
+                decided.notes.append(f"shadow {node}: skipped (card-drawing timing unverified)")
+            if not nodes:
+                return decided
         try:
             inp = load_input(ctx)
         except Exception as e:
             decided.notes.append(f"shadow: inputs unavailable ({e})")
             return decided
-        if {card_text.NODE, broll.NODE} & set(self.nodes):
+        if {card_text.NODE, broll.NODE} & set(nodes):
             ref, clips = library_context(ctx, self.library, decided.notes)
             inp = replace(with_decided(inp, decided.decisions, ref), broll_clips=clips)
-        for node in self.nodes:
+        for node in nodes:
             uri = shadow_uri(ctx, node)
             if ctx.storage.stat(uri) is not None:  # already proposed for this run (resume)
                 continue

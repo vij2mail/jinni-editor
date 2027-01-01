@@ -63,3 +63,6 @@ input[type=checkbox] { width: 22px; height: 22px; }
   main { padding: 20px; }
   .cards { grid-template-columns: 1fr 1fr; }
 }
+table.spans { border-collapse: collapse; width: 100%; margin: .5rem 0; }
+table.spans th, table.spans td { text-align: left; padding: .2rem .4rem; border-bottom: 1px solid #eee; }
+table.spans tr.add td { background: #fafafa; }

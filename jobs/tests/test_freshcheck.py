@@ -132,3 +132,43 @@ def test_b_roll_over_card_handling_fails() -> None:
     a, b = DECISIONS.card_drawing[0].start, DECISIONS.card_drawing[0].end
     eff["broll"][0].update(source_start=a + 1, source_end=min(b, a + 4))
     assert _run(eff, plan)["B-roll never covers card drawing/handling"].status == "FAIL"
+
+
+# ---- card-drawing gate (owner decision Dec 31, 2026) --------------------------------------------------
+def test_unverified_card_drawing_is_a_warn_note_when_no_overlays_are_placed() -> None:
+    eff, plan = copy.deepcopy(_approved()[0]), _approved()[1]
+    eff["broll"], eff["graphics"] = [], [g for g in eff["graphics"] if g["type"] != "info_card"]
+    dec = DECISIONS.model_copy(update={"card_drawing_status": "unverified"})
+    skipped = [f"{b.moment}: overlays disabled" for b in dec.broll]
+    checks = _run(
+        eff,
+        plan,
+        dec,
+        validation={
+            "files": ["assets/x.webm"],
+            "skipped_broll": skipped,
+            "skipped_cards": ["x"] * len(dec.cards),
+            "overlays": "off: card-drawing timing unverified",
+        },
+    )
+    gate = checks["card-drawing timing confirmed"]
+    assert gate.status == "WARN" and "overlays disabled: card-drawing timing unverified" in gate.detail
+    assert checks["info cards placed"].status == "PASS"  # none expected while unverified
+    assert not [n for n, c in checks.items() if c.status == "FAIL"]
+    # overlays placed although the timing is unverified: a broken rule
+    eff2, _ = _approved()
+    assert _run(eff2, plan, dec)["card-drawing timing confirmed"].status == "FAIL"
+
+
+def test_confirmed_card_drawing_and_cards_over_it() -> None:
+    eff, plan = _approved()
+    checks = _run(eff, plan)
+    assert checks["card-drawing timing confirmed"].status == "PASS"
+    # the approved package predates the rule: two cards over card-display spans are a WARN ...
+    assert checks["info cards never during card drawing"].status == "WARN"
+    assert "before the rule" in checks["info cards never during card drawing"].detail
+    # ... and a FAIL for a package whose builder keeps cards off card drawing (assets-job)
+    enforced = _run(
+        eff, plan, validation={"files": [], "skipped_broll": [], "cards_clear_of_card_drawing": True}
+    )
+    assert enforced["info cards never during card drawing"].status == "FAIL"

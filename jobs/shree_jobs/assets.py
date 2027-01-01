@@ -164,6 +164,9 @@ def validate(edit: Edit, out: Path, fps: float, frames: dict[str, int]) -> dict[
         "keep_ranges": len(edit.plan.keepRanges),
         "edited_duration": eff.timeline.edited_duration,
         "skipped_broll": edit.skipped,
+        "skipped_cards": edit.skipped_cards,
+        "cards_clear_of_card_drawing": edit.cards_clear_of_card_drawing,
+        "overlays": edit.overlays,  # "on" | "off: card-drawing timing unverified" (owner decision Dec 31)
     }  # fmt: skip
 
 
@@ -226,7 +229,7 @@ def work(ctx: JobContext) -> None:
             sections=sections, trim_pauses=trim_pauses, pauses=pauses, words=words, decisions=decisions,
             beauty_preset=beauty, pro_preset=pro_preset, speech_16k=x16,
             proxy_sha256=intake["proxy.mp4"].sha256 if "proxy.mp4" in intake else None,
-            audio_segments=segments,
+            audio_segments=segments, cards_clear_of_card_drawing=True,
         )
     )  # fmt: skip
     del x16
@@ -280,6 +283,8 @@ def work(ctx: JobContext) -> None:
     report["framing"] = framing_note
     report["timing"] = timing
     report["silence_removal"] = "on" if silence_removal() else "off"
+    report["card_drawing_status"] = decisions.card_drawing_status
+    report["card_drawing_review"] = decisions.card_drawing_review
     (out / "plan.json").write_text(edit.plan.model_dump_json(indent=2), encoding="utf-8")
     (out / "effects-plan.json").write_text(
         edit.effects.model_dump_json(indent=2, exclude_none=True), encoding="utf-8"
@@ -291,5 +296,7 @@ def work(ctx: JobContext) -> None:
     EffectsPlan.model_validate_json((out / "effects-plan.json").read_text(encoding="utf-8"))  # round-trips
     eff = edit.effects
     skipped = edit.skipped or "none"
+    if edit.overlays != "on":
+        print(f"assets: {edit.overlays}: no B-roll, no info cards", flush=True)
     print(f"assets: {len(eff.graphics)} overlays, {len(eff.broll)} B-roll, "
           f"{len(edit.plan.keepRanges)} keep ranges; skipped: {skipped}", flush=True)  # fmt: skip

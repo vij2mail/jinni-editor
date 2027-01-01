@@ -1,0 +1,121 @@
+{% extends "base.html" %}
+{% block title %}Card drawing · {{ view.run_id }}{% endblock %}
+{% block main %}
+<p class="small"><a href="/runs/{{ view.run_id }}">&larr; Run {{ view.run_id }}</a></p>
+<h1 class="title">Card drawing</h1>
+<p class="muted small mono">video {{ view.video_id }} · run {{ view.run_id }}</p>
+
+{% if done %}
+<p class="notice ok">Saved a new confirmed version. Nothing was started; the spans are used when this
+  recording's decisions are committed{% if view.decisions_committed %} (this run's are already committed:
+  reprocess from "Editing decisions" to use them){% endif %}.</p>
+{% endif %}
+
+<section class="card">
+  <p class="small">Automatic card-drawing detection is parked (owner decision, Dec 31, 2026). B-roll and info
+    cards are only placed where a person has confirmed the card-drawing timing: until then the edit has
+    <strong>no B-roll and no info cards</strong>. Card drawing covers her shuffling, drawing, selecting,
+    revealing and showing cards.</p>
+  {% if view.reading %}
+  <p class="small">Reading: <span class="mono">{{ '%.2f' % view.reading[0] }}–{{ '%.2f' % view.reading[1] }} s</span>
+    ({{ view.reading[0] | mmss }}–{{ view.reading[1] | mmss }}). Each span: inside the reading, start before
+    end, {{ '%g' % min_s }}–{{ '%g' % max_s }} s long, none overlapping. Times are seconds of the original
+    (or m:ss.s).</p>
+  {% endif %}
+  {% if view.committed is not none %}
+  <p class="small">Committed decisions of this run: {{ view.committed | length }} span(s),
+    <strong>{{ view.committed_status }}</strong>.</p>
+  {% endif %}
+  {% for p in view.problems %}<p class="small notice bad">{{ p }}</p>{% endfor %}
+</section>
+
+{% if preview %}
+<section class="card">
+  <h2>Preview (proxy)</h2>
+  <video class="preview" controls preload="metadata" src="{{ preview }}"></video>
+  <p class="small muted">Use the "view" links to open the proxy at a span (short-lived link, private).</p>
+</section>
+{% endif %}
+
+{% if errors %}
+<section class="card fail">
+  <h2>Not saved</h2>
+  <ul class="small problems">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>
+</section>
+{% endif %}
+
+<section class="card">
+  <h2>Spans to confirm</h2>
+  <p class="small muted">Starting from:
+    {% if base.startswith('review:') %}the newest confirmed version{% elif base.startswith('suggestions:') %}the model's suggestions{% elif base == 'decisions' %}the committed decisions{% else %}nothing (add spans){% endif %}.
+    Start instead from:
+    {% if view.latest %}<a href="?start=latest">newest version</a> · {% endif %}
+    {% if view.suggestions and view.suggestions.spans %}<a href="?start=suggestions">suggestions</a> · {% endif %}
+    {% if view.committed %}<a href="?start=decisions">committed decisions</a>{% endif %}</p>
+  {% if view.can_save %}
+  <form method="post" action="/runs/{{ view.run_id }}/card-drawing" class="act">
+    <input type="hidden" name="base" value="{{ base }}">
+    <input type="hidden" name="latest" value="{{ view.latest.review_id if view.latest else '' }}">
+    <table class="spans small">
+      <thead><tr><th>#</th><th>start (s)</th><th>end (s)</th><th>reason</th><th>remove</th><th></th></tr></thead>
+      <tbody>
+      {% for r in rows %}
+      {% set i = loop.index0 %}
+      <tr>
+        <td>{{ loop.index }}</td>
+        <td><input name="start_{{ i }}" value="{{ r.start }}" inputmode="decimal" size="9" required></td>
+        <td><input name="end_{{ i }}" value="{{ r.end }}" inputmode="decimal" size="9" required></td>
+        <td><input name="reason_{{ i }}" value="{{ r.reason }}" maxlength="300" size="36"></td>
+        <td><label class="check"><input type="checkbox" name="remove_{{ i }}" value="yes"> remove</label></td>
+        <td>{% if preview %}<a href="{{ preview }}#t={{ r.start }},{{ r.end }}" target="_blank" rel="noopener noreferrer">view</a>{% endif %}</td>
+      </tr>
+      {% endfor %}
+      {% for r in blanks %}
+      {% set i = rows | length + loop.index0 %}
+      <tr class="add">
+        <td>+</td>
+        <td><input name="start_{{ i }}" value="" inputmode="decimal" size="9" placeholder="add"></td>
+        <td><input name="end_{{ i }}" value="" inputmode="decimal" size="9"></td>
+        <td><input name="reason_{{ i }}" value="" maxlength="300" size="36"></td>
+        <td></td><td></td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <label>Note: what you checked or changed (required)<textarea name="notes" rows="2" maxlength="4000" required>{{ notes }}</textarea></label>
+    <label class="check"><input type="checkbox" name="confirm" value="checked" required> I checked these spans against the video</label>
+    <button class="button ok" type="submit">Save a new confirmed version</button>
+    <p class="small muted">Each save is a new version (earlier ones are kept as history). Nothing is deleted
+      and nothing starts from this page.</p>
+  </form>
+  {% else %}
+  <p class="small notice">{{ view.blocked_reason }}</p>
+  {% endif %}
+</section>
+
+{% if view.suggestions %}
+<section class="card">
+  <h2>Model suggestions</h2>
+  {% if view.suggestions.error %}<p class="small muted">The node recorded an error: {{ view.suggestions.error }}</p>{% endif %}
+  {% if view.suggestions.spans %}
+  <ol class="small">{% for s in view.suggestions.spans %}<li class="mono">{{ '%.2f' % s.start }}–{{ '%.2f' % s.end }} s <span class="muted">{{ s.reason }}</span></li>{% endfor %}</ol>
+  {% else %}<p class="small muted">No card-drawing suggestions.</p>{% endif %}
+  <p class="small muted">Suggestions only: they never reach the edit unless a person confirms them here.</p>
+</section>
+{% endif %}
+
+<section class="card">
+  <h2>History</h2>
+  {% if view.history %}
+  <ul class="history">
+    {% for h in view.history %}
+    <li><strong>{{ h.spans | length }} span(s)</strong> by {{ h.reviewer }} · {{ h.at | when }} · run <span class="mono">{{ h.run_id }}</span> · {{ h.source.value }}{% if loop.first %} · <strong>current</strong>{% endif %}
+      <div class="small quote">{{ h.notes }}</div>
+      <details class="small"><summary>spans</summary><ol>{% for s in h.spans %}<li class="mono">{{ '%.2f' % s.start }}–{{ '%.2f' % s.end }} s {{ s.reason }}</li>{% endfor %}</ol></details></li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="muted small">No confirmed version yet for this recording.</p>
+  {% endif %}
+</section>
+{% endblock %}

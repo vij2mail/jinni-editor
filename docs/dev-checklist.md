@@ -57,6 +57,13 @@ cloud service (`services/callback_api/tests/test_shadow_off.py`), production sec
 Decisions: the ORIGINAL timeline is the reviewed decision set of this infrastructure test (owner decision Dec 31).
 
 - [ ] `scripts\dev\e2e_dev.cmd --source "C:\SRC\SEEMA VIJAY\videos\Virgo.mov" --max-usd 5` [1].
+- [ ] Confirm card-drawing spans in review-ui before overlays appear: run page -> **Card drawing** (while the run
+      waits for its decisions, or at awaiting approval): start from the suggestions, an earlier version or the
+      committed spans; add, remove and correct spans against the proxy preview; note + "I checked these against
+      the video" -> a new create-only version (owner decision Dec 31: automatic detection parked; without a
+      confirmed timing the edit has NO B-roll and NO info cards, QC shows a WARN note). The newest version is used
+      when the decisions are committed (`dev_run seed-decisions`, `e2e_dev`, `orchestrate.py`); a run whose
+      decisions are already committed gets it only through a reprocess from "Editing decisions".
 - [ ] Every phase ran once; no hold (or each hold explained and handled); final QC PASS or WARN; spend <= cap.
 - [ ] Stops at awaiting approval and prints the review-ui URL.
 - [ ] A reviewer watches the edit in review-ui, ticks "I watched", approves.

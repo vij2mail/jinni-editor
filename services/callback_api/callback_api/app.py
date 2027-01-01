@@ -42,6 +42,7 @@ def cloud_checks_enabled() -> bool:
 def build_host() -> Host:
     """The cloud wiring, from the service's environment (set by Terraform)."""
     from shree_orchestrator.approval import ApprovalNode, FirestoreReviews
+    from shree_orchestrator.card_drawing import FirestoreCardDrawingReviews, ReviewedCardDrawing
     from shree_orchestrator.decisions import NoDecisions
     from shree_orchestrator.gcs import GcsStore
     from shree_orchestrator.jobs import CloudRunJobs
@@ -53,7 +54,9 @@ def build_host() -> Host:
     flow = Workflow(
         storage=GcsStore(),
         jobs=CloudRunJobs(project, region),
-        decisions=NoDecisions(),  # committed from the laptop until the LLM nodes (M3-03..06)
+        # committed from the laptop until the LLM nodes (M3-03..06); whatever source decides, the newest
+        # confirmed card-drawing review (review-ui, owner decision Dec 31) supplies card_drawing
+        decisions=ReviewedCardDrawing(NoDecisions(), FirestoreCardDrawingReviews(project=project)),
         work_bucket=f"gs://{project}-shree-work",
         raw_bucket=f"gs://{project}-shree-raw",
         render_tasks=int(os.environ.get("SHREE_RENDER_TASKS", "8")),

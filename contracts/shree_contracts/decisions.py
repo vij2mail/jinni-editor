@@ -6,13 +6,21 @@ pause trimming), so a node never sets a cut or a fade directly.
 """
 
 import itertools
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from shree_contracts.plan import Sha256, VideoId
 
 Seconds = Annotated[float, Field(ge=0)]
+
+#: a card-drawing span lasts 1.0-240 s (reviewed spans run from 1.7 s, a card pulled, to 40 s, a spread);
+#: the same bounds as the retakes node's validation (``shree_orchestrator.nodes.retakes.CARD_MIN_S/MAX_S``)
+CARD_DRAWING_MIN_S, CARD_DRAWING_MAX_S = 1.0, 240.0
+
+#: whether a person confirmed the card-drawing timing (owner decision Dec 31, 2026: automatic detection is
+#: parked; B-roll and info cards only go where the card-drawing timing is confirmed)
+CardDrawingStatus = Literal["confirmed", "unverified"]
 
 
 class _Model(BaseModel):
@@ -121,6 +129,18 @@ class EditDecisions(_Model):
     sourceSha256: Sha256  # noqa: N815
     retakes: list[TimeSpan] = []  # removed; the last take stays
     card_drawing: list[TimeSpan] = []  # natural pauses kept in full, camera stays wide
+    card_drawing_status: CardDrawingStatus = Field(
+        default="confirmed",
+        exclude_if=lambda v: v == "confirmed",  # legacy files serialise byte for byte as before
+        description="'confirmed': a person checked the card_drawing spans against the video (the "
+        "reviewed decisions files, or a CardDrawingReview from review-ui); 'unverified': they are not "
+        "checked (e.g. model suggestions): the plan builder then places NO B-roll and NO info cards",
+    )
+    card_drawing_review: str | None = Field(
+        default=None,
+        exclude_if=lambda v: v is None,
+        description="the CardDrawingReview (card_drawing_reviews/{review_id}) that supplied card_drawing",
+    )
     cards: list[CardDecision] = []
     broll: list[BrollDecision] = []
     sign_panel: PanelDecision | None = None
@@ -129,6 +149,16 @@ class EditDecisions(_Model):
     audio_rides: list[AudioRide] = []  # owner-approved only (see AudioRide)
     audio_accepts: list[AudioAccept] = []  # owner-approved only (see AudioAccept)
     timing_accepts: list[TimingAccept] = []  # owner-approved only (see TimingAccept)
+
+    @property
+    def card_drawing_confirmed(self) -> bool:
+        return self.card_drawing_status == "confirmed"
+
+    @model_validator(mode="after")
+    def _review_confirms(self) -> Self:
+        if self.card_drawing_review is not None and self.card_drawing_status != "confirmed":
+            raise ValueError("card_drawing from a CardDrawingReview is confirmed by definition")
+        return self
 
     @model_validator(mode="after")
     def _rides_apart(self) -> Self:
