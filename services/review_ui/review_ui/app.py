@@ -14,7 +14,11 @@
                                     the committed decisions' spans, a preview of the proxy
     POST /runs/{run_id}/card-drawing  add / remove / correct spans, note + "I checked these against the
                                     video": a NEW create-only card_drawing_reviews/ record (each save is a
-                                    version; the newest is current; removing a span = a version without it)
+                                    version; the newest is current; removing a span = a version without it;
+                                    no spans needs "There is no card drawing in this recording" too). Once
+                                    the run's decisions are committed: only "Save and reprocess from
+                                    decisions" (the version + a reprocess reviews/ record: confirmation,
+                                    estimate, budget); the committed decisions are never changed
     GET  /healthz                   (the only route without IAP: Cloud Run's startup probe)
 
 Rules:
@@ -356,7 +360,7 @@ def create_app(
         orch = deps.db.collection("orchestrations").document(run_id).get()
         state = str((orch.to_dict() or {}).get("state") or "") if orch.exists else ""
         prefix = f"gs://{deps.settings.work_bucket}/{video_id}/{run_id}"
-        return cdr.load(deps.db, deps.storage, prefix, run_id, video_id, state)
+        return cdr.load(deps.db, deps.storage, prefix, run_id, video_id, state, run=load(run_id))
 
     def card_page(request: Request, view: cdr.CardDrawingView, base: str, rows: list[cdr.Row], *,
                   code: int = 200, errors: list[str] | None = None, notes: str = "",
@@ -368,7 +372,8 @@ def create_app(
         blanks = [cdr.Row("", "")] * min(cdr.ADD_ROWS, MAX_SPANS + cdr.ADD_ROWS - len(rows))
         return page(request, "card_drawing.html", code, view=view, base=base, rows=rows, blanks=blanks,
                     preview=preview, errors=errors or [], notes=notes, done=done,
-                    min_s=CARD_DRAWING_MIN_S, max_s=CARD_DRAWING_MAX_S)  # fmt: skip
+                    cap=deps.settings.max_cost_usd, min_s=CARD_DRAWING_MIN_S,
+                    max_s=CARD_DRAWING_MAX_S)  # fmt: skip
 
     @app.get("/runs/{run_id}/card-drawing", response_class=HTMLResponse)
     def card_drawing_page(request: Request, run_id: str, start: str | None = None,
@@ -412,6 +417,28 @@ def create_app(
             problems.append("Write a note: what you checked or changed.")
         if form.get("confirm") != "checked":
             problems.append("Tick 'I checked these spans against the video' to save.")
+        # zero spans = "no card drawing": its own explicit confirmation (owner decision Dec 31, 19:54)
+        none_confirmed = form.get("no_card_drawing") == "confirmed"
+        if not spans and not rows and not none_confirmed:
+            problems.append("No spans: to save that there is no card drawing, also tick 'There is no card "
+                            "drawing in this recording'.")  # fmt: skip
+        if spans and none_confirmed:
+            problems.append("'There is no card drawing in this recording' is ticked but spans are listed: "
+                            "remove the spans or untick it.")  # fmt: skip
+        reprocess = view.mode == cdr.REPROCESS
+        estimate = view.estimate
+        if reprocess:  # committed decisions are never changed: the version goes to a NEW run
+            assert view.run is not None and estimate is not None
+            same = [(s["start"], s["end"]) for s in spans] == [(a, b) for a, b, _ in view.committed or []]
+            if same and view.committed_status == "confirmed":
+                problems.append("These are the spans this run was edited with (confirmed): nothing to "
+                                "reprocess.")  # fmt: skip
+            if form.get("confirm_new_run") != "yes":
+                problems.append("Tick 'Start a NEW run from Editing decisions' to confirm the reprocessing "
+                                "and its cost.")  # fmt: skip
+            refusal = budget_refusal(estimate, deps.settings.max_cost_usd)
+            if refusal:
+                problems.append(f"Over budget: {refusal}.")
         suggestions_sha = None
         if base.startswith("suggestions:"):
             if view.suggestions is None or base != f"suggestions:{view.suggestions.sha256}":
@@ -429,8 +456,23 @@ def create_app(
                 source=CardDrawingSource.SUGGESTIONS if suggestions_sha else CardDrawingSource.MANUAL,
                 confirmed=True, reviewer=request.state.user, notes=notes,
                 based_on_review=base.split(":", 1)[1] if base.startswith("review:") else None,
-                suggestions_sha256=suggestions_sha, at=at,
+                suggestions_sha256=suggestions_sha, no_card_drawing_confirmed=none_confirmed, at=at,
             )  # fmt: skip
+            request_doc = None
+            if reprocess:
+                assert view.run is not None and estimate is not None
+                judged, qc = view.run.render, view.run.qc
+                what = f"{len(spans)} span(s)" if spans else "no card drawing"
+                request_doc = ReviewDoc(
+                    review_id=f"{run_id}.{at:%Y%m%dT%H%M%S%fZ}.reprocess", video_id=view.video_id,
+                    run_id=run_id, action=ReviewAction.REPROCESS, reviewer=request.state.user,
+                    notes=f"card drawing changed ({what}, version {review_id}): {notes}"[:4000],
+                    render_uri=judged.uri if judged else None,
+                    render_sha256=judged.sha256 if judged else None,
+                    qc_result=qc.result if qc else None, reprocess_from=Phase.DECISIONS,
+                    reprocess_confirmed=True, reprocess_estimate_usd=estimate.usd,
+                    card_drawing_review=review_id, at=at,
+                )  # fmt: skip
         except ValidationError as e:
             msg = [str(x.get("msg", "")) for x in e.errors()[:3]]
             return card_page(request, view, base, rows, code=400, errors=msg, notes=notes)
@@ -441,7 +483,19 @@ def create_app(
                 raise
             return error(request, 409, "This version was already recorded.")
         log.info("card drawing %s: %d span(s) on %s by %s", review_id, len(spans), run_id, doc.reviewer)
-        return RedirectResponse(f"{runs.run_path(run_id)}/card-drawing?done=saved", status_code=303)
+        if request_doc is None:
+            return RedirectResponse(f"{runs.run_path(run_id)}/card-drawing?done=saved", status_code=303)
+        try:
+            deps.db.collection("reviews").document(request_doc.review_id).create(
+                request_doc.model_dump(mode="python")
+            )
+        except Exception as e:
+            if type(e).__name__ != "AlreadyExists":
+                raise
+            return error(request, 409, "This reprocess was already recorded.")
+        log.info("review %s: reprocess from decisions on %s by %s", request_doc.review_id, run_id,
+                 request_doc.reviewer)  # fmt: skip
+        return RedirectResponse(f"{runs.run_path(run_id)}?done=reprocess", status_code=303)
 
     return app
 

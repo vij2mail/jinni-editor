@@ -54,9 +54,27 @@ def record(**over: Any) -> dict[str, Any]:
 
 def test_review_round_trip() -> None:
     r = CardDrawingReview.model_validate(record())
-    assert r.source is CardDrawingSource.SUGGESTIONS and r.schemaVersion == 1
+    assert r.source is CardDrawingSource.SUGGESTIONS and r.schemaVersion == 2
     assert CardDrawingReview.model_validate_json(r.model_dump_json()) == r
-    assert CardDrawingReview.model_validate(record(spans=[])).spans == []  # "no card drawing": allowed
+    assert r.confirms_timing and not r.no_card_drawing_confirmed
+
+
+def test_zero_spans_need_the_separate_no_card_drawing_confirmation() -> None:
+    """Owner decision Dec 31, 2026 (19:54): saving zero spans needs 'There is no card drawing in this
+    recording' on top of 'I checked these spans'; the record says so."""
+    with pytest.raises(ValidationError, match="no card drawing"):
+        CardDrawingReview.model_validate(record(spans=[]))
+    none = CardDrawingReview.model_validate(record(spans=[], no_card_drawing_confirmed=True))
+    assert none.spans == [] and none.no_card_drawing_confirmed and none.confirms_timing
+    assert json.loads(none.model_dump_json())["no_card_drawing_confirmed"] is True
+    with pytest.raises(ValidationError, match="cannot come with spans"):
+        CardDrawingReview.model_validate(record(no_card_drawing_confirmed=True))
+    # a version-1 record saved before the rule: read as it is, but an empty one confirms nothing
+    legacy = CardDrawingReview.model_validate(record(spans=[], schemaVersion=1))
+    assert legacy.schemaVersion == 1 and not legacy.confirms_timing
+    assert CardDrawingReview.model_validate(record(schemaVersion=1)).confirms_timing
+    with pytest.raises(ValidationError):
+        CardDrawingReview.model_validate(record(schemaVersion=3))
 
 
 @pytest.mark.parametrize(

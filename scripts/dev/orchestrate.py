@@ -53,6 +53,13 @@ def final_name(name: str) -> str:
     return f"{name}-2027-HQ1080.mp4"
 
 
+def is_cloud_run(run: str) -> bool:
+    """orchestrations/{run} is marked cloud (cloud-start, intake-api, a reprocess fork)."""
+    from shree_orchestrator.state import FirestoreMirror
+
+    return FirestoreMirror(project=PROJECT).is_cloud(run)
+
+
 def build(
     storage: object,
     *,
@@ -86,8 +93,10 @@ def build(
         storage=storage,  # type: ignore[arg-type]
         jobs=jobs or CloudRunJobs(PROJECT, REGION),  # type: ignore[arg-type]
         # the reviewed file; the newest confirmed card-drawing review (review-ui) supplies card_drawing
+        # a run handed to the cloud flow (orchestrations/{run}.cloud) is a cloud run: card drawing is then
+        # unverified unless a review confirms it or the file states "card_drawing_status": "confirmed"
         decisions=ReviewedCardDrawing(
-            FileDecisions(DECISIONS_DIR), FirestoreCardDrawingReviews(project=PROJECT)
+            FileDecisions(DECISIONS_DIR), FirestoreCardDrawingReviews(project=PROJECT), cloud=is_cloud_run
         ),
         work_bucket=WORK,
         raw_bucket=RAW,

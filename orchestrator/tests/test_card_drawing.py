@@ -18,6 +18,7 @@ from shree_orchestrator.card_drawing import (
     ReviewedCardDrawing,
     apply_review,
     confirmed_decisions,
+    explicitly_confirmed,
     newest,
     read_suggestions,
     suggestions_uri,
@@ -32,12 +33,14 @@ SHA = "d" * 64
 T0 = datetime(2026, 12, 31, 10, 0, tzinfo=UTC)
 
 
-def review(n: int, spans: list[tuple[float, float]], *, sha: str = SHA, video: str = V) -> CardDrawingReview:
+def review(n: int, spans: list[tuple[float, float]], *, sha: str = SHA, video: str = V,
+           none: bool | None = None, version: int = 2) -> CardDrawingReview:  # fmt: skip
     return CardDrawingReview(
         review_id=f"run-0001.{n:04d}.card-drawing", video_id=video, run_id="run-0001", source_sha256=sha,
         spans=[{"start": a, "end": b, "reason": f"pull {i}"} for i, (a, b) in enumerate(spans)],
         reading_start=15.0, reading_end=800.0, source="manual", confirmed=True, reviewer="owner@example.com",
-        notes="checked against the proxy", at=T0 + timedelta(minutes=n),
+        notes="checked against the proxy", at=T0 + timedelta(minutes=n), schemaVersion=version,
+        no_card_drawing_confirmed=(not spans and version >= 2) if none is None else none,
     )  # fmt: skip
 
 
@@ -68,11 +71,58 @@ def test_a_review_supplies_confirmed_card_drawing() -> None:
     assert same == decisions() and note is None
     off, note = confirmed_decisions(decisions(card_drawing_status="unverified"), None)
     assert off.card_drawing_status == "unverified" and note == OVERLAYS_OFF_NOTE
-    # removing every span is a valid confirmed version (a person says: no card drawing here)
-    empty, _ = confirmed_decisions(decisions(), MemoryCardDrawingReviews([review(1, [])]))
+    # removing every span is a valid confirmed version only with "no card drawing here" confirmed
+    empty, note = confirmed_decisions(decisions(), MemoryCardDrawingReviews([review(1, [])]))
     assert empty.card_drawing == [] and empty.card_drawing_confirmed
+    assert note and "no card drawing in this recording (explicitly confirmed)" in note
+    # a version-1 record with no spans (saved before that rule) confirms nothing, and hides older versions
+    legacy = MemoryCardDrawingReviews([review(1, [(50, 60)]), review(2, [], version=1)])
+    off, note = confirmed_decisions(decisions(), legacy)
+    assert off.card_drawing_status == "unverified" and off.card_drawing_review is None
+    assert off.card_drawing == decisions().card_drawing and note and "no 'no card drawing'" in note
+    with pytest.raises(DecisionError, match="no 'no card drawing' confirmation"):
+        apply_review(decisions(), review(2, [], version=1))
     with pytest.raises(DecisionError, match="another recording"):
         apply_review(decisions(), review(1, [(50, 60)], sha="e" * 64))
+
+
+def test_new_cloud_runs_default_to_unverified() -> None:
+    """Owner decision Dec 31, 2026 (19:54): for a cloud run, card drawing is confirmed only by a review or by
+    the decisions file stating "card_drawing_status": "confirmed" itself; the contract's default does not."""
+    file_bytes = decisions().model_dump_json()  # a reviewed file as committed from the laptop: no key
+    plain = EditDecisions.model_validate_json(file_bytes)
+    off, note = confirmed_decisions(plain, MemoryCardDrawingReviews([]), cloud=True)
+    assert off.card_drawing_status == "unverified" and off.card_drawing == plain.card_drawing
+    assert note and OVERLAYS_OFF_NOTE in note and "new cloud run" in note
+    assert json.loads(off.model_dump_json())["card_drawing_status"] == "unverified"
+    # the file states it: confirmed (and its bytes are what it says)
+    marked = EditDecisions.model_validate_json(file_bytes[:-1] + ', "card_drawing_status": "confirmed"}')
+    assert explicitly_confirmed(marked) and not explicitly_confirmed(plain)
+    kept, note = confirmed_decisions(marked, None, cloud=True)
+    assert kept.card_drawing_confirmed and note and "confirmed by the decisions file" in note
+    # a confirming review wins either way; an explicit "unverified" stays unverified
+    rev, _ = confirmed_decisions(plain, MemoryCardDrawingReviews([review(1, [(300, 310)])]), cloud=True)
+    assert rev.card_drawing_review == "run-0001.0001.card-drawing" and rev.card_drawing_confirmed
+    still, _ = confirmed_decisions(decisions(card_drawing_status="unverified"), None, cloud=True)
+    assert still.card_drawing_status == "unverified"
+    # laptop (not cloud) runs: unchanged, byte for byte
+    same, note = confirmed_decisions(plain, MemoryCardDrawingReviews([]))
+    assert same.model_dump_json() == file_bytes and note is None
+
+
+def test_the_wrapper_asks_per_run_whether_it_is_a_cloud_run(tmp_path: Path) -> None:
+    st = LocalStorage(tmp_path)
+
+    class File:
+        def decide(self, ctx: DecisionContext) -> Decided | None:
+            return Decided(decisions(), "file:c.json")
+
+    src = ReviewedCardDrawing(File(), MemoryCardDrawingReviews([]), cloud=lambda run: run == "cloud-run-1")
+    laptop = src.decide(DecisionContext(V, "dev-run-01", f"gs://w/{V}/dev-run-01", st))
+    cloud = src.decide(DecisionContext(V, "cloud-run-1", f"gs://w/{V}/cloud-run-1", st))
+    assert laptop is not None and laptop.decisions.card_drawing_confirmed and laptop.source == "file:c.json"
+    assert cloud is not None and cloud.decisions.card_drawing_status == "unverified"
+    assert cloud.source == "file:c.json+card-drawing:unverified" and "new cloud run" in cloud.notes[0]
 
 
 def test_wrapped_source_commits_the_reviewed_spans(tmp_path: Path) -> None:

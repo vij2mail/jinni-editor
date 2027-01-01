@@ -7,7 +7,8 @@
       -> callback-api (TestClient): Host + ADK app + Workflow, cloud checks on (qc-job preflight + final QC)
       -> stub jobs on the jobs' real runtime (``LocalJobs``: attempt folders, create-only, manifests last),
          whose JobEvents are pushed back through callback-api as Pub/Sub deliveries
-      -> decisions: the reviewed file (authority) + the four shadow LLM nodes on a fake model (no network)
+      -> decisions: the reviewed file (authority) with the card drawing a reviewer confirmed in review-ui (a cloud
+         run: unverified otherwise) + the four shadow LLM nodes on a fake model (no network)
       -> review-ui (TestClient, real IAP verification with a test key, read-only storage, fake signer)
       -> approval node + delivery into the output bucket (create-only, SHA-256 verified)
 
@@ -52,6 +53,7 @@ from shree_contracts.manifest import StreamInfo
 from shree_jobs.runtime import LocalStorage, MemoryEvents
 from shree_jobs.runtime.storage import AlreadyExistsError
 from shree_orchestrator.approval import ApprovalNode, FirestoreReviews
+from shree_orchestrator.card_drawing import FirestoreCardDrawingReviews, ReviewedCardDrawing, apply_review
 from shree_orchestrator.delivery import output_uris
 from shree_orchestrator.fakes import Client
 from shree_orchestrator.host import Host
@@ -358,7 +360,8 @@ def iap_key() -> tuple[Any, str]:
 # ---- the chain -----------------------------------------------------------------------------------------
 class Chain:
     def __init__(self, tmp: Path, monkeypatch: pytest.MonkeyPatch, *, seed: int = 1, final_qc: str = "PASS",
-                 holds: dict[tuple[JobName, str | None], str] | None = None) -> None:  # fmt: skip
+                 holds: dict[tuple[JobName, str | None], str] | None = None,
+                 jobs: type[E2EJobs] | None = None) -> None:  # fmt: skip
         import google.oauth2.id_token
         import requests
         import shree_orchestrator.state as state_mod
@@ -379,15 +382,20 @@ class Chain:
         self.db = Client()
         self.bus = MemoryEvents()
         self.sent = 0
-        self.jobs = E2EJobs(self.storage, pro=True, hold=True, events=self.bus, final_qc=final_qc, sha=self.sha,
-                            holds=holds or {})  # fmt: skip
+        self.jobs = (jobs or E2EJobs)(self.storage, pro=True, hold=True, events=self.bus, final_qc=final_qc,
+                                      sha=self.sha, holds=holds or {})  # fmt: skip
         self.mirror = FirestoreMirror(self.db)
         self.reviewed = StaticDecisions(None)  # the reviewed decisions arrive later (the run waits)
         self.llm = FakeGemini()
         self.seed_library()
-        shadow = ShadowDecisions(self.reviewed, self.llm, nodes=list(NODES), library=LIB)
+        # as callback-api: every run is a cloud run, so card drawing is unverified unless a person confirmed
+        # it in review-ui (card_drawing_reviews/) or the decisions state it themselves (owner decision Dec 31)
+        self.card_reviews = FirestoreCardDrawingReviews(self.db)
+        confirmed = ReviewedCardDrawing(self.reviewed, self.card_reviews, cloud=True)
+        shadow = ShadowDecisions(confirmed, self.llm, nodes=list(NODES), library=LIB)
         self.logs: list[str] = []
-        self.node = ApprovalNode(FirestoreReviews(self.db, mirror=self.mirror), OUT, log=self.logs.append)
+        self.node = ApprovalNode(FirestoreReviews(self.db, mirror=self.mirror), OUT, log=self.logs.append,
+                                 card_drawing=self.card_reviews)  # fmt: skip
         self.flow = Workflow(self.storage, self.jobs, shadow, WORK, RAW, render_tasks=2, cloud_checks=True,
                              max_cost_usd=MAX_RUN_USD, approval=self.node, log=self.logs.append)  # fmt: skip
         self.host = Host(self.flow, self.mirror, FirestoreLedger(self.db))
@@ -523,6 +531,31 @@ class Chain:
         headers = {"x-goog-iap-jwt-assertion": self.token(), "origin": "http://testserver"}
         return self.review_ui.post(f"/runs/{run}/review", data=data, headers=headers, follow_redirects=False)
 
+    def ui_post(self, path: str, data: dict[str, str], email: str = OWNER) -> Any:
+        headers = {"x-goog-iap-jwt-assertion": self.token(email), "origin": "http://testserver"}
+        return self.review_ui.post(path, data=data, headers=headers, follow_redirects=False)
+
+    def card_drawing_form(self, spans: list[tuple[float, float]], *, none: bool = False, new_run: bool = False,
+                          notes: str = "checked every span on the proxy") -> dict[str, str]:  # fmt: skip
+        """review-ui's card-drawing form as a reviewer fills it in (against the newest saved version)."""
+        latest = next(
+            (r.review_id for r in self.card_reviews.history(self.video) if r.source_sha256 == self.sha), ""
+        )
+        data = {"base": "empty", "latest": latest, "notes": notes, "confirm": "checked"}
+        for i, (a, b) in enumerate(spans):
+            data |= {f"start_{i}": f"{a:.3f}", f"end_{i}": f"{b:.3f}", f"reason_{i}": "shuffling and drawing"}
+        if none:
+            data["no_card_drawing"] = "confirmed"
+        if new_run:
+            data["confirm_new_run"] = "yes"
+        return data
+
+    def shuffle(self) -> tuple[float, float]:
+        """Where she shuffles and draws in the stub recording (the 6 s pause), as a reviewer marks it."""
+        pauses = Pauses.model_validate_json(analysis(self.video, self.sha)["pauses.json"]).pauses
+        p = next(p for p in pauses if p.end - p.start > 5)
+        return round(p.start - 0.5, 3), round(p.end + 0.5, 3)
+
     def direct_review(self, run: str, action: str, sha: str, minutes: int = 500) -> ReviewDoc:
         """A review record that did NOT come through review-ui and claims what it likes (QC PASS): the
         approval node checks the run itself again (defence in depth)."""
@@ -599,6 +632,12 @@ def test_one_video_from_upload_to_delivered(tmp_path: Path, monkeypatch: pytest.
     assert c.push(first, "job-event-1") == {"status": "duplicate", "outcome": None}
     assert len(c.jobs.calls) == calls
 
+    # while it waits, the reviewer confirms the card drawing in review-ui (owner decision Dec 31: a new cloud
+    # run is otherwise committed with card drawing unverified: no B-roll, no info cards, no overlay nodes)
+    r = c.ui_post(f"/runs/{run}/card-drawing", c.card_drawing_form([c.shuffle()]))
+    assert r.status_code == 303, r.text
+    (card_review,) = c.card_reviews.history(v)
+
     # the reviewed decisions arrive (committed from the laptop in DEV); the sweep picks them up
     c.reviewed.decisions = reviewed = c.reviewed_decisions()
     c.drive()
@@ -624,10 +663,10 @@ def test_one_video_from_upload_to_delivered(tmp_path: Path, monkeypatch: pytest.
     )
     dm = PhaseManifest.model_validate_json(c.storage.read_bytes(manifest_uri(c.prefix, Phase.DECISIONS)))
     committed = c.storage.read_bytes(dm.outputs[0].uri)
-    assert (
-        committed == (reviewed.model_dump_json(indent=2) + "\n").encode()
-    )  # byte for byte the reviewed file
+    # byte for byte the reviewed file with the confirmed card-drawing version applied
+    assert committed == (apply_review(reviewed, card_review).model_dump_json(indent=2) + "\n").encode()
     assert EditDecisions.model_validate_json(committed).retakes == []  # the shadow retake is NOT applied
+    assert EditDecisions.model_validate_json(committed).card_drawing_review == card_review.review_id
     assert dm.cost_usd == pytest.approx(4 * LLM_CALL_USD)  # their spend counts toward the run's cap
     assert c.flow.spent(v, run) < MAX_RUN_USD
 

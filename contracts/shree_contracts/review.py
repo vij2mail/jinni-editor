@@ -62,6 +62,14 @@ class ReviewDoc(BaseModel):
     reprocess_estimate_usd: float | None = Field(
         default=None, ge=0, description="reprocess only: the cost estimate the reviewer was shown"
     )
+    card_drawing_review: str | None = Field(
+        default=None,
+        exclude_if=lambda v: v is None,  # earlier records serialise as before
+        description="reprocess from 4-decisions only: the card-drawing version (card_drawing_reviews/"
+        "{review_id}) saved together with this request in review-ui ('Save and reprocess'). The NEW run "
+        "gets this run's committed decisions with the newest confirmed card-drawing version applied; this "
+        "run's decisions are never changed",
+    )
     at: datetime
 
     @model_validator(mode="after")
@@ -84,4 +92,8 @@ class ReviewDoc(BaseModel):
             if self.reprocess_from not in REPROCESS_PHASES:
                 allowed = ", ".join(p.value for p in REPROCESS_PHASES)
                 raise ValueError(f"a reprocess starts at one of {allowed}")
+        if self.card_drawing_review is not None and (
+            self.action is not ReviewAction.REPROCESS or self.reprocess_from is not Phase.DECISIONS
+        ):
+            raise ValueError("card_drawing_review belongs to a reprocess from 4-decisions")
         return self

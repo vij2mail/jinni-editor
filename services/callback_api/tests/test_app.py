@@ -104,3 +104,10 @@ def test_build_host_reads_cloud_checks_from_the_environment(monkeypatch) -> None
     assert build_host().cloud_checks is False  # type: ignore[attr-defined]
     # M5-03/05: the approval node delivers to the output bucket of the same project, nowhere else
     assert build_host().approval.output_bucket == "gs://jinni-editor-dev-shree-output"  # type: ignore[attr-defined]
+    # owner decision Dec 31, 2026 (19:54): every run here is a cloud run (card drawing unverified unless
+    # confirmed), and a "Save and reprocess" of card drawing can read the confirmed versions
+    from shree_orchestrator.card_drawing import FirestoreCardDrawingReviews, ReviewedCardDrawing
+
+    host = build_host()
+    assert isinstance(host.decisions, ReviewedCardDrawing) and host.decisions.cloud is True  # type: ignore[attr-defined]
+    assert isinstance(host.approval.card_drawing, FirestoreCardDrawingReviews)  # type: ignore[attr-defined]

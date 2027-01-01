@@ -857,7 +857,7 @@ SUGGESTED = {"node": "retakes", "run": RUN, "card_drawing": [
 
 
 def card_world(*, state: str = "waiting", decisions: bytes | None = None, suggestions: bool = True,
-               reviewers: frozenset[str] = frozenset()) -> World:  # fmt: skip
+               reviewers: frozenset[str] = frozenset(), max_cost_usd: float | None = None) -> World:  # fmt: skip
     from shree_contracts import Sections
     from shree_contracts.analysis import FrameSection, SectionKind
 
@@ -875,7 +875,8 @@ def card_world(*, state: str = "waiting", decisions: bytes | None = None, sugges
         w.store.put(f"{P}/4-decisions/shadow/retakes.json", SUGGESTED)
     w.db.collection("orchestrations").document(RUN).set({"state": state}, merge=True)
     ticks = iter(NOW.replace(minute=m) for m in range(1, 60))
-    w.app = create_app(Settings(project=PROJECT, iap_audience=AUD, reviewers=reviewers), db=w.db, storage=w.store,
+    w.app = create_app(Settings(project=PROJECT, iap_audience=AUD, reviewers=reviewers, max_cost_usd=max_cost_usd),
+                       db=w.db, storage=w.store,
                        signer=w.signer, verifier=IapVerifier(AUD, certs=lambda: {"k1": w.key[1]}),
                        now=lambda: next(ticks))  # fmt: skip
     w.client = TestClient(w.app)
@@ -883,10 +884,15 @@ def card_world(*, state: str = "waiting", decisions: bytes | None = None, sugges
 
 
 def card_form(rows: list[tuple[str, str, str]], *, base: str, latest: str = "", notes: str = "checked on the proxy",
-              confirm: bool = True, remove: tuple[int, ...] = ()) -> dict[str, str]:  # fmt: skip
+              confirm: bool = True, remove: tuple[int, ...] = (), none: bool = False,
+              new_run: bool = False) -> dict[str, str]:  # fmt: skip
     data = {"base": base, "latest": latest, "notes": notes}
     if confirm:
         data["confirm"] = "checked"
+    if none:
+        data["no_card_drawing"] = "confirmed"
+    if new_run:
+        data["confirm_new_run"] = "yes"
     for i, (a, b, why) in enumerate(rows):
         data |= {f"start_{i}": a, f"end_{i}": b, f"reason_{i}": why}
         if i in remove:
@@ -996,26 +1002,84 @@ def test_card_drawing_is_for_reviewers_only_and_same_site() -> None:
         assert r.status_code == 405
 
 
-def test_card_drawing_only_while_decisions_wait_or_awaiting_approval() -> None:
+def test_zero_spans_need_the_no_card_drawing_confirmation() -> None:
+    """Owner decision Dec 31, 2026 (19:54): an empty version needs 'There is no card drawing in this
+    recording' (a separate tick) on top of 'I checked'; the record says so; never together with spans."""
+    w = card_world(suggestions=False)
+    assert "There is no card drawing in this recording" in w.get(f"/runs/{RUN}/card-drawing").text
+    r = w.post(f"/runs/{RUN}/card-drawing", card_form([], base="empty"))
+    assert r.status_code == 400 and "There is no card drawing in this recording" in r.text.replace(
+        "&#39;", "'"
+    )
+    # every row removed is zero spans too
+    r = w.post(f"/runs/{RUN}/card-drawing", card_form([("100", "110", "a")], base="empty", remove=(0,)))
+    assert r.status_code == 400 and not card_records(w)
+    r = w.post(f"/runs/{RUN}/card-drawing", card_form([("100", "110", "a")], base="empty", none=True))
+    assert r.status_code == 400 and "spans are listed" in r.text and not card_records(w)
+    assert w.post(f"/runs/{RUN}/card-drawing", card_form([], base="empty", none=True)).status_code == 303
+    (rec,) = card_records(w)
+    doc = CardDrawingReview.model_validate(rec)
+    assert (
+        doc.spans == [] and doc.no_card_drawing_confirmed and doc.schemaVersion == 2 and doc.confirms_timing
+    )
+
+
+def committed_decisions(status: str | None = None) -> bytes:
     from shree_contracts import EditDecisions
 
-    committed = EditDecisions(videoId=V, sourceSha256="b" * 64,
-                              card_drawing=[{"start": 120.0, "end": 130.0}]).model_dump_json().encode()  # fmt: skip
+    extra = {"card_drawing_status": status} if status else {}
+    return EditDecisions.model_validate({"videoId": V, "sourceSha256": "b" * 64,
+                                         "card_drawing": [{"start": 120.0, "end": 130.0}], **extra}
+                                        ).model_dump_json().encode()  # fmt: skip
+
+
+def test_after_the_decisions_are_committed_only_save_and_reprocess() -> None:
+    """Owner decision Dec 31, 2026 (19:54): once the run's decisions are committed (rendered, awaiting
+    approval), a new card-drawing version never changes them: it is saved together with a reprocess from
+    "Editing decisions" (confirmation, estimate, budget), in one form."""
+    from shree_contracts import Phase
+
+    committed = committed_decisions()
     form = card_form([("100", "110", "a")], base="decisions")
+    # still running: no form at all
     w = card_world(state="running", decisions=committed, suggestions=False)
     page = w.get(f"/runs/{RUN}/card-drawing").text
-    assert (
-        "already committed" in page
-        and "<form" not in page.split("Spans to confirm")[1].split("</section>")[0]
-    )
+    assert "still going" in page and "<form" not in page.split("Spans to confirm")[1].split("</section>")[0]
     assert w.post(f"/runs/{RUN}/card-drawing", form).status_code == 409 and not card_records(w)
-    # awaiting approval: allowed; the page says the spans apply to the next run (reprocess from decisions)
-    w = card_world(state="awaiting_approval", decisions=committed, suggestions=False)
-    assert "120.000" in w.get(f"/runs/{RUN}/card-drawing").text  # starts from the committed spans
-    assert w.post(f"/runs/{RUN}/card-drawing", form).status_code == 303
-    assert "reprocess from" in w.get(f"/runs/{RUN}/card-drawing?done=saved").text
-    # closed runs: no saving
-    for state in ("rejected", "retired"):
-        w = card_world(state=state)
+    # awaiting approval: "Save and reprocess from decisions", with the estimate
+    w = card_world(state="awaiting_approval", decisions=committed, suggestions=False, max_cost_usd=5.0)
+    page = w.get(f"/runs/{RUN}/card-drawing").text
+    assert "120.000" in page and "Save and reprocess from decisions" in page and "Estimated cost" in page
+    assert "Save a new confirmed version" not in page
+    r = w.post(f"/runs/{RUN}/card-drawing", form)  # the new run not confirmed: nothing recorded
+    assert r.status_code == 400 and "Start a NEW run" in r.text and not card_records(w)
+    same = card_form([("120", "130", "a")], base="decisions", new_run=True)
+    r = w.post(f"/runs/{RUN}/card-drawing", same)
+    assert r.status_code == 400 and "nothing to reprocess" in r.text and not card_records(w)
+    before = dict(w.store.objects)
+    r = w.post(f"/runs/{RUN}/card-drawing", card_form([("100", "110", "a")], base="decisions", new_run=True))
+    assert r.status_code == 303 and r.headers["location"] == f"/runs/{RUN}?done=reprocess"
+    (rec,) = card_records(w)
+    (req,) = [ReviewDoc.model_validate(d) for d in w.db.collection("reviews").store.values()]
+    assert req.action is ReviewAction.REPROCESS and req.reprocess_from is Phase.DECISIONS
+    assert req.card_drawing_review == rec["review_id"] and req.reprocess_confirmed is True
+    assert req.reprocess_estimate_usd is not None and req.reviewer == "owner@example.com"
+    assert "card drawing changed (1 span(s)" in (req.notes or "")
+    assert w.store.objects == before and not w.store.writes  # the committed decisions: untouched
+    # unverified committed spans may be confirmed as they are (that changes the edit: overlays on)
+    w = card_world(state="awaiting_approval", decisions=committed_decisions("unverified"), suggestions=False)
+    assert w.post(f"/runs/{RUN}/card-drawing", card_form([("120", "130", "a")], base="decisions",
+                                                          new_run=True)).status_code == 303  # fmt: skip
+    # over the per-run cap: refused, nothing recorded
+    w = card_world(state="awaiting_approval", decisions=committed, suggestions=False, max_cost_usd=0.01)
+    r = w.post(f"/runs/{RUN}/card-drawing", card_form([("100", "110", "a")], base="decisions", new_run=True))
+    assert r.status_code == 400 and "Over budget" in r.text and not card_records(w)
+    # a rejected run may move on the same way; closed runs may not
+    w = card_world(state="rejected", decisions=committed, suggestions=False)
+    assert w.post(f"/runs/{RUN}/card-drawing", card_form([("100", "110", "a")], base="decisions",
+                                                          new_run=True)).status_code == 303  # fmt: skip
+    for state in ("retired", "delivered", "reprocessed"):
+        w = card_world(state=state, decisions=committed)
         assert w.post(f"/runs/{RUN}/card-drawing",
-                      card_form([("100", "110", "a")], base="empty")).status_code == 409  # fmt: skip
+                      card_form([("100", "110", "a")], base="empty", new_run=True)).status_code == 409  # fmt: skip
+        assert not card_records(w)

@@ -6,9 +6,11 @@ change it). Every write is create-only, like the jobs: nothing is overwritten.
     upload-raw  VIDEO --workshop DIR     original + proxy + manifest.json (last) to the raw bucket
     create-run  VIDEO RUN                Firestore runs/RUN (the jobs record their status there)
     seed-decisions VIDEO RUN [--file F]  the fixed decisions file as phase 4-decisions (stands in
-                                         for the M3 LLM nodes); every B-roll clip must be in the library;
+                  [--cloud]              for the M3 LLM nodes); every B-roll clip must be in the library;
                                          the newest confirmed card-drawing review (review-ui) supplies
-                                         card_drawing
+                                         card_drawing. For a cloud run (--cloud, or orchestrations/RUN
+                                         is marked cloud) card drawing is unverified unless a review
+                                         confirms it or the file states "card_drawing_status": "confirmed"
     execute     JOB VIDEO RUN            start intake|analyze|assets|render on Cloud Run with its JobArgs,
                 [--tasks N] [--stage S]  wait (render stages: shimmer, pro; none = the final step)
     render      VIDEO RUN [--tasks N]    the whole render in order: shimmer (N tasks), pro (N tasks, when
@@ -118,18 +120,22 @@ def create_run(video: str, run: str, client: object | None = None) -> None:
 
 
 def seed_decisions(
-    storage: Storage, video: str, run: str, file: Path, reviews: CardDrawingReviews | None = None
-) -> None:
+    storage: Storage, video: str, run: str, file: Path, reviews: CardDrawingReviews | None = None,
+    *, cloud: bool = False,
+) -> None:  # fmt: skip
     """Commit the reviewed decisions file. With ``reviews`` (the CLI reads Firestore), the newest confirmed
-    card-drawing review of the recording supplies card_drawing (owner decision Dec 31, 2026); the file's
-    bytes are committed as they are when there is none."""
+    card-drawing review of the recording supplies card_drawing (owner decision Dec 31, 2026). ``cloud``: the
+    run is (or is about to be) handed to the cloud flow, so card drawing is unverified unless a review
+    confirms it or the file states ``"card_drawing_status": "confirmed"`` (owner decision Dec 31, 19:54).
+    The file's bytes are committed as they are when neither changes anything."""
     decisions = EditDecisions.model_validate_json(file.read_text(encoding="utf-8"))
     if decisions.videoId != video:
         raise SystemExit(f"{file.name} is for video {decisions.videoId}, not {video}")
-    merged, note = confirmed_decisions(decisions, reviews)
+    merged, note = confirmed_decisions(decisions, reviews, cloud=cloud)
     if note:
         print(note)
-    if merged.card_drawing_review:  # commit the merged decisions instead of the file's bytes
+    changed = merged.card_drawing_status != decisions.card_drawing_status
+    if merged.card_drawing_review or changed:  # commit the merged decisions instead of the file's bytes
         import tempfile
 
         tmp = Path(tempfile.mkdtemp(prefix="decisions-")) / "decisions.json"
@@ -538,6 +544,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("video")
     p.add_argument("run")
     p.add_argument("--file", type=Path)
+    p.add_argument(
+        "--cloud",
+        action="store_true",
+        help="the run will be handed to the cloud flow (new cloud runs: card drawing unverified unless "
+        "confirmed); implied when orchestrations/RUN is already marked cloud",
+    )
     p = sub.add_parser("execute")
     p.add_argument("job", choices=[j.value for j in PHASES])
     p.add_argument("video")
@@ -598,8 +610,11 @@ def main(argv: list[str] | None = None) -> int:
     elif a.cmd == "create-run":
         create_run(a.video, a.run)
     elif a.cmd == "seed-decisions":
+        from shree_orchestrator.state import FirestoreMirror
+
+        cloud = a.cloud or FirestoreMirror(project=PROJECT).is_cloud(a.run)
         seed_decisions(GcsStorage(), a.video, a.run, a.file or DECISIONS_DIR / f"{a.video}.json",
-                       FirestoreCardDrawingReviews(project=PROJECT))  # fmt: skip
+                       FirestoreCardDrawingReviews(project=PROJECT), cloud=cloud)  # fmt: skip
     elif a.cmd == "execute":
         return execute(JobName(a.job), a.video, a.run, tasks=a.tasks, stage=a.stage)
     elif a.cmd == "render":

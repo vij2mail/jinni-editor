@@ -61,3 +61,18 @@ def test_reprocess_confirmation_and_estimate_belong_to_a_reprocess() -> None:
         ReviewDoc(**BASE, action="reject", **RENDER, notes="x", reprocess_confirmed=True)
     with pytest.raises(ValidationError):
         ReviewDoc(**BASE, action="reprocess", notes="x", reprocess_estimate_usd=-1)
+
+
+def test_card_drawing_review_belongs_to_a_reprocess_from_decisions() -> None:
+    """Owner decision Dec 31, 2026 (19:54): a card-drawing change after the decisions were committed is a
+    reprocess from 4-decisions naming the saved version; older records serialise as before."""
+    cd = "auto-aaaaaaaa-11111111.20261230T120000000000Z.card-drawing"
+    doc = ReviewDoc(**BASE, action="reprocess", notes="card drawing changed", reprocess_from="4-decisions",
+                    reprocess_confirmed=True, card_drawing_review=cd)  # fmt: skip
+    assert ReviewDoc.model_validate_json(doc.model_dump_json()) == doc
+    assert "card_drawing_review" not in ReviewDoc(**BASE, action="reprocess", notes="x").model_dump_json()
+    for over in ({"reprocess_from": "5-assets"}, {"reprocess_from": None}):
+        with pytest.raises(ValidationError, match="card_drawing_review"):
+            ReviewDoc(**BASE, action="reprocess", notes="x", card_drawing_review=cd, **over)  # type: ignore[arg-type]
+    with pytest.raises(ValidationError, match="card_drawing_review"):
+        ReviewDoc(**BASE, action="approve", **RENDER, qc_result="PASS", card_drawing_review=cd)

@@ -7,8 +7,7 @@
 
 {% if done %}
 <p class="notice ok">Saved a new confirmed version. Nothing was started; the spans are used when this
-  recording's decisions are committed{% if view.decisions_committed %} (this run's are already committed:
-  reprocess from "Editing decisions" to use them){% endif %}.</p>
+  recording's decisions are committed.</p>
 {% endif %}
 
 <section class="card">
@@ -24,7 +23,12 @@
   {% endif %}
   {% if view.committed is not none %}
   <p class="small">Committed decisions of this run: {{ view.committed | length }} span(s),
-    <strong>{{ view.committed_status }}</strong>.</p>
+    <strong>{{ view.committed_status }}</strong>. Committed decisions are never changed: a new version
+    goes to a NEW run ("Save and reprocess from Editing decisions"), which reuses this run's intake and
+    analysis; assets, the render and QC run again.</p>
+  {% else %}
+  <p class="small">New cloud runs start with card drawing <strong>unverified</strong>: save a confirmed
+    version before the decisions are committed to get B-roll and info cards in this run.</p>
   {% endif %}
   {% for p in view.problems %}<p class="small notice bad">{{ p }}</p>{% endfor %}
 </section>
@@ -84,9 +88,20 @@
     </table>
     <label>Note: what you checked or changed (required)<textarea name="notes" rows="2" maxlength="4000" required>{{ notes }}</textarea></label>
     <label class="check"><input type="checkbox" name="confirm" value="checked" required> I checked these spans against the video</label>
+    <label class="check"><input type="checkbox" name="no_card_drawing" value="confirmed"> There is no card drawing in this recording
+      <span class="muted">(needed to save a version without any span; not allowed with spans)</span></label>
+    {% if view.mode == 'reprocess' %}
+    <p class="small">This run's decisions are committed. Saving also records a <strong>reprocess from
+      Editing decisions</strong>: a NEW run reuses intake and analysis, takes this run's decisions with
+      this card-drawing version, and runs assets, the render and QC again. This run and its render stay
+      as they are.{% if view.estimate %} Estimated cost of the new run:
+      <strong>${{ '%.2f' % view.estimate.usd }}</strong>{% if cap %} (per-run cap ${{ '%.2f' % cap }}){% endif %}.{% endif %}</p>
+    <label class="check"><input type="checkbox" name="confirm_new_run" value="yes" required> Start a NEW run from Editing decisions (paid)</label>
+    <button class="button ok" type="submit">Save and reprocess from decisions</button>
+    {% else %}
     <button class="button ok" type="submit">Save a new confirmed version</button>
-    <p class="small muted">Each save is a new version (earlier ones are kept as history). Nothing is deleted
-      and nothing starts from this page.</p>
+    {% endif %}
+    <p class="small muted">Each save is a new version (earlier ones are kept as history). Nothing is deleted.</p>
   </form>
   {% else %}
   <p class="small notice">{{ view.blocked_reason }}</p>

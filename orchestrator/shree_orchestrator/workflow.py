@@ -441,6 +441,8 @@ class Workflow:
         except DecisionError as e:
             return Advance(Outcome.FAILED, "decisions", detail=str(e))
         self.log(f"decisions: committed from {decided.source}")
+        for note in decided.notes:  # e.g. the card-drawing status (overlays off while unverified)
+            self.log(f"decisions: {note}"[:1000])
         return None
 
     def _advance_gate(self, step: Step, video: str, run: str, prefix: str) -> Advance | None:

@@ -485,8 +485,10 @@ def commit_decisions(c: Cloud, a: argparse.Namespace, video: str, run: str) -> N
 
     from shree_orchestrator.card_drawing import FirestoreCardDrawingReviews, ReviewedCardDrawing
 
-    # the newest confirmed card-drawing review (review-ui) supplies card_drawing (owner decision Dec 31)
-    reviewed = ReviewedCardDrawing(File(), FirestoreCardDrawingReviews(c.db))
+    # the newest confirmed card-drawing review (review-ui) supplies card_drawing (owner decision Dec 31);
+    # a new cloud run: without one (or an explicit "card_drawing_status": "confirmed" in the file) it is
+    # unverified, so the plan has no B-roll and no info cards
+    reviewed = ReviewedCardDrawing(File(), FirestoreCardDrawingReviews(c.db), cloud=True)
 
     ctx = DecisionContext(video, run, prefix, c.storage)
     budget = None
