@@ -62,8 +62,21 @@ Decisions: the ORIGINAL timeline is the reviewed decision set of this infrastruc
       committed spans; add, remove and correct spans against the proxy preview; note + "I checked these against
       the video" -> a new create-only version (owner decision Dec 31: automatic detection parked; without a
       confirmed timing the edit has NO B-roll and NO info cards, QC shows a WARN note). The newest version is used
-      when the decisions are committed (`dev_run seed-decisions`, `e2e_dev`, `orchestrate.py`); a run whose
-      decisions are already committed gets it only through a reprocess from "Editing decisions".
+      when the decisions are committed (`dev_run seed-decisions`, `e2e_dev`, `orchestrate.py`).
+- [ ] New cloud runs default to UNVERIFIED card drawing (owner decision Dec 31, 19:54). A cloud run = any run
+      handed to the cloud flow (intake-api uploads, `orchestrate.py cloud-start`, reprocess forks:
+      `orchestrations/{run}.cloud`), plus the commits that hand one over (`e2e_dev`, `cloud_smoke`,
+      `cloud_validate`, `dev_run seed-decisions --cloud` or for a run already marked cloud, `orchestrate.py
+      run|resume` of a cloud run). Confirmed only by (1) the newest `card_drawing_reviews/` version for the
+      recording, or (2) a decisions file that itself contains `"card_drawing_status": "confirmed"` (the key
+      written by the person; a file without the key does NOT count). Laptop-only runs and the golden graph:
+      unchanged. Check the run log: `decisions: overlays disabled ... new cloud run ...` when unverified.
+- [ ] Zero spans: tick BOTH "I checked these spans against the video" and "There is no card drawing in this
+      recording" (the record keeps `no_card_drawing_confirmed: true`); without the second tick it is refused.
+- [ ] After the decisions are committed (rendered / awaiting approval / failed, held or rejected): the page only
+      offers **Save and reprocess from decisions** (estimate shown, "Start a NEW run" tick, budget check). The
+      committed decisions never change; the NEW run reuses intake + analysis, takes the old decisions with the
+      newest confirmed version, and runs assets, render and QC again. Approved or delivered renders: refused.
 - [ ] Every phase ran once; no hold (or each hold explained and handled); final QC PASS or WARN; spend <= cap.
 - [ ] Stops at awaiting approval and prints the review-ui URL.
 - [ ] A reviewer watches the edit in review-ui, ticks "I watched", approves.

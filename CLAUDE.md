@@ -86,7 +86,7 @@ after a resume). Reprocess (failed, held, rejected or awaiting runs; confirmed, 
 on reviews of stopped cloud runs (no laptop). Every review gets ONE outcome, create-only: `approval/reviews/<id>.json`
 + Firestore `review_actions/`. review-ui downloads the output copy once delivered. No publish, no delete path.
 
-End-to-end (M5): offline in CI `orchestrator/tests/test_e2e_flow.py` (uploader -> intake-api -> callback-api -> stub jobs
+End-to-end (M5): offline in CI `orchestrator/tests/test_e2e_flow.py` (+ `test_e2e_card_drawing.py`) (uploader -> intake-api -> callback-api -> stub jobs
 -> reviewed decisions + 4 shadow nodes on a fake model -> review-ui with IAP -> approval -> delivery; holds, QC FAIL,
 reject, reprocess, idempotent delivery, create-only). On DEV (person-run, capped, stops at awaiting approval):
 `scripts\dev\e2e_dev.cmd` (+ `--check-only`, `--after-approval --signed-url`); prerequisites in `docs/e2e-dev.md`.
@@ -112,11 +112,22 @@ or the committed spans; add/remove/correct, 1.0-240 s, inside the reading, no ov
 the video"). Each save is a NEW create-only `card_drawing_reviews/` record (`CardDrawingReview`; newest wins, history
 kept, no delete). When decisions are committed (`ReviewedCardDrawing` in `orchestrate.py`/callback-api, `dev_run
 seed-decisions`, `e2e_dev`) the newest record for the recording supplies `card_drawing` with
-`card_drawing_status: confirmed` + `card_drawing_review`. Reviewed decisions files stay `confirmed` (the default,
+`card_drawing_status: confirmed` + `card_drawing_review`. Reviewed decisions files stay `confirmed` on laptop runs (the default,
 omitted when serialised: legacy bytes and the golden graph unchanged). `unverified` -> the plan builder places NO
 B-roll and NO info cards (noted in plan/effects notes and validation.json; QC WARN, not FAIL) and the card-text and
 broll shadow nodes are skipped (no paid call). Confirmed: B-roll never over a span, and assets-job
 (`Inputs.cards_clear_of_card_drawing=True`; off in the golden tests) skips any info card that would show during one.
+Owner decisions Dec 31, 19:54: (1) NEW CLOUD RUNS default to `unverified`. A cloud run = callback-api's runs (intake-api,
+`cloud-start`, reprocess forks: `orchestrations/{run}.cloud`) and every commit that hands one over (`e2e_dev`, `cloud_smoke`,
+`cloud_validate`, `dev_run seed-decisions --cloud`/already-cloud run, `orchestrate.py` for a cloud run):
+`ReviewedCardDrawing(cloud=...)` confirms only via the newest review or a decisions file that itself states
+`"card_drawing_status": "confirmed"` (`explicitly_confirmed`: the key in the file; the contract default does not count).
+Laptop-only runs keep the default (bytes unchanged). (2) Zero spans need `no_card_drawing_confirmed` ("There is no card
+drawing in this recording", `CardDrawingReview` schema v2; a v1 record with no spans confirms nothing). (3) Once a run's
+decisions are committed, review-ui offers only "Save and reprocess from decisions": the version + a reprocess
+`ReviewDoc.card_drawing_review` (confirm, estimate, budget); the approval node forks (intake + analysis reused), commits
+the old decisions with the newest confirmed version into the NEW run (create-only) and hands it over; assets/render/QC
+run again; old decisions and delivered outputs never change. (4) e2e: `orchestrator/tests/test_e2e_card_drawing.py`.
 
 CI (`.github/workflows/ci.yml`): path-filtered jobs `lint`, `unit tests`, `contracts`, `media golden checks`,
 `orchestrator evals`, `docker build (shree-media)`, `terraform`, `security`, all gathered in the one required

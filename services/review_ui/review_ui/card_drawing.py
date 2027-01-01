@@ -11,6 +11,16 @@ What the page shows for one run:
 - a preview: a short-lived signed URL of the proxy (``1-intake/proxy.mp4``) when intake made one.
 
 Saving is the app's (``app.py``): a NEW create-only ``CardDrawingReview`` each time.
+
+Two ways to save (owner decision Dec 31, 2026, 19:54):
+
+- **save**: the run's decisions are not committed yet (it waits for them): the version is used when they are.
+- **save and reprocess**: the run's decisions are committed (it rendered, or stopped after committing them).
+  They are never changed: the version is saved together with a reprocess request from "Editing decisions"
+  (``ReviewDoc.card_drawing_review``, confirmation + notes + the budget check of every reprocess). The new run
+  reuses intake and analysis and gets these decisions with the newest confirmed version applied. Offered
+  only where a reprocess is (awaiting approval, failed, held, rejected); never for an approved or delivered
+  render.
 """
 
 from __future__ import annotations
@@ -22,13 +32,17 @@ from typing import Any
 from pydantic import ValidationError
 from shree_contracts import CardDrawingReview, EditDecisions, Phase, PhaseManifest, Sections
 from shree_contracts.analysis import SectionKind
+from shree_orchestrator.budget import Estimate
 from shree_orchestrator.card_drawing import COLLECTION, Suggestions, read_suggestions, valid_reviews
 from shree_orchestrator.layout import Storage, manifest_uri
 
+from review_ui.runs import RunView
+
 #: runs whose decisions may still take the confirmed spans (or whose next run will, after a reprocess)
-BLOCKED_STATES = {"rejected": "This run was rejected and is closed.", "retired": "This run was retired.",
+BLOCKED_STATES = {"retired": "This run was retired.",
                   "reprocessed": "This run was reprocessed: confirm the spans on the new run.",
-                  "delivered": "This run is delivered."}  # fmt: skip
+                  "delivered": "This run is delivered; a delivered output is never replaced."}  # fmt: skip
+SAVE, REPROCESS = "save", "reprocess"
 ADD_ROWS = 3
 
 
@@ -57,6 +71,12 @@ class CardDrawingView:
     proxy_uri: str | None
     state: str
     problems: list[str] = field(default_factory=list)
+    run: RunView | None = None  # the run page's view: whether a reprocess is possible, its estimate
+
+    @property
+    def estimate(self) -> Estimate | None:
+        """What a new run from "Editing decisions" is expected to cost (shree_orchestrator.budget)."""
+        return self.run.estimates.get(Phase.DECISIONS.value) if self.run else None
 
     @property
     def latest(self) -> CardDrawingReview | None:
@@ -67,14 +87,27 @@ class CardDrawingView:
         return self.committed is not None
 
     @property
+    def mode(self) -> str:
+        """``save`` (decisions not committed yet) or ``reprocess`` (committed: never changed; a NEW run)."""
+        return REPROCESS if self.decisions_committed else SAVE
+
+    @property
     def blocked_reason(self) -> str | None:
         if self.reading is None or self.source_sha256 is None:
             return "Intake has not finished: the reading's bounds are not known yet."
         if self.state in BLOCKED_STATES:
             return BLOCKED_STATES[self.state]
-        if self.decisions_committed and self.state != "awaiting_approval":
-            return ("This run's decisions are already committed; confirm spans while a run waits for its "
-                    "decisions or for approval.")  # fmt: skip
+        if self.mode == REPROCESS:
+            if self.run is None:
+                return "This run's decisions are committed; its run page could not be read."
+            if self.run.delivered_uri is not None:
+                return BLOCKED_STATES["delivered"]
+            if not self.run.can_reprocess:
+                if self.run.approved is not None or self.run.pending_approval is not None:
+                    return self.run.blocked_reason()
+                return ("This run's decisions are committed and the run is still going: card drawing changes "
+                        "only through a reprocess, once the run stops (awaiting approval, failed, held or "
+                        "rejected).")  # fmt: skip
         return None
 
     @property
@@ -117,7 +150,8 @@ def history(db: Any, video_id: str, source_sha256: str | None) -> list[CardDrawi
     return [r for r in valid_reviews(s.to_dict() or {} for s in rows) if r.source_sha256 == source_sha256]
 
 
-def load(db: Any, storage: Storage, prefix: str, run_id: str, video_id: str, state: str) -> CardDrawingView:
+def load(db: Any, storage: Storage, prefix: str, run_id: str, video_id: str, state: str,
+         run: RunView | None = None) -> CardDrawingView:  # fmt: skip
     problems: list[str] = []
     reading, sha, proxy = None, None, None
     intake = _manifest(storage, manifest_uri(prefix, Phase.INTAKE))
@@ -149,7 +183,7 @@ def load(db: Any, storage: Storage, prefix: str, run_id: str, video_id: str, sta
     return CardDrawingView(
         run_id=run_id, video_id=video_id, prefix=prefix, source_sha256=sha, reading=reading,
         suggestions=suggestions, history=history(db, video_id, sha) if sha else [], committed=committed,
-        committed_status=committed_status, proxy_uri=proxy, state=state, problems=problems,
+        committed_status=committed_status, proxy_uri=proxy, state=state, problems=problems, run=run,
     )  # fmt: skip
 
 

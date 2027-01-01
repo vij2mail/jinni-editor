@@ -532,3 +532,34 @@ def test_seed_decisions_takes_the_newest_confirmed_card_drawing_review(tmp_path:
         s.read_bytes(manifest_uri(dev.job_args(JobName.ASSETS, GEMINI, "dev-run-03"), 0, Phase.DECISIONS))
     )
     assert m3.outputs[0].sha256 == sha256_file(f)
+
+
+def test_seed_decisions_for_a_cloud_run_defaults_to_unverified(tmp_path: Path) -> None:
+    """Owner decision Dec 31, 2026 (19:54): a cloud run's card drawing is confirmed only by a review or by the
+    file stating "card_drawing_status": "confirmed"; a laptop run keeps the file's bytes as before."""
+    from shree_contracts import EditDecisions
+    from shree_orchestrator.card_drawing import MemoryCardDrawingReviews
+
+    s = LocalStorage(tmp_path)
+    for b in DECISIONS.broll:
+        s.write_bytes(f"{dev.LIBRARY}/{b.clip}", b"clip")
+    f = dev.DECISIONS_DIR / f"{GEMINI}.json"
+
+    def committed(run: str) -> tuple[bytes, EditDecisions]:
+        m = PhaseManifest.model_validate_json(
+            s.read_bytes(manifest_uri(dev.job_args(JobName.ASSETS, GEMINI, run), 0, Phase.DECISIONS))
+        )
+        data = s.read_bytes(m.outputs[0].uri)
+        return data, EditDecisions.model_validate_json(data)
+
+    dev.seed_decisions(s, GEMINI, "dev-cloud-01", f, MemoryCardDrawingReviews([]), cloud=True)
+    _, d = committed("dev-cloud-01")
+    assert d.card_drawing_status == "unverified" and d.card_drawing == DECISIONS.card_drawing
+    dev.seed_decisions(s, GEMINI, "dev-laptop-01", f, MemoryCardDrawingReviews([]))
+    assert committed("dev-laptop-01")[0] == f.read_bytes()  # byte for byte, as before
+    marked = tmp_path / "marked.json"
+    text = f.read_text(encoding="utf-8").rstrip()
+    marked.write_text(text[:-1].rstrip() + ',\n  "card_drawing_status": "confirmed"\n}\n', encoding="utf-8")
+    dev.seed_decisions(s, GEMINI, "dev-cloud-02", marked, MemoryCardDrawingReviews([]), cloud=True)
+    data, d = committed("dev-cloud-02")
+    assert d.card_drawing_confirmed and data == marked.read_bytes()  # the person's mark is kept in the file

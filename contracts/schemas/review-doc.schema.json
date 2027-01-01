@@ -44,6 +44,19 @@
       "title": "At",
       "type": "string"
     },
+    "card_drawing_review": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "reprocess from 4-decisions only: the card-drawing version (card_drawing_reviews/{review_id}) saved together with this request in review-ui ('Save and reprocess'). The NEW run gets this run's committed decisions with the newest confirmed card-drawing version applied; this run's decisions are never changed",
+      "title": "Card Drawing Review"
+    },
     "notes": {
       "anyOf": [
         {

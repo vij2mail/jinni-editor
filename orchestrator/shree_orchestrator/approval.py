@@ -33,6 +33,12 @@ run's 6-render manifest (None when the run has no render yet). Others are ``igno
   new manifests, nothing copied), is registered (``runs/{new}``, ``orchestrations/{new}`` handed to the
   cloud flow, ``videos/{id}.current_run`` moved) and this run is ``reprocessed``. This run, its render and
   any output are never touched. Refused (budget, no confirmation, no phase) -> recorded with why.
+- **card drawing changed after the decisions were committed** (owner decision Dec 31, 2026, 19:54): review-ui's
+  "Save and reprocess" records a new ``CardDrawingReview`` and a reprocess from ``4-decisions`` naming it
+  (``ReviewDoc.card_drawing_review``). The new run reuses intake + analysis (``fork.py``) and gets THIS run's
+  committed decisions with the NEWEST confirmed card-drawing version applied, committed create-only in the
+  new run's own folder before it is handed over; assets, render and QC run again. This run's decisions are
+  never changed.
 
 Approval is never automatic: only an approve record written by a person (IAP-verified in review-ui) leads
 to delivery. Nothing is ever published or deleted.
@@ -51,9 +57,19 @@ from datetime import UTC, datetime
 from typing import Any, Protocol
 
 from pydantic import ValidationError
-from shree_contracts import OutputFile, Phase, PhaseManifest, ReviewAction, ReviewDoc, RunDoc
+from shree_contracts import (
+    EditDecisions,
+    OutputFile,
+    Phase,
+    PhaseManifest,
+    ReviewAction,
+    ReviewDoc,
+    RunDoc,
+)
 
 from shree_orchestrator.budget import budget_refusal, reprocess_estimate
+from shree_orchestrator.card_drawing import CardDrawingReviews, apply_review, newest
+from shree_orchestrator.decisions import Decided, DecisionContext, DecisionError, commit
 from shree_orchestrator.delivery import DeliveryConflictError, deliver, output_uris
 from shree_orchestrator.fork import ForkError, fork_run
 from shree_orchestrator.layout import Storage, create_json, join, manifest_uri, read_json, read_manifest
@@ -258,6 +274,8 @@ class ApprovalNode:
     max_video_usd: float | None = None  # the video's total budget over all its runs (None: per-run cap only)
     log: Callable[[str], None] = print
     now: Callable[[], datetime] = _now
+    #: card_drawing_reviews/ (a reprocess that carries a new card-drawing version); None: such requests refused
+    card_drawing: CardDrawingReviews | None = None
 
     def advance(self, wf: Workflow, video: str, run: str) -> Advance:
         """Every step of the run is done (rendered, final QC passed)."""
@@ -414,12 +432,29 @@ class ApprovalNode:
         if refusal:
             return refuse(f"budget: {refusal}", estimate_usd=est.usd)
         new_run = reprocess_run_id(run, review.review_id)
+        carried: Decided | None = None
+        if review.card_drawing_review is not None:
+            carried_or_why = self._carried_decisions(wf, video, run, prefix)
+            if isinstance(carried_or_why, str):
+                return refuse(carried_or_why, estimate_usd=est.usd)
+            carried = carried_or_why
         try:
             fork_run(wf.storage, wf.work_bucket, video, run, new_run, start, self.now)
         except ForkError as e:
             return refuse(f"the new run could not be made: {e}", estimate_usd=est.usd)
+        extra: dict[str, Any] = {}
         detail = (f"reprocessing as {new_run} from {start.value}, estimated ${est.usd:.2f} "
                   f"(requested by {review.reviewer}: {review.notes})")  # fmt: skip
+        if carried is not None:
+            ctx = DecisionContext(video, new_run, wf.work_prefix(video, new_run), wf.storage)
+            try:  # create-only in the NEW run's folder; a resume finds the same bytes (kept)
+                commit(ctx, carried, wf.library_prefix)
+            except DecisionError as e:
+                return refuse(f"the new run's decisions could not be committed: {e}", estimate_usd=est.usd)
+            used = carried.decisions.card_drawing_review
+            extra["card_drawing_review"] = used
+            detail += (f"; decisions carried from {run} with card-drawing version {used} "
+                       f"({len(carried.decisions.card_drawing)} span(s))")  # fmt: skip
         self.board.register_fork(video, run, new_run, detail)
         self._record(
             wf,
@@ -430,8 +465,32 @@ class ApprovalNode:
             new_run=new_run,
             start=start.value,
             estimate_usd=est.usd,
+            **extra,
         )
         return Advance(Outcome.REPROCESSED, "approval", detail=detail[:2000], cost_usd=cost)
+
+    def _carried_decisions(self, wf: Workflow, video: str, run: str, prefix: str) -> Decided | str:
+        """This run's committed decisions with the newest confirmed card-drawing version applied (for the
+        new run of a "Save and reprocess"), or why that is not possible."""
+        if self.card_drawing is None:
+            return "card-drawing versions cannot be read here; record a plain reprocess instead"
+        m = read_manifest(wf.storage, manifest_uri(prefix, Phase.DECISIONS))
+        if m is None or not m.outputs:
+            return f"{run} has no committed decisions to carry to the new run"
+        try:
+            old = EditDecisions.model_validate_json(wf.storage.read_bytes(m.outputs[0].uri))
+        except ValidationError as e:
+            return f"{run}'s committed decisions are unreadable: {e}"[:500]
+        cdr = newest(self.card_drawing, video, old.sourceSha256)
+        if cdr is None or not cdr.confirms_timing:
+            return "no confirmed card-drawing version for this recording"
+        try:
+            merged = apply_review(old, cdr)
+        except DecisionError as e:
+            return str(e)
+        note = (f"card drawing: {len(cdr.spans)} span(s) confirmed by {cdr.reviewer} ({cdr.review_id}) "
+                f"replace {run}'s {len(old.card_drawing)} ({old.card_drawing_status})")  # fmt: skip
+        return Decided(merged, f"reprocess:{run}+card-drawing:{cdr.review_id}", notes=[note])
 
     def _deliver(self, wf: Workflow, video: str, run: str, prefix: str, render: OutputFile,
                  approved: dict[str, Any], cost: float) -> Advance:  # fmt: skip

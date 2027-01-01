@@ -641,3 +641,41 @@ def test_every_review_gets_one_outcome_that_never_changes(tmp_path: Path) -> Non
         w.flow.advance(V, RUN, manual=True)
     assert {u: w.storage.read_bytes(u) for u in sorted(w.files(f"{PREFIX}/approval/reviews/"))} == before
     assert json.loads(before[uris[0]])["reviewer"] == "owner@example.com"
+
+
+def test_a_card_drawing_reprocess_needs_a_confirmed_version_and_a_reader(tmp_path: Path) -> None:
+    """Owner decision Dec 31, 2026 (19:54): "Save and reprocess" carries this run's decisions with the newest
+    confirmed card-drawing version into the new run; without a reader or a version nothing is forked."""
+    from shree_contracts import CardDrawingReview, EditDecisions
+    from shree_orchestrator.card_drawing import MemoryCardDrawingReviews
+
+    w = World(tmp_path)
+    w.render_to_approval()
+    kw: dict[str, Any] = {"notes": "card drawing changed", "reprocess_from": Phase.DECISIONS,
+                          "reprocess_confirmed": True, "card_drawing_review": "x" * 12}  # fmt: skip
+    first = w.review("reprocess", **kw)
+    a = w.flow.advance(V, RUN)
+    assert "cannot be read here" in (a.detail or "") and outcome(w, first)["outcome"] == "refused"
+    w.node.card_drawing = MemoryCardDrawingReviews([])
+    second = w.review("reprocess", minutes=1, **kw)
+    a = w.flow.advance(V, RUN)
+    assert (
+        "no confirmed card-drawing version" in (a.detail or "") and outcome(w, second)["outcome"] == "refused"
+    )
+    assert list(w.db.collection("runs").store) == [RUN]  # no new run
+    version = CardDrawingReview(
+        review_id="v" * 12, video_id=V, run_id=RUN, source_sha256="0" * 64, spans=[], reading_start=15.0,
+        reading_end=80.0, source="manual", confirmed=True, no_card_drawing_confirmed=True,
+        reviewer="owner@example.com", notes="no card drawing here", at=T0,
+    )  # fmt: skip
+    w.node.card_drawing = MemoryCardDrawingReviews([version])
+    old = w.storage.read_bytes(f"{PREFIX}/4-decisions/attempt-orchestrator/decisions.json")
+    third = w.review("reprocess", minutes=2, **kw)
+    a = w.flow.advance(V, RUN)
+    assert a.outcome is Outcome.REPROCESSED and outcome(w, third)["card_drawing_review"] == version.review_id
+    new = outcome(w, third)["new_run"]
+    carried = EditDecisions.model_validate_json(
+        w.storage.read_bytes(f"{WORK}/{V}/{new}/4-decisions/attempt-orchestrator/decisions.json")
+    )
+    assert carried.card_drawing == [] and carried.card_drawing_review == version.review_id
+    assert w.storage.read_bytes(f"{PREFIX}/4-decisions/attempt-orchestrator/decisions.json") == old

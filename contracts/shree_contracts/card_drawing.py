@@ -7,6 +7,12 @@ spans, checks them against the video and saves. Every save is a NEW record (Fire
 newest record for the recording is the current version, the older ones are its history. Nothing is ever
 changed or deleted: removing a span means saving a new version without it.
 
+Zero spans (owner decision Dec 31, 2026, 19:54): a version without any span says "there is no card drawing
+in this recording", so it needs its own explicit confirmation (``no_card_drawing_confirmed: true``, a
+separate tick in review-ui) on top of "I checked these spans against the video". Schema version 2 requires
+it; a version-1 record (saved before the rule) with no spans is kept as history but confirms nothing
+(``confirms_timing`` is False: the decisions stay unverified until a new version is saved).
+
 When a run's decisions are committed, the newest record whose ``source_sha256`` is the run's recording
 supplies ``EditDecisions.card_drawing`` with ``card_drawing_status = "confirmed"``
 (``shree_orchestrator.card_drawing``). B-roll and info cards are only placed where that timing is
@@ -34,11 +40,14 @@ class CardDrawingSource(StrEnum):
 
 
 class CardDrawingReview(BaseModel):
-    """``card_drawing_reviews/{review_id}`` (schema version 1), written once with Firestore ``create``."""
+    """``card_drawing_reviews/{review_id}`` (schema version 2), written once with Firestore ``create``.
+
+    Version 2 (Dec 31, 2026): an empty ``spans`` needs ``no_card_drawing_confirmed``. Version 1 records
+    are read as they are (an empty one confirms nothing, see ``confirms_timing``)."""
 
     model_config = ConfigDict(extra="forbid")
 
-    schemaVersion: int = Field(default=1, ge=1, le=1)  # noqa: N815
+    schemaVersion: int = Field(default=2, ge=1, le=2)  # noqa: N815
     review_id: str = Field(pattern=r"^[A-Za-z0-9._-]{8,160}$", description="the document id")
     video_id: VideoId
     run_id: str = Field(min_length=6, max_length=64, description="the run whose page it was saved on")
@@ -49,6 +58,11 @@ class CardDrawingReview(BaseModel):
     source: CardDrawingSource
     confirmed: Literal[True] = Field(
         description="the reviewer ticked 'I checked these spans against the video' (required)"
+    )
+    no_card_drawing_confirmed: bool = Field(
+        default=False,
+        description="the reviewer ticked 'There is no card drawing in this recording' (required for, and "
+        "only allowed with, an empty spans list)",
     )
     reviewer: str = Field(min_length=3, max_length=320, description="the IAP-verified email")
     notes: str = Field(min_length=1, max_length=4000, description="what was checked or changed (required)")
@@ -73,7 +87,20 @@ class CardDrawingReview(BaseModel):
             raise ValueError("; ".join(problems))
         if [s.start for s in self.spans] != sorted(s.start for s in self.spans):
             raise ValueError("spans must be in time order")
+        if self.no_card_drawing_confirmed and self.spans:
+            raise ValueError("'no card drawing in this recording' cannot come with spans")
+        if not self.spans and not self.no_card_drawing_confirmed and self.schemaVersion >= 2:
+            raise ValueError(
+                "no spans: saving 'no card drawing' needs the separate confirmation "
+                "'There is no card drawing in this recording' (no_card_drawing_confirmed)"
+            )
         return self
+
+    @property
+    def confirms_timing(self) -> bool:
+        """Whether this version confirms the card-drawing timing: it has spans, or the reviewer confirmed
+        separately that there is no card drawing (a version-1 record with no spans does not)."""
+        return bool(self.spans) or self.no_card_drawing_confirmed
 
 
 def span_problems(spans: list[tuple[float, float]], reading: tuple[float, float]) -> list[str]:

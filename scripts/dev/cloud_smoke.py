@@ -86,6 +86,7 @@ def main(argv: list[str] | None = None) -> int:
     from google.auth.transport.requests import AuthorizedSession
     from google.cloud import firestore
     from shree_jobs.runtime import GcsStorage
+    from shree_orchestrator.card_drawing import FirestoreCardDrawingReviews
     from shree_orchestrator.state import FirestoreMirror
 
     dev_run._utf8_output()
@@ -114,7 +115,9 @@ def main(argv: list[str] | None = None) -> int:
         dev_run.fork_run(storage, video, a.from_run, run)
         dev_run.create_run(video, run)
         print("2. decisions: the reviewed file")
-        dev_run.seed_decisions(storage, video, run, DECISIONS_DIR / f"{video}.json")
+        # a cloud run: card drawing is unverified unless a review confirms it (owner decision Dec 31)
+        dev_run.seed_decisions(storage, video, run, DECISIONS_DIR / f"{video}.json",
+                               FirestoreCardDrawingReviews(db), cloud=True)  # fmt: skip
         print("3. hand the run to the cloud flow and run the sweep now")
         FirestoreMirror(db).activate(video, run)
         run_sweep(session)

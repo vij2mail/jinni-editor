@@ -36,7 +36,7 @@
     }
   },
   "additionalProperties": false,
-  "description": "``card_drawing_reviews/{review_id}`` (schema version 1), written once with Firestore ``create``.",
+  "description": "``card_drawing_reviews/{review_id}`` (schema version 2), written once with Firestore ``create``.\n\nVersion 2 (Dec 31, 2026): an empty ``spans`` needs ``no_card_drawing_confirmed``. Version 1 records\nare read as they are (an empty one confirms nothing, see ``confirms_timing``).",
   "properties": {
     "at": {
       "format": "date-time",
@@ -60,6 +60,12 @@
       "const": true,
       "description": "the reviewer ticked 'I checked these spans against the video' (required)",
       "title": "Confirmed",
+      "type": "boolean"
+    },
+    "no_card_drawing_confirmed": {
+      "default": false,
+      "description": "the reviewer ticked 'There is no card drawing in this recording' (required for, and only allowed with, an empty spans list)",
+      "title": "No Card Drawing Confirmed",
       "type": "boolean"
     },
     "notes": {
@@ -102,8 +108,8 @@
       "type": "string"
     },
     "schemaVersion": {
-      "default": 1,
-      "maximum": 1,
+      "default": 2,
+      "maximum": 2,
       "minimum": 1,
       "title": "Schemaversion",
       "type": "integer"

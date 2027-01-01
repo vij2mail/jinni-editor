@@ -55,8 +55,12 @@ def build_host() -> Host:
         storage=GcsStore(),
         jobs=CloudRunJobs(project, region),
         # committed from the laptop until the LLM nodes (M3-03..06); whatever source decides, the newest
-        # confirmed card-drawing review (review-ui, owner decision Dec 31) supplies card_drawing
-        decisions=ReviewedCardDrawing(NoDecisions(), FirestoreCardDrawingReviews(project=project)),
+        # confirmed card-drawing review (review-ui, owner decision Dec 31) supplies card_drawing. Every run
+        # here is a cloud run: without a confirming review (or an explicit "card_drawing_status":
+        # "confirmed" in the decisions) card drawing is unverified, so no B-roll and no info cards
+        decisions=ReviewedCardDrawing(
+            NoDecisions(), FirestoreCardDrawingReviews(project=project), cloud=True
+        ),
         work_bucket=f"gs://{project}-shree-work",
         raw_bucket=f"gs://{project}-shree-raw",
         render_tasks=int(os.environ.get("SHREE_RENDER_TASKS", "8")),
@@ -73,6 +77,9 @@ def build_host() -> Host:
         approval=ApprovalNode(
             FirestoreReviews(project=project, mirror=mirror),
             output_bucket=f"gs://{project}-shree-output",
+            # "Save and reprocess" of card drawing after a render: the new run's decisions are this run's
+            # with the newest confirmed card-drawing version applied (owner decision Dec 31, 19:54)
+            card_drawing=FirestoreCardDrawingReviews(project=project),
             # optional total budget per video over all its runs (reprocess checks it); the per-run cap
             # is SHREE_MAX_COST_USD (the workflow's spend cap)
             max_video_usd=float(os.environ["SHREE_MAX_VIDEO_COST_USD"])
