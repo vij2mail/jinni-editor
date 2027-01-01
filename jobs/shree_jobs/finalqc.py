@@ -102,6 +102,14 @@ def check_final(
         checks.append(Check("only confirmed retakes removed", "WARN" if validation else "PASS",
                             f"silence removal {validation.get('silence_removal', 'not recorded')}: "
                             f"{(src_frames - nb) / fps:.1f} s removed"))  # fmt: skip
+    status = validation.get("card_drawing_status")  # recorded by assets-job since Dec 31, 2026
+    if status == "unverified":  # a note for the reviewer, not a failure (owner decision Dec 31)
+        checks.append(Check("card-drawing timing confirmed", "WARN",
+                            "overlays disabled: card-drawing timing unverified (no B-roll, no info cards)"))  # fmt: skip
+    elif status == "confirmed":
+        checks.append(Check("card-drawing timing confirmed", "PASS",
+                            f"confirmed{' by review ' + str(validation['card_drawing_review']) if validation.get('card_drawing_review') else ''}; "
+                            f"{len(eff.get('broll', []))} B-roll placed"))  # fmt: skip
     cam = (eff.get("pro") or {}).get("camera") or {}
     zoomed = [
         s for s in cam.get("shots", []) if cam.get("enabled") and max(s["zoom_from"], s["zoom_to"]) > 1.0005

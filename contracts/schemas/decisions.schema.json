@@ -306,6 +306,29 @@
       "title": "Card Drawing",
       "type": "array"
     },
+    "card_drawing_review": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "the CardDrawingReview (card_drawing_reviews/{review_id}) that supplied card_drawing",
+      "title": "Card Drawing Review"
+    },
+    "card_drawing_status": {
+      "default": "confirmed",
+      "description": "'confirmed': a person checked the card_drawing spans against the video (the reviewed decisions files, or a CardDrawingReview from review-ui); 'unverified': they are not checked (e.g. model suggestions): the plan builder then places NO B-roll and NO info cards",
+      "enum": [
+        "confirmed",
+        "unverified"
+      ],
+      "title": "Card Drawing Status",
+      "type": "string"
+    },
     "cards": {
       "default": [],
       "items": {

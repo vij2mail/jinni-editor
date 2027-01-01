@@ -267,6 +267,26 @@ def check(
             _fmt(covering) or f"{len(drawing)} card spans (selection, reveal, display) always show her",
         )
     )
+    # card-drawing gate (owner decision Dec 31, 2026): overlays only where the timing is confirmed
+    confirmed = decisions.card_drawing_confirmed
+    graphics = effects.get("graphics", [])
+    cards = [g for g in graphics if g["type"] == "info_card"]
+    if confirmed:
+        who = f" (review {decisions.card_drawing_review})" if decisions.card_drawing_review else ""
+        checks.append(Check("card-drawing timing confirmed", "PASS",
+                            f"{len(drawing)} span(s) confirmed by a person{who}"))  # fmt: skip
+    else:
+        placed_anyway = [c["file"] for c in broll] + [g["id"] for g in cards]
+        checks.append(
+            Check(
+                "card-drawing timing confirmed",
+                "FAIL" if placed_anyway else "WARN",
+                f"unverified, yet overlays placed: {_fmt(placed_anyway)}"
+                if placed_anyway
+                else "overlays disabled: card-drawing timing unverified (no B-roll, no info cards); "
+                "confirm the spans in review-ui (Card drawing) and reprocess from the decisions to get them",
+            )
+        )
     skipped = validation.get("skipped_broll", [])
     placed = len(broll) == len(decisions.broll) and not skipped
     checks.append(
@@ -292,16 +312,17 @@ def check(
     )
 
     # 6. info cards, sun-sign panel, subscribe button
-    graphics = effects.get("graphics", [])
-    cards = [g for g in graphics if g["type"] == "info_card"]
     card_bad = [
         g["text"]["title"] for g in cards
         if (g["x"] + g["width"], g["y"] + g["height"]) != (CARD_RIGHT, CARD_BOTTOM)
         or not 6 - EPS <= g["duration"] <= 12 + EPS
         or g["x"] < 0
     ]  # fmt: skip
-    if len(cards) != len(decisions.cards):
-        card_bad.append(f"{len(cards)} cards, decisions have {len(decisions.cards)}")
+    skipped_cards = validation.get("skipped_cards", [])
+    want_cards = len(decisions.cards) - len(skipped_cards) if confirmed else 0
+    if len(cards) != want_cards:
+        card_bad.append(f"{len(cards)} cards, decisions have {len(decisions.cards)}"
+                        + (f" ({len(skipped_cards)} skipped)" if skipped_cards else ""))  # fmt: skip
     clash = [
         f"{x['id']}/{y['id']}"
         for i, x in enumerate(graphics) for y in graphics[i + 1:]
@@ -317,6 +338,19 @@ def check(
             or f"{len(cards)} cards anchored bottom-right, 6-12 s each, none on top of another overlay",
         )
     )
+    if skipped_cards and confirmed:
+        checks.append(Check("info cards skipped", "WARN", "; ".join(skipped_cards)))
+    during = [f"{g['text']['title']} over card drawing {a}-{e}" for g in cards for a, e in drawing
+              if _overlap(g["source_start"], g["source_end"], a, e)]  # fmt: skip
+    enforced = bool(validation.get("cards_clear_of_card_drawing"))  # assets-job's builder keeps them apart
+    checks.append(
+        Check(
+            "info cards never during card drawing",
+            ("FAIL" if enforced else "WARN") if during else "PASS",
+            (_fmt(during) + ("" if enforced else " (package from before the rule)")) if during
+            else f"{len(cards)} card(s) clear of {len(drawing)} card-drawing span(s)",
+        )
+    )  # fmt: skip
     anchor = (pro.get("camera") or {}).get("anchor") or {}
     face_right = None
     if anchor.get("samples") and anchor.get("chin_y") and anchor.get("forehead_y"):

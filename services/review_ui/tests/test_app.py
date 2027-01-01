@@ -18,7 +18,7 @@ from google.auth import crypt, jwt
 from review_ui.app import create_app
 from review_ui.iap import IapError, IapVerifier
 from review_ui.settings import Settings, SettingsError
-from shree_contracts import ReviewAction, ReviewDoc
+from shree_contracts import CardDrawingReview, ReviewAction, ReviewDoc
 from shree_orchestrator.fakes import Client
 
 PROJECT = "t"
@@ -687,7 +687,8 @@ def test_no_publish_or_delete_routes_exist() -> None:
     w = World()
     methods = {(m, r.path) for r in w.app.routes for m in getattr(r, "methods", set()) or set()}
     assert {m for m, _ in methods} <= {"GET", "HEAD", "POST"}
-    assert {p for m, p in methods if m == "POST"} == {"/runs/{run_id}/review"}
+    # the two create-only Firestore records: a review, and a confirmed card-drawing version (Dec 31)
+    assert {p for m, p in methods if m == "POST"} == {"/runs/{run_id}/review", "/runs/{run_id}/card-drawing"}
     assert not any(word in p for _, p in methods for word in ("publish", "delete", "upload", "deliver"))
     assert w.client.delete(f"/runs/{RUN}", headers={"x-goog-iap-jwt-assertion": w.token()}).status_code == 405
     from pathlib import Path
@@ -845,3 +846,176 @@ def test_run_path_only_builds_same_site_paths_from_well_formed_ids() -> None:
     ):
         with pytest.raises(ValueError):
             run_path(bad)
+
+
+# ---- card drawing (manual review; owner decision Dec 31, 2026) ------------------------------------------
+READING = (15.833, 853.033)
+SUGGESTED = {"node": "retakes", "run": RUN, "card_drawing": [
+    {"start": 100.0, "end": 104.5, "reason": "card pulled"},
+    {"start": 200.0, "end": 230.0, "reason": "spread laid out"},
+    {"start": 400.0, "end": 401.5, "reason": "clarifier"}]}  # fmt: skip
+
+
+def card_world(*, state: str = "waiting", decisions: bytes | None = None, suggestions: bool = True,
+               reviewers: frozenset[str] = frozenset()) -> World:  # fmt: skip
+    from shree_contracts import Sections
+    from shree_contracts.analysis import FrameSection, SectionKind
+
+    w = World(render=False, qc=None, reviewers=reviewers)
+    edges = [0, 264, 340, 475, 25591, 25652]
+    secs = Sections(videoId=V, sourceSha256="b" * 64, fps=30, total_frames=edges[-1], sections=[
+        FrameSection(kind=k, start_frame=a, end_frame=b) for k, a, b in zip(SectionKind, edges[:-1], edges[1:], strict=True)])  # fmt: skip
+    manifest(
+        "1-intake", [("sections.json", secs.model_dump_json().encode()), ("proxy.mp4", b"proxy")], w.store
+    )
+    del w.store.objects[f"{P}/4-decisions/manifest.json"]
+    if decisions is not None:
+        manifest("4-decisions", [("decisions.json", decisions)], w.store)
+    if suggestions:
+        w.store.put(f"{P}/4-decisions/shadow/retakes.json", SUGGESTED)
+    w.db.collection("orchestrations").document(RUN).set({"state": state}, merge=True)
+    ticks = iter(NOW.replace(minute=m) for m in range(1, 60))
+    w.app = create_app(Settings(project=PROJECT, iap_audience=AUD, reviewers=reviewers), db=w.db, storage=w.store,
+                       signer=w.signer, verifier=IapVerifier(AUD, certs=lambda: {"k1": w.key[1]}),
+                       now=lambda: next(ticks))  # fmt: skip
+    w.client = TestClient(w.app)
+    return w
+
+
+def card_form(rows: list[tuple[str, str, str]], *, base: str, latest: str = "", notes: str = "checked on the proxy",
+              confirm: bool = True, remove: tuple[int, ...] = ()) -> dict[str, str]:  # fmt: skip
+    data = {"base": base, "latest": latest, "notes": notes}
+    if confirm:
+        data["confirm"] = "checked"
+    for i, (a, b, why) in enumerate(rows):
+        data |= {f"start_{i}": a, f"end_{i}": b, f"reason_{i}": why}
+        if i in remove:
+            data[f"remove_{i}"] = "yes"
+    return data
+
+
+def card_records(w: World) -> list[dict[str, Any]]:
+    return sorted(w.db.collection("card_drawing_reviews").store.values(), key=lambda r: r["at"])
+
+
+def suggestions_sha(w: World) -> str:
+    return sha(w.store.objects[f"{P}/4-decisions/shadow/retakes.json"])
+
+
+def test_card_drawing_page_starts_from_the_suggestions() -> None:
+    w = card_world()
+    r = w.get(f"/runs/{RUN}/card-drawing")
+    assert r.status_code == 200
+    for t in ("100.000", "104.500", "spread laid out", "the model's suggestions", "15.83\u2013853.03 s",
+              "I checked these spans against the video", f'value="suggestions:{suggestions_sha(w)}"'):  # fmt: skip
+        assert t in r.text, t
+    assert "no B-roll and no info cards" in r.text
+    # a signed, short-lived proxy preview with per-span links; nothing written to Cloud Storage
+    assert w.signer.calls and w.signer.calls[-1][0] == f"{P}/1-intake/attempt-1.0/proxy.mp4"
+    assert "proxy.mp4?ttl=3600#t=100.000,104.500" in r.text
+    assert not w.store.writes
+    assert f'href="/runs/{RUN}/card-drawing"' in w.get(f"/runs/{RUN}").text  # linked from the run page
+
+
+def test_add_remove_and_correct_save_new_versions_with_history() -> None:
+    w = card_world()
+    base = f"suggestions:{suggestions_sha(w)}"
+    rows = [("100", "105.2", "card pulled (end corrected)"), ("200", "230", "spread"), ("400", "401.5", "clarifier"),
+            ("5:00", "5:06.5", "added: obstacle card")]  # fmt: skip
+    r = w.post(f"/runs/{RUN}/card-drawing", card_form(rows, base=base, remove=(2,)))
+    assert r.status_code == 303 and r.headers["location"] == f"/runs/{RUN}/card-drawing?done=saved"
+    (first,) = card_records(w)
+    doc = CardDrawingReview.model_validate(first)
+    assert [(s.start, s.end) for s in doc.spans] == [(100.0, 105.2), (200.0, 230.0), (300.0, 306.5)]
+    assert doc.source.value == "suggestions" and doc.suggestions_sha256 == suggestions_sha(w)
+    assert doc.reviewer == "owner@example.com" and doc.confirmed and doc.video_id == V
+    assert (doc.reading_start, doc.reading_end) == READING and doc.source_sha256 == "b" * 64
+    # the page now starts from that version; a second save (one span removed) is a NEW record
+    page = w.get(f"/runs/{RUN}/card-drawing?done=saved").text
+    assert "Saved a new confirmed version" in page and "105.200" in page and "current" in page
+    rows2 = [("100", "105.2", "card pulled"), ("200", "230", "spread"), ("300", "306.5", "obstacle")]
+    r = w.post(f"/runs/{RUN}/card-drawing",
+               card_form(rows2, base=f"review:{doc.review_id}", latest=doc.review_id, remove=(1,)))  # fmt: skip
+    assert r.status_code == 303
+    first_again, second = card_records(w)
+    assert first_again == first  # never changed
+    v2 = CardDrawingReview.model_validate(second)
+    assert [(s.start, s.end) for s in v2.spans] == [(100.0, 105.2), (300.0, 306.5)]
+    assert v2.based_on_review == doc.review_id and v2.source.value == "manual"
+    history = w.get(f"/runs/{RUN}/card-drawing").text
+    assert history.count("span(s)</strong> by owner@example.com") == 2
+    # a form loaded before the second save is refused (a newer version exists)
+    r = w.post(
+        f"/runs/{RUN}/card-drawing", card_form(rows2, base=f"review:{doc.review_id}", latest=doc.review_id)
+    )
+    assert r.status_code == 409 and "newer card-drawing version" in r.text
+    assert len(card_records(w)) == 2 and not w.store.writes
+
+
+@pytest.mark.parametrize(
+    ("rows", "extra", "why"),
+    [
+        ([("5", "9", "before the reading")], {}, "outside the reading"),
+        ([("850", "858", "end card")], {}, "outside the reading"),
+        ([("100", "100.4", "too short")], {}, "allowed 1-240"),
+        ([("100", "400", "too long")], {}, "allowed 1-240"),
+        ([("100", "90", "backwards")], {}, "end must be after the start"),
+        ([("100", "110", "a"), ("105", "120", "b")], {}, "overlap"),
+        ([("abc", "110", "a")], {}, "times in seconds"),
+        ([("100", "", "a")], {}, "times in seconds"),
+        ([("100", "110", "a")], {"notes": " "}, "Write a note"),
+        ([("100", "110", "a")], {"confirm": False}, "I checked these spans"),
+    ],
+)
+def test_card_drawing_validation_refuses_and_records_nothing(rows: list[tuple[str, str, str]],
+                                                             extra: dict[str, Any], why: str) -> None:  # fmt: skip
+    w = card_world()
+    r = w.post(
+        f"/runs/{RUN}/card-drawing", card_form(rows, base=f"suggestions:{suggestions_sha(w)}", **extra)
+    )
+    assert r.status_code == 400 and "Not saved" in r.text and why in r.text.replace("&#39;", "'")
+    assert not card_records(w)
+
+
+def test_card_drawing_is_for_reviewers_only_and_same_site() -> None:
+    w = card_world(reviewers=frozenset({"owner@example.com"}))
+    form = card_form([("100", "110", "a")], base=f"suggestions:{suggestions_sha(w)}")
+    assert w.get(f"/runs/{RUN}/card-drawing", email="someone@example.com").status_code == 403
+    assert w.post(f"/runs/{RUN}/card-drawing", form, email="someone@example.com").status_code == 403
+    r = w.client.post(f"/runs/{RUN}/card-drawing", data=form, headers=ORIGIN)  # no IAP assertion
+    assert r.status_code == 401
+    for headers in ({"origin": "https://evil.example"}, {"sec-fetch-site": "cross-site"}, {}):
+        assert w.post(f"/runs/{RUN}/card-drawing", form, headers=headers).status_code == 403
+    assert w.get("/runs/nope/card-drawing").status_code == 404
+    assert not card_records(w)
+    assert w.post(f"/runs/{RUN}/card-drawing", form).status_code == 303 and len(card_records(w)) == 1
+    # there is no delete path of any kind
+    for method in ("delete", "put", "patch"):
+        r = getattr(w.client, method)(f"/runs/{RUN}/card-drawing",
+                                      headers={"x-goog-iap-jwt-assertion": w.token(), **ORIGIN})  # fmt: skip
+        assert r.status_code == 405
+
+
+def test_card_drawing_only_while_decisions_wait_or_awaiting_approval() -> None:
+    from shree_contracts import EditDecisions
+
+    committed = EditDecisions(videoId=V, sourceSha256="b" * 64,
+                              card_drawing=[{"start": 120.0, "end": 130.0}]).model_dump_json().encode()  # fmt: skip
+    form = card_form([("100", "110", "a")], base="decisions")
+    w = card_world(state="running", decisions=committed, suggestions=False)
+    page = w.get(f"/runs/{RUN}/card-drawing").text
+    assert (
+        "already committed" in page
+        and "<form" not in page.split("Spans to confirm")[1].split("</section>")[0]
+    )
+    assert w.post(f"/runs/{RUN}/card-drawing", form).status_code == 409 and not card_records(w)
+    # awaiting approval: allowed; the page says the spans apply to the next run (reprocess from decisions)
+    w = card_world(state="awaiting_approval", decisions=committed, suggestions=False)
+    assert "120.000" in w.get(f"/runs/{RUN}/card-drawing").text  # starts from the committed spans
+    assert w.post(f"/runs/{RUN}/card-drawing", form).status_code == 303
+    assert "reprocess from" in w.get(f"/runs/{RUN}/card-drawing?done=saved").text
+    # closed runs: no saving
+    for state in ("rejected", "retired"):
+        w = card_world(state=state)
+        assert w.post(f"/runs/{RUN}/card-drawing",
+                      card_form([("100", "110", "a")], base="empty")).status_code == 409  # fmt: skip

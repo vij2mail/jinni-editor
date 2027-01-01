@@ -21,6 +21,11 @@
   {% if run.orchestration.updated_at %}<div class="muted small">updated {{ run.orchestration.updated_at | when }}</div>{% endif %}
 </section>
 
+<section class="card">
+  <div class="small"><a href="/runs/{{ run.run_id }}/card-drawing">Card drawing</a>: confirm the card-drawing
+    spans against the video. B-roll and info cards only appear where this timing is confirmed.</div>
+</section>
+
 {% if run.active_holds %}
 <section class="card hold">
   <h2>Held: a person must act</h2>

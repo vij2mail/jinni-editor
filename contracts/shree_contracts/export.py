@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from shree_contracts import (
     AsrTranscript,
     AudioSegments,
+    CardDrawingReview,
     EditDecisions,
     Edl,
     EffectsPlan,
@@ -53,6 +54,7 @@ MODELS: dict[str, type[BaseModel]] = {
     "upload-doc": UploadDoc,
     "qc-report": QcReport,
     "review-doc": ReviewDoc,
+    "card-drawing-review": CardDrawingReview,
 }
 OUT = Path(__file__).resolve().parent.parent / "schemas"
 

@@ -7,6 +7,8 @@
   on the cut. 0.5 s alpha fades; muted; full frame.
 * Info card: from the start of its topic phrase, 9 s (2 lines) or 10 s (3 lines), bottom-right
   (right edge 1910, bottom 1010 on a 1080p frame).
+  Never during card drawing (owner rule Dec 31, 2026; it may sit over B-roll): a card whose time on
+  screen would overlap an ``avoid`` span is skipped, with the reason.
 * Sun-sign panel: 8.5 s at (1420, 200); subscribe button: 9.5 s at (30, 900).
 Times are on the original recording; edit times follow from the keep ranges.
 """
@@ -113,19 +115,30 @@ def place_cards(
     fps: float,
     prefix: str,
     size_of: SizeOf = _card_size,
+    *,
+    avoid: Sequence[Span] = (),
+    skipped: list[str] | None = None,
 ) -> list[Graphic]:
+    """Info cards on the cut. ``avoid``: card-drawing spans no card may overlap (skipped cards and why
+    go to ``skipped``). The numbering of the placed cards follows the decisions' order."""
     out: list[Graphic] = []
     for k, d in enumerate(sorted(decisions, key=lambda x: x.start)):
-        text = CardText(title=d.title, lines=d.lines)
-        w, h = size_of(text)
         start = snap(d.start, fps)
         dur = d.duration or (10.0 if len(d.lines) >= 3 else 9.0)
+        end = snap(start + dur, fps)
+        hit = next(((a, b) for a, b in avoid if start < b and a < end), None)
+        if hit is not None:
+            if skipped is not None:
+                skipped.append(f"card {d.title!r}: would show during card drawing {hit[0]}-{hit[1]} s")
+            continue
+        text = CardText(title=d.title, lines=d.lines)
+        w, h = size_of(text)
         gid = f"{prefix}_{k + 1:02d}"
         out.append(Graphic(
             id=gid, type=GraphicType.INFO_CARD, file=f"assets/card_{gid}.webm", x=CARD_RIGHT - w, y=CARD_BOTTOM - h,
             width=w, height=h, text=text,
             animation="slide-in ease-out-back 0.5s, gold shimmer sweep on title, lines rise one by one, fade out 0.4s (baked into the webm)",
-            **_times(start, snap(start + dur, fps), keeps, d.title),
+            **_times(start, end, keeps, d.title),
         ))  # fmt: skip
     return out
 

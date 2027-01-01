@@ -1,0 +1,165 @@
+{
+  "$defs": {
+    "CardDrawingSource": {
+      "enum": [
+        "suggestions",
+        "manual"
+      ],
+      "title": "CardDrawingSource",
+      "type": "string"
+    },
+    "TimeSpan": {
+      "additionalProperties": false,
+      "properties": {
+        "end": {
+          "minimum": 0,
+          "title": "End",
+          "type": "number"
+        },
+        "reason": {
+          "default": "",
+          "title": "Reason",
+          "type": "string"
+        },
+        "start": {
+          "minimum": 0,
+          "title": "Start",
+          "type": "number"
+        }
+      },
+      "required": [
+        "start",
+        "end"
+      ],
+      "title": "TimeSpan",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "``card_drawing_reviews/{review_id}`` (schema version 1), written once with Firestore ``create``.",
+  "properties": {
+    "at": {
+      "format": "date-time",
+      "title": "At",
+      "type": "string"
+    },
+    "based_on_review": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "the earlier version this one started from (its review_id), if any",
+      "title": "Based On Review"
+    },
+    "confirmed": {
+      "const": true,
+      "description": "the reviewer ticked 'I checked these spans against the video' (required)",
+      "title": "Confirmed",
+      "type": "boolean"
+    },
+    "notes": {
+      "description": "what was checked or changed (required)",
+      "maxLength": 4000,
+      "minLength": 1,
+      "title": "Notes",
+      "type": "string"
+    },
+    "reading_end": {
+      "description": "the end card's start (the reading's end)",
+      "minimum": 0,
+      "title": "Reading End",
+      "type": "number"
+    },
+    "reading_start": {
+      "description": "the reading's start the spans were validated against",
+      "minimum": 0,
+      "title": "Reading Start",
+      "type": "number"
+    },
+    "review_id": {
+      "description": "the document id",
+      "pattern": "^[A-Za-z0-9._-]{8,160}$",
+      "title": "Review Id",
+      "type": "string"
+    },
+    "reviewer": {
+      "description": "the IAP-verified email",
+      "maxLength": 320,
+      "minLength": 3,
+      "title": "Reviewer",
+      "type": "string"
+    },
+    "run_id": {
+      "description": "the run whose page it was saved on",
+      "maxLength": 64,
+      "minLength": 6,
+      "title": "Run Id",
+      "type": "string"
+    },
+    "schemaVersion": {
+      "default": 1,
+      "maximum": 1,
+      "minimum": 1,
+      "title": "Schemaversion",
+      "type": "integer"
+    },
+    "source": {
+      "$ref": "#/$defs/CardDrawingSource"
+    },
+    "source_sha256": {
+      "description": "the recording the times are on (seconds of the original)",
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Source Sha256",
+      "type": "string"
+    },
+    "spans": {
+      "description": "sorted, apart, inside the reading",
+      "items": {
+        "$ref": "#/$defs/TimeSpan"
+      },
+      "maxItems": 60,
+      "title": "Spans",
+      "type": "array"
+    },
+    "suggestions_sha256": {
+      "anyOf": [
+        {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "SHA-256 of the suggestions file (4-decisions/shadow/retakes.json) shown",
+      "title": "Suggestions Sha256"
+    },
+    "video_id": {
+      "pattern": "^[0-9a-f]{32}$",
+      "title": "Video Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "review_id",
+    "video_id",
+    "run_id",
+    "source_sha256",
+    "spans",
+    "reading_start",
+    "reading_end",
+    "source",
+    "confirmed",
+    "reviewer",
+    "notes",
+    "at"
+  ],
+  "title": "CardDrawingReview",
+  "type": "object"
+}

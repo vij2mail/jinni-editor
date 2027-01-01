@@ -479,9 +479,14 @@ def commit_decisions(c: Cloud, a: argparse.Namespace, video: str, run: str) -> N
     decisions = reviewed_decisions(a.decisions, video) if a.decisions else no_edit_decisions(video, sha)
     source = "file:" + a.decisions.name if a.decisions else "e2e:no-edit (owner-approved)"
 
-    class Reviewed:
+    class File:
         def decide(self, ctx: Any) -> Any:
             return Decided(decisions, source)
+
+    from shree_orchestrator.card_drawing import FirestoreCardDrawingReviews, ReviewedCardDrawing
+
+    # the newest confirmed card-drawing review (review-ui) supplies card_drawing (owner decision Dec 31)
+    reviewed = ReviewedCardDrawing(File(), FirestoreCardDrawingReviews(c.db))
 
     ctx = DecisionContext(video, run, prefix, c.storage)
     budget = None
@@ -490,9 +495,9 @@ def commit_decisions(c: Cloud, a: argparse.Namespace, video: str, run: str) -> N
         from shree_orchestrator.nodes.shadow import ShadowDecisions
 
         budget = BudgetLlm(VertexGemini(project=PROJECT), a.llm_max_usd, price_for)
-        decided = ShadowDecisions(Reviewed(), budget, nodes=a.nodes, library=LIBRARY).decide(ctx)
+        decided = ShadowDecisions(reviewed, budget, nodes=a.nodes, library=LIBRARY).decide(ctx)
     else:
-        decided = Reviewed().decide(ctx)
+        decided = reviewed.decide(ctx)
     m = commit(ctx, decided, LIBRARY)
     print(
         f"   4-decisions committed ({source}): {len(decided.decisions.retakes)} retakes, {len(decided.decisions.broll)} B-roll"
