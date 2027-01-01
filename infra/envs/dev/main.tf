@@ -96,10 +96,15 @@ module "ingest" {
   intake_service_account = module.core.service_account_emails["intake-api"]
   intake_image           = var.intake_image
   raw_bucket             = module.storage.bucket_names["raw"]
-  callback_service       = "callback-api"
-  callback_url           = module.orchestration.callback_url
+  # Precise dependencies on the callback-api service only (its name for intake-api's run.invoker binding, its
+  # URL for intake-api's env): both reference google_cloud_run_v2_service.callback, so it is created first.
+  # A module-wide depends_on on module.orchestration deferred this module's data sources (project number, GCS
+  # agent) whenever orchestration had ANY pending change, which made the four existing agent IAM bindings
+  # "known after apply" and forced their replacement (Dec 31 plan).
+  callback_service = module.orchestration.callback_service_name
+  callback_url     = module.orchestration.callback_url
 
-  depends_on = [module.project_base, module.orchestration]
+  depends_on = [module.project_base]
 }
 
 # Review (M5-02), DEV only: review-ui, the owner's approval page behind IAP. Read-only on the work bucket;

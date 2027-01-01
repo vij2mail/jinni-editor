@@ -1,3 +1,8 @@
+output "callback_service_name" {
+  description = "callback-api Cloud Run service name (null until callback_image is set). Use it instead of a module-wide depends_on: it ties a caller to this one service only."
+  value       = one(google_cloud_run_v2_service.callback[*].name)
+}
+
 output "callback_url" {
   description = "callback-api URL (null until callback_image is set)"
   value       = one(google_cloud_run_v2_service.callback[*].uri)
