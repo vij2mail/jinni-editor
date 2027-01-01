@@ -100,3 +100,19 @@ def test_real_token_counts_decide_the_budget(paid: Path, capsys: pytest.CaptureF
 def test_count_tokens_only_counts(paid: Path) -> None:
     rc, s = run(paid, "--max-usd", "1.50", "--count-tokens")
     assert rc == 0 and FakeGemini.generated == 0 and s == {}
+
+
+def test_each_paid_run_keeps_its_own_answers(paid: Path) -> None:
+    FakeGemini.answers = [LlmAnswer({"retakes": [], "card_drawing": []}, "m", Usage(1_000, 100, 0.006))]
+    _, s = run(paid, "--max-usd", "1.50")
+    folder = Path(s["answers"])
+    assert folder.parent == paid / "answers" and folder.name.startswith("retakes-dev-")
+    assert len(list(folder.glob("*.json"))) == 1
+
+
+def test_the_fingerprint_covers_the_shared_timeline(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    before = shadow_eval.node_fingerprint("retakes")
+    fake = tmp_path / "timeline.py"
+    fake.write_text("# changed\n")
+    monkeypatch.setattr(shadow_eval.timeline_mod, "__file__", str(fake))
+    assert shadow_eval.node_fingerprint("retakes") != before

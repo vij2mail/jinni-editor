@@ -208,7 +208,13 @@ class Recorder:
         a = self.inner.generate_json(tier=tier, system=system, prompt=prompt, schema=schema)
         self.folder.mkdir(parents=True, exist_ok=True)
         p = self.folder / f"{prompt_key(system, prompt)}.json"
-        if not p.exists():
-            body = {"model": a.model, "data": a.data, "usage": a.usage.__dict__}
-            p.write_text(json.dumps(body, ensure_ascii=False, indent=1), encoding="utf-8")
+        body = {"model": a.model, "data": a.data, "usage": a.usage.__dict__}
+        try:  # create-only: an answer is never replaced; a second answer to the same prompt gets its own file
+            with p.open("x", encoding="utf-8") as f:
+                f.write(json.dumps(body, ensure_ascii=False, indent=1))
+        except FileExistsError:
+            n = 2
+            while (alt := p.with_name(f"{p.stem}.{n}.json")).exists():
+                n += 1
+            alt.write_text(json.dumps(body, ensure_ascii=False, indent=1), encoding="utf-8")
         return a

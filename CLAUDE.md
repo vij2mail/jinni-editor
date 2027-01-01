@@ -95,9 +95,11 @@ LLM nodes (M3-03..06) run in SHADOW mode first (owner decision, Dec 25): `shree_
 quotes, code converts them to times and validates); `ShadowDecisions` writes `4-decisions/shadow/<node>.json` next
 to the reviewed decisions, which stay the authority. Off unless `SHREE_SHADOW_NODES` lists a node (paid calls;
 model id `SHREE_LLM_MODEL_PRO`/`_FLASH`, price `SHREE_LLM_PRICE_<TIER>`). Score offline: `scripts/dev/shadow_eval.py` (`--oracle`:
-perfect answers from the reviewed decisions = the pipeline's ceiling). Owner rules (Dec 31): every shadow node stays OFF in the DEV cloud
+perfect answers from the reviewed decisions = the pipeline's ceiling). Each paid run keeps its own answers (`.shadow/answers/<node>-<set>-<UTC time>/`);
+the fingerprint covers the node module and `timeline.py`. Owner rules (Dec 31): every shadow node stays OFF in the DEV cloud
 service until its own evaluation passes (`services/callback_api/tests/test_shadow_off.py`); chapters needs 100% correct
-signs and allows ONE sun-sign panel timing miss per set (Libra exception, `evals/shadow/criteria_chapters.json`). Nodes: `retakes`, `chapters`, `card-text` (#31: every
+signs and allows ONE sun-sign panel timing miss per set (Libra exception, `evals/shadow/criteria_chapters.json`). Nodes: `retakes` (v2, Dec 31 dev-set cycle: all kinds of card pulls incl. 2-6 s
+clarifier/obstacle/situation pulls, pauses numbered from 0.5 s for this node only), `chapters`, `card-text` (#31: every
 number/month/year/sign/initial on a line must be in the words it quotes; contacts only from `channel/reference.md`),
 `broll` (#32: emotion folder + clip from the library `broll/` listing); the last two also get the reviewed card_drawing,
 B-roll, cards and sun-sign panel to keep clear of.

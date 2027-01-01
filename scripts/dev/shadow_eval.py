@@ -34,6 +34,7 @@ import hashlib
 import json
 import sys
 from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -42,6 +43,7 @@ from shree_contracts.analysis import Pause
 from shree_media.align import CLOUD, align
 from shree_media.plan.sentences import build_sentences
 from shree_orchestrator.nodes import broll, card_text, chapters, retakes
+from shree_orchestrator.nodes import timeline as timeline_mod
 from shree_orchestrator.nodes.facts import facts_of, spoken
 from shree_orchestrator.nodes.llm import Metered, RecordedLlm, Recorder, VertexGemini, price_for, prompt_key
 from shree_orchestrator.nodes.score import (
@@ -65,9 +67,11 @@ CHARS_PER_TOKEN = 2.0  # conservative for Devanagari + timestamps (measured rati
 
 
 def node_fingerprint(node: str = "retakes") -> str:
-    """Prompt + schema + validation thresholds: what the held-out run must not change."""
-    src = Path(MODULES[node].__file__).read_bytes()  # type: ignore[arg-type]
-    return hashlib.sha256(src).hexdigest()[:12]
+    """Prompt + schema + validation thresholds: what the held-out run must not change. Covers the node's own
+    module and the shared timeline (it builds every prompt and resolves quotes and pauses into times)."""
+    h = hashlib.sha256(Path(MODULES[node].__file__).read_bytes())  # type: ignore[arg-type]
+    h.update(Path(timeline_mod.__file__).read_bytes())  # type: ignore[arg-type]
+    return h.hexdigest()[:12]
 
 
 def judge_chapters(cases: dict) -> dict:  # type: ignore[type-arg]
@@ -532,10 +536,16 @@ def main(argv: list[str] | None = None) -> int:
         llm = RecordedLlm(answers={prompt_key(mod.SYSTEM, mod.prompt(i)): ORACLES[a.node](i, _reviewed(i.video_id))
                                    for _, i in cases})  # fmt: skip
     else:
-        llm = RecordedLlm(a.replay) if a.replay else Recorder(gem, a.answers)  # type: ignore[arg-type,assignment]
+        if not a.replay:
+            # each paid run keeps its OWN answers, so its summary can always be replayed from them (Dec 31:
+            # a second run's answers were dropped because the first run's were already saved)
+            run_answers = a.answers / f"{a.node}-{a.set}-{datetime.now(UTC):%Y%m%dT%H%M%SZ}"
+        llm = RecordedLlm(a.replay) if a.replay else Recorder(gem, run_answers)  # type: ignore[arg-type,assignment]
     # every call is metered, the failed ones too (billed tokens, or the call's worst case when unknown)
     meter = Metered(llm)
     summary: dict = {"node": mod.VERSION, "fingerprint": node_fingerprint(a.node), "set": a.set, "cases": {}}  # type: ignore[type-arg]
+    if a.project:
+        summary["answers"] = str(run_answers)
     for name, inp in cases:
         if a.project and meter.spent_usd + worst[name] > a.max_usd:
             print(
